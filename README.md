@@ -1,0 +1,176 @@
+# SunGate Cast
+
+**Sungate VIP Star Plus HD** uydu alıcısının artık desteklenmeyen UCast uygulamasının yerine yazılmış, bilgisayardan çalışan bir yayın paneli. Tarayıcıdan (bilgisayar veya telefon) video, IPTV, yerel dosya ve uydu kanalı gönderir; TV'yi kumanda eder.
+
+## Özellikler
+
+- **Gönder:** Video linki yapıştırın; türü otomatik algılanır.
+  - YouTube, Twitch, Vimeo ve X linkleri `yt-dlp` ile çözülür.
+  - **X (Twitter) canlı yayınları:** Canlı yayının tweet linki ya da `x.com/i/broadcasts/…` linki yapıştırılır. Canlı yayın kendiliğinden tanınır: kopunca yeniden bağlanır ve "Kaydet" ile kaydedilebilir. Sadece ses olan **X Spaces** (ve radyo/podcast linkleri) TV'de hareketli ses dalgasıyla oynar. Giriş isteyen bir yayın açılmazsa tarayıcıdan dışa aktarılan çerez dosyası proje klasörüne `cookies.txt` adıyla konur (ör. "Get cookies.txt LOCALLY" eklentisi); yt-dlp onu kullanır.
+  - YouTube'da H.264 görüntü seçilir (AV1 yerine): kutunun açabildiği biçimdeyse görüntü yeniden kodlanmadan kopyalanır; işlemci neredeyse boşta kalır, kalite kaybı olmaz.
+  - Doğrudan `.m3u8`/`.mp4` akışları olduğu gibi gönderilir.
+  - Film sitesi sayfalarında görünmez bir tarayıcı (Puppeteer) videoyu bulur.
+- **İstenen dakikadan başlatma:** Gönder ve Dosya sekmelerindeki "Başlangıç dakikası" kutusuna `45` (45. dakika) veya `1:20` (1 saat 20. dakika) yazınca video oradan başlar. Film oynarken kumandadaki **Dakikaya git** kutusu ve −10 / −1 / +1 / +10 dk düğmeleri videoyu o noktadan yeniden başlatır (5–20 sn sürer; altyazı da doğru yerden devam eder). Yalnızca canlı olmayan videolarda görünür. Kumandadaki konum yaklaşıktır.
+- **Filmde TV kumandasıyla sarma (VOD):** FFmpeg ile giden filmler (bilgisayardaki dosya, YouTube, film siteleri) TV'ye baştan **tam uzunlukta, sonu belli** bir liste olarak verilir. TV kendi kumandasıyla filmin her yerine ileri/geri sarabilir; henüz hazırlanmamış bir dakikaya sarılınca o noktadan saniyeler içinde (kopyalamada ~1 sn) hazırlanır. Liste büyümediği için TV başa dönmez, süre çubuğu baştan doğrudur. TV'nin sardığı yer "Kaldığın yer" ve sonraki bölüm için konum olarak kullanılır. Kodlayıcı gerçek zamanın en fazla 3 katı hızla çalışır (işlemci ve disk boşa yorulmaz), 3 dk duraklatmada dinlenir, 6 dk geride kalan parçalar silinir. Böyle giden filmde arayüzdeki **Dakikaya git** filmi yeniden hazırlamaz, hazır parçaları kullanır (birkaç sn). Konum, TV'nin istediği son parçayla sınırlanır: TV kendi kumandasıyla duraklatılsa bile "kaldığın yer" kaymaz, duraklatılmış filmde sonraki bölüm yanlışlıkla açılmaz. Sonraki bölüm, bitime 2 dk kala arka planda hazırlanır.
+- **Uydu & TV:** Cihazdaki uydu kanal listesini çeker, TV'de kanal değiştirir, kanalları M3U olarak dışa aktarır. İnternetten ulusal kanallar da açılabilir.
+- **IPTV:** M3U listesi yükler, kanallar arasında arama ve grup filtresi yapar, tek tıkla TV'de açar.
+- **Yerel dosya ve telefon:** Bilgisayardaki filmleri oynatır (altyazı görüntüye yazılır). Video seçilince yanındaki altyazı dosyası (`Film.srt`, `Film.tr.vtt`…) otomatik bulunur; videonun içindeki ses dilleri (Türkçe dublaj / orijinal) ve gömülü altyazılar (yazı veya Blu-ray resim altyazı) listeden seçilir. Altyazı boyutu ve kayması (sn) ayarlanabilir. Gönderirken dosyanın içine bakılır: TV'nin açabildiği dosya **doğrudan** gider (işlemci harcamaz); dakika veya ses dili seçildiyse görüntü **kopyalanır**, sadece ses çevrilir (kalite kaybı yok, saniyeler içinde hazır); HEVC, 10 bit, 4K, dik telefon videosu veya altyazı varsa **dönüştürülür**. Hangisinin uygulanacağı dosya seçilince yazar. `.srt`, `.vtt` ve `.ass` desteklenir; Windows'ta kaydedilmiş Türkçe altyazılar (ş, ğ, ı) ve YouTube/Netflix'ten çıkan VTT'ler de doğru okunur. Telefondan fotoğraf, video veya müzik yükleyip TV'de açar; yüklemeler 24 saat sonra silinir.
+- **Kaldığın yerden devam:** Yarım bırakılan filmlerin konumu (`resume.json`) saklanır; Dosya bölümündeki **İzlemeye devam et** listesinden, Geçmiş'ten veya dosyayı yeniden seçince kaldığı yerden açılır. İlk dakika kaydedilmez, sonuna 3 dakikadan az kalan film izlenmiş sayılır.
+- **Ses / altyazı değiştir:** Bilgisayardaki film oynarken kumandadaki "Ses / altyazı değiştir" bölümünden ses dili ve altyazı (yanındaki dosya veya videonun içindeki) değiştirilir; film bulunduğu dakikanın birkaç saniye gerisinden yeni seçimle devam eder.
+- **Bozuk dosya uyarısı:** Yarım inmiş (MP4 bilgisi olmayan) veya bozuk dosya gönderilince TV'de sessizce açılmamak yerine nedeni yazar. Film bilgisi dosyanın sonunda olan MP4'ler doğrudan değil, kopyalanarak gider (kutu geç açmasın).
+- **Bu bölüm bitince kapat:** Kumandadaki uyku zamanlayıcısında dakika yerine "Bu bölüm bitince" seçilir; film ya da bölüm bitince (kapanış jeneriği biliniyorsa jenerik başlayınca) yayın durur, istenirse TV de kapanır ve sonraki bölüm açılmaz. Duraklatınca kalan süre de durur; başka bir video açılırsa kural kendiliğinden iptal olur.
+- **Ne izlesem? (TMDB):** Yeni "Ne izlesem?" sekmesi bilgisayardaki filmleri ve dizileri (İndirilenler, Videolar, Masaüstü veya seçilen klasörler) afiş, konu, tür, süre ve puanla bir vitrine dizer. "Dizipal Mr. Robot 1.Sezon 3.Bölüm izle _ Türkçe Dublaj…" gibi dağınık dosya adlarından asıl ad bulunur, bir dizinin bölümleri tek kartta toplanır ve kart sıradaki bölümü açar. "Bu akşam ne izlesem?" ruh haline (gülmek, gerilim, bilim kurgu…), süreye ve "sadece yerli" seçimine göre önce bilgisayardakileri, sonra başka filmleri önerir. "Sana göre" son izlediklerine benzeyenleri getirir. Ayrıntı penceresinde fragman tek dokunuşla TV'de açılır, benzer filmler ve Türkiye'de hangi platformda olduğu görünür. Ücretsiz TMDB API anahtarı gerekir (sekmedeki adımlar). TMDB'ye sadece film adları gider; izleme günlüğü (`watched.json`) bu bilgisayarda kalır.
+- **İnternetten altyazı (OpenSubtitles):** Dosya sekmesinde videonun altındaki "🌐 İnternetten altyazı bul: Türkçe / İngilizce" düğmeleri OpenSubtitles.com'da arar; sonuçlarda dosyaya tam uyanlar ("✓ bu dosyaya tam uyuyor", dosya parmak izinden), indirilme sayısı ve makine çevirisi görünür, "Kullan" altyazıyı indirip seçer. Yanında altyazı olmayan film seçilince Ayarlar'daki dilde (Türkçe, İngilizce ya da "Türkçe, yoksa İngilizce") kendiliğinden bulunup seçilir; videonun içinde o dilde altyazı varsa internete çıkılmaz. İndirilen altyazı videonun yanına `<video adı>.tr.srt` / `.en.srt` olarak kaydedilir (yazılamazsa `altyazilar/`), bir dahaki sefere internete gerek kalmaz. "Bölüm bitince sonrakini aç"ta sonraki bölümün altyazısı da aynı dilde bulunur. Ücretsiz OpenSubtitles API anahtarı gerekir (Ayarlar › İnternetten altyazı); kullanıcı adı ve şifre isteğe bağlıdır, girilirse günlük indirme hakkı artar. OpenSubtitles'a film adı, yıl, sezon/bölüm ve dosyanın parmak izi gider; dosya yolu gitmez.
+- **Bu kareyi kaydet:** Bilgisayardaki film oynarken kumandadaki "📸 Bu kareyi kaydet" filmin o anki karesini tam boy (en fazla 1920 px) JPEG olarak telefona/bilgisayara indirir; dosya adı film adı ve dakikasıdır.
+- **Telefonda altyazı / "Ne dedi?":** Bilgisayardaki film oynarken kumandadaki "💬 Telefonda altyazı" bölümünde o an söylenen replik canlı akar, üstünde son söylenen 4 satır durur (dokununca TV oraya sarar); "↺ 10 sn geri" ile kaçırılan yer tekrar dinlenir. Film altyazı görüntüye yazılmadan (doğrudan, işlemci harcamadan) gönderilse de altyazı telefondan okunur; işitme güçlüğü olan biri için ikinci ekran olur. TV'nin açılış gecikmesine göre ±0,5 sn senkron ayarı yapılır (telefonda hatırlanır). "⛶ Tam ekran" telefonu siyah zeminli, büyük yazılı altyazı ekranına çevirir ve ekranın kararmasını engeller.
+- **Replik ara (sahneyi bul):** Bilgisayardaki film oynarken kumandadaki "🔍 Replik ara" kutusuna hatırlanan bir söz yazılır ("seni seviyorum", "bu gece istanbul"); film altyazısında aranır, geçtiği sahneler zamanı ve o anın küçük resmiyle listelenir, tıklayınca TV repliğin birkaç saniye öncesine sarar. Türkçe harflere (ş=s, ı=i), ek almış kelimelere ("kalem" → "kalemini") ve tek harflik yazım hatasına duyarsızdır; iki satıra bölünmüş cümleleri de bulur, altyazı kaymasını hesaba katar. Seçili altyazı, yanındaki altyazı dosyası veya videonun içindeki yazı altyazısı (MKV) kullanılır. Dosya sekmesindeki "Replikten bul" ile film o sahneden başlatılır.
+- **Introyu atla / jenerikte sonraki bölüm (diziler):** Aynı klasördeki bölümlerin sesi karşılaştırılır (ses parmak izi; ek program gerekmez) ve iki bölümde de tekrar eden açılış müziği ile kapanış jeneriği bulunur. İlk seferde bölüm başına birkaç saniye sürer, sonuç `intro.json`'a yazılır. Oynatma introya girince film kendiliğinden introdan sonraya sarılır (Ayarlar'dan kapatılırsa kumandada **Introyu atla** düğmesi çıkar). "Bölüm bitince sonrakini aç" açıksa sonraki bölümün geri sayımı kapanış jeneriği başlayınca başlar. Dosya sekmesinde bulunan intro/jenerik zamanları yazar; "Introdan sonra başlat" bağlantısı vardır. Film introdan sonra başlatıldıysa (kaldığın yer, dakikaya git) atlama yapılmaz.
+- **Nereden başlasın:** Dosya sekmesinde filmin istenen yerinden başlatmak için zaman çubuğu kaydırılır (o dakikanın görüntüsü yanında önizlenir), −10/−1/+1/+10 dk düğmeleri veya MKV/MP4 içindeki **film bölümleri** (chapter) listesi kullanılır; dakika elle de yazılabilir. Filmin süresini aşan değer gönderilmeden uyarılır.
+- **Ses kayması:** Ses ile dudak hareketi uyuşmayan dosyalarda ses ±10 sn öne/geri alınır (görüntü kopyalanmaya devam eder, kalite kaybı olmaz).
+- **Bilgisayardaki dosyalar ayarları** (Ayarlar): gönderim yöntemi (*mümkünse doğrudan* · işlemci kullanmaz / *parça parça* · kumandayla sarma en doğru / *her zaman dönüştür* · en uyumlu), dönüştürmede ayrı kalite (ör. ev ağında 1080p), tercih edilen ses dili (Türkçe dublaj / orijinal / dosyanın varsayılanı), altyazıyı otomatik seçme ve yarım kalan filmi kendiliğinden kaldığı yerden açma (kapalıysa "Kaldığın yerden devam" düğmesi çıkar). Dosya sekmesinde altyazı görünümü seçilir: beyaz kenarlı, **siyah kutulu** (en okunaklı) veya sarı. Dosyanın TV'ye nasıl gideceği altyazı, ses ve başlangıç seçtikçe anında güncellenir.
+- **Sonraki bölüm:** Bilgisayardaki bir dosya oynarken kumandada klasördeki sıradaki video için düğme çıkar ("Bölüm 2" → "Bölüm 3"); altyazı, ses dili ve boyut ayarlarıyla açılır.
+- **Bölüm bitince sonrakini aç** (Ayarlar): bilgisayardaki video bitince klasördeki sıradaki video aynı ayarlarla ve kendi altyazısıyla açılır; başlamadan 20 sn önce kumandada "İptal" düğmesi çıkar.
+- **Dakikaya git önizlemesi:** Bilgisayardaki dosyada gidilecek dakikayı yazınca o andaki sahnenin küçük karesi görünür.
+- **Fotoğraf slayt gösterisi:** Telefondan birden fazla fotoğraf seçilince sırayla yüklenir ve TV'de 5 sn – 1 dk arayla döner (karışık sıra, başa dönme). Önceki / duraklat / sonraki / bitir düğmeleri her cihazda görünür; bir video açılınca gösteri kendiliğinden biter.
+- **Kayıttan kesit:** Kayıtlar listesinde "✂ Kesit" ile kaydın bir bölümü ayrı MP4 olur: yatay ve aynen (saniyeler içinde) ya da dikey 9:16 (ortadan kırpılmış veya tamamı + bulanık arka plan; telefon/Shorts/Reels için). Uydu kayıtlarındaki geçmeli görüntü dikey kesitte düzeltilir.
+- **Dokunmatik kumanda:** Telefonda yön tuşlarının yerine parmakla kaydırılan bir yüzey: kaydır = yön (parmak kalkmazsa tekrarlar), dokun = OK, basılı tut = Geri. Kumandadaki "Dokunmatik" ile açılıp kapanır.
+- **Konuşmaları netleştir:** 5.1 seste konuşmaları orta kanaldan öne alır, stereo seste konuşma seslerini yükseltip patlama ile fısıltı arasındaki farkı azaltır.
+- **Kanal gezme ve favoriler:** Listeden açılan kanallarda kumandadaki KNL +/− ve rakam tuşları listede gezer. Kumandada çıkan "↩ önceki kanal" düğmesi (klavyede Geri tuşu) bir önceki izlenen kanala döner. Kanallar yıldızlanıp "Favorilerim" listesi oluşturulur; favoriler sunucuda (`favorites.json`) saklandığı için bilgisayarda ve telefonda aynı liste görünür. Açılmayan IPTV kaynağında aynı kanalın diğer kaynağı otomatik denenir.
+- **Canlı kanalda yeniden kodlama yok:** IPTV / internet kanalının listesi kutunun açabildiği H.264 görüntüyü bildiriyorsa (ör. TRT 1 720p 50 kare) görüntü kopyalanarak gider: işlemci neredeyse boşta kalır, kalite ve kare akıcılığı korunur. Bilinmeyen veya uyumsuz biçimler eskisi gibi dönüştürülür.
+- **Kendini onaran canlı yayın:** Kaynak koparsa veya FFmpeg donarsa TV bağlantısı kapanmadan yayın yeniden bağlanır.
+- **Uyku zamanlayıcısı:** 30/60/90 dk sonra yayını durdurur (isteğe bağlı TV'yi kapatır); sunucuda çalışır.
+- **Zamanlı yayın:** "Hafta içi 21:45'te TRT Spor'u aç" gibi programlar (Uydu & TV bölümü). `schedules.json`'da saklanır, tarayıcı kapalıyken de çalışır. Bilgisayar tam o dakikada uykudaysa veya sunucu yeniden başlıyorsa program kaçmaz: 5 dakika içinde uyanırsa gecikmeyle çalıştırılır.
+- **Ses dengeleme:** Ayarlardan açılırsa kanallar arası ses farkı otomatik azaltılır.
+- **Canlı yayın kaydı:** TV'de açık canlı yayını (TV kanalları, IPTV) kumandadaki "Kaydet" ile `kayitlar/` klasörüne kaydeder; görüntü dönüştürülmeden kopyalanır (720p ≈ saatte 2 GB). Zamanlı yayında "TV'de açmadan kaydet" seçeneğiyle belirli saatte kayıt da yapılabilir. Sadece canlı yayınlar kaydedilir. Kayıtlar tek tıkla **MP4'e çevrilir** (yeniden kodlamadan, birkaç saniye) ve telefona **indirilebilir**. Ayarlar'daki **kayıt klasörü sınırı** (GB) aşılınca en eski kayıtlar otomatik silinir (0 = sınırsız). Kayıt sürerken diskin bu hızla ne kadar yeteceği gösterilir; 400 MB'tan az yer kalırsa kayıt güvenle durdurulur.
+- **yt-dlp otomatik güncelleme:** Sürüm 14 günden eskiyse sunucu günde bir kez günceller (Ayarlar'dan kapatılabilir; "Şimdi güncelle" düğmesi de var).
+- **Çökünce yeniden başlama:** Arka plan modunda bekçi (`scripts/bekci.js`) sunucu kapanırsa birkaç saniye içinde yeniden başlatır.
+- **Telefonda uygulama gibi:** `http://<bilgisayar-IP>:3000/#kumanda` adresini telefonda "Ana ekrana ekle" ile ekleyince SunGate simgesinden doğrudan kumanda açılır (adres Ayarlar'da yazar).
+- **Yeşilçam filmleri:** Yapımcıların resmi YouTube kanallarındaki tam filmler.
+- **Ücretsiz & yasal filmler:** IPTV bölümündeki "Ücretsiz & yasal" sekmesi. Internet Archive'daki kamu malı klasikler (1930 ve öncesi: Chaplin, Buster Keaton, Nosferatu…) aranır ve tek tıkla TV'de açılır; ayrıca tabii, puhutv, DMAX gibi ücretsiz yasal platformların bağlantıları listelenir.
+- **Torrent:** Magnet linkini indirme bitmeden oynatır.
+- **Kumanda:** Tüm tuşlar, renk ve numara tuşları; klavye kısayolları.
+- **Dönüştürme:** FFmpeg ile TV'nin açamadığı formatlar dönüştürülür. NVIDIA/Intel donanım hızlandırması çalışmıyorsa otomatik olarak işlemciye (CPU) geçilir.
+- **Anlaşılır hatalar:** Her hata "ne oldu → ne yapmalı → teknik detay" olarak gösterilir. Sağ üstteki **Günlük** düğmesi sunucu kayıtlarını canlı gösterir; **Ayarlar › Sistem durumu** FFmpeg, yt-dlp, kodlayıcı ve TV bağlantısını kontrol eder.
+
+## Telefon uygulaması (bilgisayarsız)
+
+`mobil/` klasöründe Android uygulaması **SunGate Mobil** var; hazır kurulum dosyası `public/SunGate-Mobil.apk` (panelde Ayarlar › Telefondan kullanım › "SunGate Mobil'i indir"). Telefon TV'ye doğrudan komut gönderir, bilgisayar açık olmak zorunda değildir.
+
+| Bilgisayarsız çalışır | Bilgisayar gerekir |
+|---|---|
+| Kumanda (tüm tuşlar, dokunmatik yüzey) | YouTube / Twitch / film sitesi linkleri |
+| Telefondaki fotoğraf, video, müzik; slayt gösterisi | TV'nin açamadığı videoları dönüştürme, altyazı yazma |
+| IPTV listeleri, favoriler, KNL +/− ile listede gezme | Dakikadan başlatma, kaldığın yerden devam |
+| Doğrudan linkler (.mp4, .m3u8), "Paylaş → SunGate" | Kayıt, zamanlı yayın, uydu kanal listesi |
+
+Kurulum: APK'yı telefonda açın; Android "bilinmeyen kaynak" izni ister (Ayarlar › Uygulamalar › özel erişim). TV açıksa uygulama onu kendiliğinden bulur.
+
+Yeniden derlemek için (Android SDK gerekir): `mobil` klasöründe `gradle assembleRelease`. Güncellemelerin eskisinin üzerine kurulabilmesi için `mobil/sungate-release.keystore` dosyasını saklayın; kaybolursa telefondaki uygulamayı silip yeniden kurmak gerekir. İmza şifreleri `mobil/keystore.properties` dosyasındadır; GitHub'a gönderilmez. Yeni bir bilgisayarda `mobil/keystore.properties.example` dosyasını bu adla kopyalayıp doldurun.
+
+## Kurulum
+
+Gereksinimler:
+- [Node.js](https://nodejs.org/) 18 veya üzeri.
+- [FFmpeg](https://ffmpeg.org/download.html), PATH'e eklenmiş olmalı.
+- Proje klasöründe `yt-dlp.exe`.
+
+```bash
+npm install
+```
+
+Çalıştırmak için `Baslat.bat` dosyasını açın (veya `npm start`). Sonra tarayıcıdan `http://localhost:3000` adresine gidin. Aynı ağdaki telefondan da `http://<bilgisayarın-IP'si>:3000` ile açılabilir (adres sunucu açılınca pencerede yazar).
+
+| Betik | Ne yapar |
+|---|---|
+| `Baslat.bat` | Sunucuyu pencereli başlatır. Zaten çalışıyorsa sadece tarayıcıyı açar. |
+| `Otomatik_Baslat_Ac.bat` | Windows açılınca sunucu arka planda (pencere olmadan) başlasın. |
+| `Otomatik_Baslat_Kapat.bat` | Otomatik başlatmayı kapatır. |
+| `Durdur.bat` | Arka planda çalışan sunucuyu ve FFmpeg'lerini kapatır. |
+| `Guncelle.bat` | yt-dlp'yi günceller (YouTube çalışmazsa). |
+
+Arka planda çalışırken sunucu çıktısı `logs\sunucu.log` dosyasına yazılır; aynı kayıtlar arayüzdeki **Günlük** düğmesinde de görünür.
+
+YouTube linkleri çalışmamaya başlarsa `Guncelle.bat` ile yt-dlp'yi güncelleyin.
+
+> İlk açılışta **Ayarlar › TV'yi bul** ile TV'nin adresini kaydedin. Windows Güvenlik Duvarı sorarsa Node.js'e **Özel ağ** izni verin; aksi halde TV bilgisayara bağlanamaz.
+
+## Proje yapısı
+
+```
+sungate/
+├── server.js              Express sunucusu (API + TV'ye akış)
+├── Baslat.bat             Sunucuyu başlatır ve tarayıcıyı açar
+├── Durdur.bat             Arka plandaki sunucuyu kapatır
+├── Otomatik_Baslat_*.bat  Windows açılışında otomatik başlatmayı açar/kapatır
+├── SunGate_Arkaplan.vbs   Sunucuyu pencere olmadan başlatır
+├── Guncelle.bat           yt-dlp'yi günceller
+├── yt-dlp.exe             YouTube/Twitch link çözücü (GitHub'da yok; github.com/yt-dlp/yt-dlp/releases adresinden indirilip buraya konur)
+├── config.json            Ayarlar (arayüzden değiştirilir; ilk açılışta kendiliğinden oluşur, GitHub'a gönderilmez)
+├── config.example.json    Ayarların örneği (anahtar ve şifre alanları boş)
+├── public/                Web arayüzü
+│   ├── index.html
+│   ├── style.css
+│   ├── app.js
+│   ├── loading.mp4        TV'de gösterilen bekleme ekranı
+│   └── sungate.user.js    Tampermonkey eklentisi
+├── src/                   Sunucu modülleri
+│   ├── Crypto.js          UCast paket şifrelemesi
+│   ├── NetworkUtils.js    TV keşfi (UDP 8998) ve komut gönderimi (UDP 9098)
+│   ├── Security.js        Ev ağı ve Host başlığı denetimleri
+│   ├── ApiError.js        Hataları anlaşılır mesaja çevirir
+│   ├── Scheduler.js       Zamanlı yayın programları
+│   ├── Recorder.js        Canlı yayın kaydı, MP4'e çevirme, klasör sınırı
+│   ├── FavoritesStore.js  Cihazlar arası ortak favoriler
+│   ├── RangeParser.js     TV'nin sarma (HTTP Range) istekleri
+│   ├── Logger.js          Konsol + arayüz günlüğü
+│   ├── TranscodeEngine.js FFmpeg dönüştürme (pipe / HLS)
+│   ├── HlsTools.js        Canlı HLS: kalite seçimi + TV'ye kesintisiz akış
+│   ├── VodHls.js          Film yayını: tam uzunlukta liste, istenen parçadan kodlama (TV kumandasıyla sarma)
+│   ├── IntroDetect.js     Dizi intro / kapanış jeneriği bulma (ses parmak izi)
+│   ├── SceneSearch.js     Replik ara: altyazı metninde sahne bulma
+│   ├── Tmdb.js            TMDB istemcisi, dosya adından film/dizi tanıma
+│   ├── Recommender.js     Ne izlesem?: kütüphane, izleme günlüğü, öneriler
+│   ├── OpenSubtitles.js   İnternetten altyazı: arama, parmak izi, indirme
+│   ├── MediaExtractor.js  yt-dlp entegrasyonu ve film arama
+│   ├── ArchiveCatalog.js  Internet Archive'daki kamu malı klasikler
+│   ├── SubtitlePrep.js    Altyazıları (SRT/VTT/ASS, Türkçe kodlama) FFmpeg'e hazırlar
+│   ├── MediaInfo.js       Video içindeki ses/altyazı parçaları, yanındaki altyazılar
+│   ├── VideoSniffer.js    Sayfadan video yakalama (Puppeteer)
+│   ├── ProxyManager.js    TV için akış vekili
+│   ├── TorrentEngine.js   Torrent akışı
+│   ├── M3uParser.js       IPTV listesi ayrıştırıcı
+│   ├── FileBrowser.js     Yerel dosya gezgini
+│   └── ConfigManager.js   Ayar dosyası
+├── docs/                  Mimari rehber ve araştırma notları
+└── arastirma/             Tersine mühendislik kaynakları (çalışmak için gerekmez)
+    ├── UCast-5.0.1.apk, firmware .bin, VIPSTARPLUS_AK/
+    ├── decompiled_ucast/  jadx çıktısı
+    ├── jadx/              Decompiler aracı
+    └── deneyler/          Sahte DNS/FTP sunucusu denemeleri (normal kullanımda ÇALIŞTIRMAYIN)
+```
+
+## Testler
+
+```bash
+npm test
+```
+
+Şifreleme, HLS liste işleme, hata açıklamaları, ayar doğrulama, zamanlayıcı, güvenlik denetimleri, dosya sıralaması ve Tampermonkey eklentisi için otomatik testler (`test/` klasörü) çalışır. TV'ye hiçbir komut göndermez, `config.json`'a yazmaz. Kod değiştirdikten sonra çalıştırın.
+
+## UCast protokolü (özet)
+
+TV'ye komutlar UDP **9098** portundan `json=<şifreli veri>` biçiminde gider. TV kendini UDP **8998** üzerinden periyodik yayınla duyurur.
+
+Şifreleme (`libnative_lib.so` içindeki `U_Cast_ENcode_Buf` fonksiyonundan çözüldü):
+
+1. Her paket için **rastgele 11 karakterlik** bir anahtar üretilir.
+2. JSON'un UTF-8 baytları bu anahtarla döngüsel XOR'lanır ve Base64'e çevrilir.
+3. Anahtar Base64 metninin sonuna eklenir.
+4. Karakter takası yapılır: `[0] ↔ [son]` ve `[2] ↔ [son-2]`.
+5. Başına `json=` eklenir.
+
+Çözme işlemi bu adımların tersidir. Ayrıntılar için [docs/SunGate_Mimari_Rehberi.md](docs/SunGate_Mimari_Rehberi.md) dosyasına bakın.
+
+## Güvenlik
+
+Sunucu yalnızca ev ağından (192.168.x.x, 10.x.x.x vb.) gelen isteklere cevap verir. Ayrıca yalnızca IP adresi, `localhost` veya bilgisayarın ağ adıyla açıldığında çalışır; yabancı bir alan adı üzerinden gelen istekler (DNS rebinding saldırısı) reddedilir. Dosya, ayar ve vekil API'leri başka web sitelerinden çağrılamaz. Yerel dosya akışı sadece video/ses dosyalarını sunar. Yine de sunucuyu internete açık bir ağda çalıştırmayın.

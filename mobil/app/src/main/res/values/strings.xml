@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sc_remote">Kumanda</string>
+    <string name="sc_phone">Telefondan</string>
+    <string name="sc_phone_long">Telefondan TV\'ye gönder</string>
+    <string name="sc_mirror">Ekranı yansıt</string>
+    <string name="sc_mirror_long">Telefon ekranını TV\'ye yansıt</string>
+    <string name="sc_voice">Sesli komut</string>
+    <string name="sc_voice_long">TV\'ye sesli komut ver</string>
+    <string name="sc_mute">TV sessiz</string>
+    <string name="sc_mute_long">TV sesini kapat / aç</string>
+    <string name="sc_power">TV güç</string>
+    <string name="sc_power_long">TV\'yi aç / kapat</string>
+    <string name="tile_mute">TV sessiz</string>
+    <string name="widget_name">SunGate kumanda</string>
+    <string name="widget_desc">Uygulamayı açmadan TV sesi, kanal, oynat/duraklat ve güç</string>
+</resources>

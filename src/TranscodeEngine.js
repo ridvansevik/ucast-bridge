@@ -1,0 +1,879 @@
+/**
+ * TranscodeEngine — FFMPEG Canlı Transcoding Motoru
+ * 
+ * YouTube veya herhangi bir video akışını televizyonun rahatça
+ * oynatabileceği formata (H.264 Main / AAC / 720p / 30fps)
+ * gerçek zamanlı olarak dönüştürür.
+ * 
+ * İki çıktı modu desteklenir:
+ *   1) Pipe Modu (pipe:1)  — Düşük gecikme, TV kumandası ÇALIŞMAZ
+ *   2) HLS Modu (segments)  — ~6sn gecikme, TV kumandası ÇALIŞIR (pause/seek/stop)
+ */
+
+const { spawn, spawnSync } = require('child_process');
+const path = require('path');
+const fs = require('fs');
+const Logger = require('./Logger');
+const ConfigManager = require('./ConfigManager');
+
+/**
+ * Süreci ALT SÜREÇLERİYLE BİRLİKTE kapatır.
+ * Windows'ta ffmpeg çoğu zaman Chocolatey/Scoop "shim"i üzerinden çalışır: shim asıl ffmpeg'i
+ * alt süreç olarak başlatır. Sadece shim'i öldürmek asıl ffmpeg'i YETİM bırakır ve o sonsuza
+ * kadar internetten indirip işlemci harcamaya devam eder. taskkill /T tüm ağacı kapatır.
+ * @param {import('child_process').ChildProcess} proc
+ * @param {boolean} [sync=false] - Uygulama kapanırken (process 'exit') senkron çalışmalı
+ */
+function killTree(proc, sync = false) {
+    if (!proc || proc.exitCode !== null || !proc.pid) return;
+    if (process.platform === 'win32') {
+        const args = ['/PID', String(proc.pid), '/T', '/F'];
+        try {
+            if (sync) spawnSync('taskkill', args, { windowsHide: true, stdio: 'ignore' });
+            else spawn('taskkill', args, { windowsHide: true, stdio: 'ignore' }).on('error', () => { try { proc.kill('SIGKILL'); } catch (e) { } });
+        } catch (e) {
+            try { proc.kill('SIGKILL'); } catch (e2) { }
+        }
+    } else {
+        try { proc.kill('SIGKILL'); } catch (e) { }
+    }
+}
+
+// ─── Altyazı Zaman Kaydırma Yardımcısı ───
+function _shiftSubtitleTimestamps(text, shiftSeconds) {
+    const shiftMs = shiftSeconds * 1000;
+    const timestampRegex = /(\d{1,2}:)?(\d{2}):(\d{2})[.,](\d{3})/g;
+    
+    function parseTimestamp(match, hours, minutes, seconds, millis) {
+        const h = hours ? parseInt(hours.replace(':', '')) : 0;
+        const m = parseInt(minutes);
+        const s = parseInt(seconds);
+        const ms = parseInt(millis);
+        return h * 3600000 + m * 60000 + s * 1000 + ms;
+    }
+    
+    function formatTimestamp(totalMs, useDot) {
+        if (totalMs < 0) totalMs = 0;
+        const h = Math.floor(totalMs / 3600000);
+        totalMs %= 3600000;
+        const m = Math.floor(totalMs / 60000);
+        totalMs %= 60000;
+        const s = Math.floor(totalMs / 1000);
+        const ms = totalMs % 1000;
+        const sep = useDot ? '.' : ',';
+        return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}${sep}${String(ms).padStart(3, '0')}`;
+    }
+    
+    const isVTT = text.includes('WEBVTT') || text.includes('-->') && text.includes('.');
+    return text.replace(timestampRegex, (match, hours, minutes, seconds, millis) => {
+        const originalMs = parseTimestamp(match, hours, minutes, seconds, millis);
+        const shiftedMs = originalMs + shiftMs;
+        return formatTimestamp(shiftedMs, isVTT);
+    });
+}
+
+class TranscodeEngine {
+    static _activeProcesses = new Set();
+    static _tempFiles = new Set();
+    static _isExitHookRegistered = false;
+
+    /** Donanım encoder'larının gerçekten çalışıp çalışmadığı (null = henüz test edilmedi) */
+    static _encoderSupport = { nvenc: null, qsv: null };
+    static _ffmpegAvailable = null;
+
+    /**
+     * Canlı yayına ortasından bağlanınca veya akışta küçük kopmalar olunca FFmpeg'in yazdığı,
+     * görüntüyü etkilemeyen bilinen uyarılar. FFmpeg bu kareleri atlayıp ilk tam kareden
+     * (1-2 sn içinde) devam eder; bunlar kullanıcıya "hata" olarak gösterilmemeli.
+     */
+    static HARMLESS_STDERR = [
+        /non-existing (PPS|SPS) \d+ referenced/i,
+        /decode_slice_header error/i,
+        /no frame!/i,
+        /co located POCs unavailable/i,
+        /mmco: unref short failure/i,
+        /Packet corrupt|corrupt (decoded )?frame/i,
+        /Non-monotonous DTS|Queue input is backward in time/i,
+        /error while decoding MB \d+ \d+/i,
+        /concealing \d+ (DC|AC|MV) errors/i,
+        /Last message repeated/i,
+        /max delay reached|Discarding (ID3|data)/i,
+        /Invalid timestamp|invalid dropping/i,
+        /Skip \('#EXT-X-/i,
+        /Opening '.*' for reading/i
+    ];
+
+    /**
+     * FFmpeg stderr satırlarını sınıflandırır:
+     *  - bilinen zararsız başlangıç uyarıları → tek bir bilgi satırı (bir kez)
+     *  - gerçek hata → ilk seferinde HATA olarak günlüğe
+     *  - geri kalanı → sadece DEBUG modunda
+     * @param {string} label - günlükte görünecek iş adı ('Yayın' / 'HLS')
+     */
+    static _watchStderr(label) {
+        let errorLogged = false, harmlessNoted = false;
+        return (chunk) => {
+            const text = chunk.toString();
+            for (const raw of text.split(/\r?\n/)) {
+                const line = raw.trim();
+                if (!line) continue;
+                Logger.debug('FFMPEG', line);
+                if (TranscodeEngine.HARMLESS_STDERR.some(re => re.test(line))) {
+                    if (!harmlessNoted) {
+                        harmlessNoted = true;
+                        Logger.info('FFMPEG', `${label}: yayına ortasından bağlanıldı, ilk birkaç kare atlanıyor (normal, görüntüyü etkilemez).`);
+                    }
+                    continue;
+                }
+                if (!errorLogged && /\berror\b|Invalid data|Error opening|Connection refused|Server returned|Unable to|No such file|not found|Permission denied/i.test(line)) {
+                    errorLogged = true;
+                    Logger.error('FFMPEG', `${label} hatası: ${line.substring(0, 240)}`);
+                }
+            }
+        };
+    }
+
+    /**
+     * FFmpeg çıkış kodunu okunur hale getirir. Windows kodu işaretsiz verir:
+     * 4294967291 aslında -5 (AVERROR(EIO) = giriş/çıkış hatası) demektir.
+     */
+    static _describeExit(code) {
+        if (code === null || code === undefined) return 'sonlandırıldı';
+        const signed = code > 0x7fffffff ? code - 0x100000000 : code;
+        const known = {
+            [-5]: 'kaynak açılamadı / okunamadı (G/Ç hatası)',
+            [-2]: 'dosya veya adres bulunamadı',
+            [-13]: 'erişim reddedildi',
+            [-22]: 'geçersiz parametre veya desteklenmeyen biçim',
+            [-110]: 'bağlantı zaman aşımı',
+            [-138]: 'TV bağlantıyı kapattı',
+            [-1094995529]: 'veri bozuk veya biçim tanınmadı'
+        };
+        return known[signed] ? `${known[signed]}, kod ${signed}` : `kod ${signed}`;
+    }
+
+    static _describeSpawnError(err) {
+        if (err && err.code === 'ENOENT') {
+            return 'FFMPEG bulunamadı! ffmpeg kurulu ve sistem PATH değişkenine ekli olmalı (https://ffmpeg.org/download.html).';
+        }
+        return `FFMPEG başlatılamadı: ${err ? err.message : 'bilinmeyen hata'}`;
+    }
+
+    /**
+     * Tek bir encoder'ı 1 karelik deneme kodlamasıyla test eder.
+     * (ffmpeg -encoders listesi yetmez: nvenc listede olsa da NVIDIA kart yoksa çalışmaz.)
+     * @returns {Promise<boolean>}
+     */
+    static _testEncoder(codec) {
+        return new Promise((resolve) => {
+            let proc;
+            try {
+                proc = spawn('ffmpeg', [
+                    '-hide_banner', '-loglevel', 'error',
+                    '-f', 'lavfi', '-i', 'color=c=black:s=256x256:d=0.1',
+                    '-frames:v', '1', '-c:v', codec, '-f', 'null', '-'
+                ], { windowsHide: true });
+            } catch (e) {
+                return resolve(false);
+            }
+            const timer = setTimeout(() => { killTree(proc); resolve(false); }, 10000);
+            proc.on('error', (err) => {
+                clearTimeout(timer);
+                if (err.code === 'ENOENT') TranscodeEngine._ffmpegAvailable = false;
+                resolve(false);
+            });
+            proc.on('close', (code) => { clearTimeout(timer); resolve(code === 0); });
+        });
+    }
+
+    /** Sunucu açılışında donanım encoder desteğini arka planda tespit eder. */
+    static async probeEncoders() {
+        const libx = await TranscodeEngine._testEncoder('libx264');
+        if (TranscodeEngine._ffmpegAvailable === false) {
+            Logger.error('FFMPEG', TranscodeEngine._describeSpawnError({ code: 'ENOENT' }));
+            return TranscodeEngine._encoderSupport;
+        }
+        TranscodeEngine._ffmpegAvailable = true;
+        if (!libx) Logger.warn('FFMPEG', '⚠️ libx264 encoder testi başarısız. ffmpeg sürümünüz H.264 desteklemiyor olabilir.');
+
+        const [nvenc, qsv] = await Promise.all([
+            TranscodeEngine._testEncoder('h264_nvenc'),
+            TranscodeEngine._testEncoder('h264_qsv')
+        ]);
+        TranscodeEngine._encoderSupport = { nvenc, qsv };
+        Logger.info('FFMPEG', `🔧 Encoder desteği → NVIDIA (nvenc): ${nvenc ? '✅' : '❌'}, Intel (qsv): ${qsv ? '✅' : '❌'}, CPU (libx264): ${libx ? '✅' : '❌'}`);
+        return TranscodeEngine._encoderSupport;
+    }
+
+    /** FFmpeg -readrate_initial_burst (6.1+) destekliyor mu? (bir kez sorulur) */
+    static supportsReadRate() {
+        if (TranscodeEngine._readRate === undefined) {
+            try {
+                const r = spawnSync('ffmpeg', ['-hide_banner', '-h', 'full'], { windowsHide: true, encoding: 'utf8', timeout: 10000, maxBuffer: 16 * 1024 * 1024 });
+                TranscodeEngine._readRate = /readrate_initial_burst/.test(r.stdout || '');
+            } catch (e) { TranscodeEngine._readRate = false; }
+        }
+        return TranscodeEngine._readRate;
+    }
+
+    /** İstenen encoder çalışmıyorsa CPU'ya (libx264) düşer. */
+    static resolveEncoder(requested) {
+        if ((requested === 'nvenc' || requested === 'qsv') && TranscodeEngine._encoderSupport[requested] === false) {
+            Logger.warn('FFMPEG', `⚠️ "${requested}" donanım encoder'ı bu bilgisayarda çalışmıyor, CPU (libx264) kullanılıyor.`);
+            return 'libx264';
+        }
+        return requested;
+    }
+
+    static _registerExitHooks() {
+        if (this._isExitHookRegistered) return;
+        this._isExitHookRegistered = true;
+
+        const cleanup = () => {
+            for (const cp of this._activeProcesses) {
+                killTree(cp, true);
+            }
+            this._activeProcesses.clear();
+
+            for (const file of this._tempFiles) {
+                try { if (fs.existsSync(file)) fs.unlinkSync(file); } catch(e) {}
+            }
+            this._tempFiles.clear();
+        };
+
+        process.on('exit', cleanup);
+        // Windows'ta konsol penceresi X ile kapatılınca SIGHUP gelir; ffmpeg'ler yetim kalmasın
+        process.on('SIGHUP', () => { cleanup(); process.exit(0); });
+        process.on('SIGINT', () => { cleanup(); process.exit(0); });
+        process.on('SIGTERM', () => { cleanup(); process.exit(0); });
+    }
+
+    /**
+     * @param {object} [options] - FFMPEG ayarları
+     * @param {string} [options.preset='superfast'] - x264 kodlama hızı
+     * @param {number} [options.height=720] - Hedef çözünürlük (piksel)
+     * @param {number} [options.fps=30] - Hedef kare hızı
+     * @param {string} [options.maxrate='2000k'] - Maksimum veri hızı (Kasıntıyı önler)
+     * @param {string} [options.audioBitrate='128k'] - Ses veri hızı
+     */
+    constructor(options = {}) {
+        TranscodeEngine._registerExitHooks();
+        this.preset = options.preset || 'superfast';
+        this.height = options.height || 720;
+        this.fps = options.fps || 30;
+        this.maxrate = options.maxrate || '2000k';
+        this.audioBitrate = options.audioBitrate || '128k';
+        this.bufsize = options.bufsize || '4000k';
+
+        // HLS oturum bilgileri
+        /** @private */
+        this._hlsProcess = null;
+        /** @private */
+        this._hlsDir = path.join(__dirname, '..', 'hls_output');
+    }
+
+    /**
+     * Verilen video/ses akışları için FFMPEG argüman dizisini oluşturur.
+     * @param {object} data - Proxy store verisi
+     * @param {string|null} [hlsOutputDir] - HLS çıktı dizini (null ise pipe modu)
+     * @returns {string[]} FFMPEG komut satırı argümanları
+     * @private
+     */
+    /**
+     * SRT/VTT altyazı yazı boyutu. FFmpeg'in varsayılanı (16) TV'de uzaktan küçük kalıyor.
+     * @param {'small'|'normal'|'large'|'xlarge'} size
+     */
+    static subtitleStyle(size, look = 'outline') {
+        const fontSize = { small: 14, normal: 16, large: 20, xlarge: 24 }[size] || 16;
+        // Siyah kutu: yazının arkasına yarı saydam şerit (açık renkli sahnelerde en okunaklısı)
+        if (look === 'box') return `:force_style='FontSize=${fontSize},BorderStyle=3,Outline=1,Shadow=0,OutlineColour=&H60000000,MarginV=24'`;
+        // Sarı yazı, kalın siyah kenar (DVD/TV altyazısı gibi)
+        if (look === 'yellow') return `:force_style='FontSize=${fontSize},PrimaryColour=&H0000E6FF,Outline=1.8,Shadow=0.6'`;
+        if (fontSize === 16) return '';
+        // Kalın kenar: açık renkli sahnelerde de okunsun
+        return `:force_style='FontSize=${fontSize},Outline=1.6,Shadow=0.6'`;
+    }
+
+    /**
+     * Ses filtresi zinciri.
+     *  - Konuşmaları netleştir: 5.1/7.1'de konuşmalar orta kanaldadır; stereoya indirirken orta kanal
+     *    öne alınır, efekt/müzik kanalları kısılır. Stereo kaynakta konuşma frekansları (2–4 kHz)
+     *    hafifçe yükseltilir ve patlamalar ile fısıltılar arasındaki fark sıkıştırılır.
+     *  - Ses dengeleme (ayarlardan): kanallar/filmler arası kısık-yüksek ses farkını azaltır.
+     *    dynaudnorm canlı yayında gecikme yaratmaz; loudnorm'a göre çok daha hafiftir.
+     */
+    static audioFilter({ normalize = false, dialogBoost = false, channels = 0, delay = 0 } = {}) {
+        const chain = [];
+        // Ses kayması (sn): artı = ses daha geç (başa sessizlik), eksi = ses daha erken (baştan kırpılır)
+        delay = Number(delay) || 0;
+        if (delay > 0) chain.push(`adelay=${Math.round(delay * 1000)}:all=1`);
+        else if (delay < 0) chain.push(`atrim=start=${(-delay).toFixed(3)}`, 'asetpts=PTS-STARTPTS');
+        if (dialogBoost) {
+            if (Number(channels) >= 6) {
+                // Arka/yan kanallar adı ve sırası dosyaya göre değiştiği için sadece ön kanallar kullanılır
+                chain.push('pan=stereo|FL=1.0*FC+0.45*FL|FR=1.0*FC+0.45*FR');
+            }
+            chain.push('equalizer=f=3000:t=q:w=1.2:g=4', 'acompressor=threshold=0.125:ratio=3:attack=15:release=250:makeup=2', 'alimiter=limit=0.95');
+        }
+        if (normalize) chain.push('dynaudnorm=f=250:g=15:p=0.9');
+        chain.push('aresample=async=1');
+        return chain.join(',');
+    }
+
+    _buildArgs(data, hlsOutputDir = null) {
+        const args = [];
+
+        const isHttp = (url) => url && (url.startsWith('http://') || url.startsWith('https://'));
+
+        // Gerçek bir tarayıcı gibi davranmak için tam HTTP başlıkları
+        let browserHeaders = 
+            'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36\r\n' +
+            'Accept: */*\r\n' +
+            'Accept-Language: en-US,en;q=0.9,tr;q=0.8\r\n' +
+            'Connection: keep-alive\r\n';
+
+        // Dizipal vb. sitelerde hotlink korumasını (404/403 hatası) aşmak için referer şarttır.
+        if (data.referer) {
+            try {
+                const origin = new URL(data.referer).origin;
+                browserHeaders += `Referer: ${data.referer}\r\nOrigin: ${origin}\r\n`;
+            } catch (e) {
+                browserHeaders += `Referer: ${data.referer}\r\n`;
+            }
+        }
+
+        // Eğer video bir ağ akışı ise kopmaları önlemek için reconnect ekle ve HTTP başlıklarını bas
+        if (isHttp(data.video)) {
+            args.push(
+                '-headers', browserHeaders,
+                '-rw_timeout', '15000000', // 15 saniye zaman aşımı
+                '-reconnect', '1', 
+                '-reconnect_streamed', '1', 
+                '-reconnect_delay_max', '5'
+            );
+            if (data.video.includes('.m3u8') || data.video.includes('m3u8')) {
+                args.push('-extension_picky', '0', '-http_persistent', '0');
+            }
+        }
+        
+        // Kaldığın yerden devam etme (Fast seek)
+        if (data.startTime && Number(data.startTime) > 0) {
+            args.push('-ss', String(data.startTime));
+        }
+
+        args.push('-i', data.video);
+
+        // Ses ayrı dosyadaysa (YouTube) onu da ekle ve map et
+        if (data.audio) {
+            if (data.startTime && Number(data.startTime) > 0) {
+                args.push('-ss', String(data.startTime));
+            }
+            if (isHttp(data.audio)) {
+                args.push(
+                    '-headers', browserHeaders,
+                    '-rw_timeout', '15000000', // 15 saniye zaman aşımı
+                    '-reconnect', '1', 
+                    '-reconnect_streamed', '1', 
+                    '-reconnect_delay_max', '5'
+                );
+            }
+            args.push('-i', data.audio, '-map', '0:v', '-map', '1:a');
+        } else {
+            // Ses ve görüntü tek dosyada.
+            if (data.audioIndex !== undefined && data.audioIndex !== '') {
+                args.push('-map', '0:v:0', '-map', `0:a:${data.audioIndex}?`);
+            } else {
+                // TV'den dil seçilemiyorsa veya varsayılan seçildiyse tüm sesleri al (TV hang'i önler)
+                args.push('-map', '0:v:0', '-map', '0:a?');
+            }
+        }
+
+        // ── Video Filtreleri ──
+        const height = data.height || this.height;
+        // Yerel dosyada küçük videoyu büyütme (480p film 720p'ye şişirilip bant genişliği harcanmasın;
+        // TV zaten kendisi büyütür). Virgül filtre ayıracı olduğu için kaçışlı yazılır.
+        // Geçmeli (interlaced) görüntü: uydu/IPTV yayınları çoğu zaman 1080i/576i'dir. Geçmeli kare
+        // olduğu gibi küçültülünce hareketli sahnelerde "tarak" çizgileri oluşur. bwdif sadece
+        // geçmeli işaretli kareleri işler (deint=1); progresif videoya dokunmaz, ek yükü yoktur.
+        const deint = 'bwdif=mode=send_frame:parity=auto:deint=interlaced';
+        // Kare hızı: canlı yayında kaynağın kare hızı korunur (Türk kanalları 25 kare; 30'a zorlanınca
+        // görüntü takılarak akıyordu). 50/60 kare kaynak ikiye bölünür (25/30): TV kutusu için hafif,
+        // kare atlaması düzenli olduğu için akıcı. Kaynak hızı bilinmiyorsa -fpsmax ile 30'la sınırlanır.
+        const srcFps = Number(data.sourceFps) || 0;
+        const fpsFilter = srcFps > 31 ? `,fps=${Math.round((srcFps / 2) * 1000) / 1000}` : '';
+        let vfFilter = `${deint}${fpsFilter},` + (data.isFile ? `scale=-2:min(${height}\\,ih)` : `scale=-2:${height}`);
+        if (data.subtitle) {
+            // Altyazı dosya yolunu mutlak path'e çevir (FFmpeg göreceli yolları bazen bulamıyor)
+            let subFilePath = data.subtitle;
+            if (!path.isAbsolute(subFilePath)) {
+                subFilePath = path.join(__dirname, '..', subFilePath);
+            }
+            
+            // Dosyanın var olduğunu kontrol et
+            if (!fs.existsSync(subFilePath)) {
+                Logger.warn('FFMPEG', `⚠️ Altyazı dosyası bulunamadı, altyazısız devam ediliyor: ${subFilePath}`);
+            } else {
+                // Windows dosya yollarını FFmpeg subtitle filtresine uygun hale getir: C:\path -> C\:/path
+                const safeSubPath = subFilePath.replace(/\\/g, '/').replace(/:/g, '\\:');
+                
+                // Altyazı zamanlaması = videonun özgün zamanı. Video ortasından (-ss ile) başlatılınca
+                // FFmpeg zamanı 0'dan sayar; altyazı filtresine giderken zaman "başlangıç saniyesi"
+                // kadar ileri alınır, filtreden sonra geri alınır. Böylece her altyazı türünde
+                // (.srt/.vtt/.ass), hem sürekli akışta hem HLS'te doğru satır görünür.
+                // Elle gecikme (subDelay > 0 = altyazı daha geç) aynı kaydırmadan düşülür.
+                const delayNum = Number(data.subDelay) || 0;
+                const offset = (Number(data.startTime) || 0) - delayNum;
+                // Yazı boyutu (SRT/VTT). ASS dosyalarının kendi tasarımı bozulmasın diye onlara dokunulmaz.
+                const subFilter = `subtitles='${safeSubPath}'` + (/\.ass$|\.ssa$/i.test(subFilePath) ? '' : TranscodeEngine.subtitleStyle(data.subSize, data.subStyle));
+                if (offset !== 0) {
+                    const fwd = offset > 0 ? `+${offset}` : `-${Math.abs(offset)}`;
+                    const back = offset > 0 ? `-${offset}` : `+${Math.abs(offset)}`;
+                    vfFilter += `,setpts=PTS${fwd}/TB,${subFilter},setpts=PTS${back}/TB`;
+                    Logger.info('FFMPEG', `Altyazı eklendi (başlangıç ${Number(data.startTime) || 0} sn, gecikme ${delayNum} sn): ${subFilePath}`);
+                } else {
+                    vfFilter += `,${subFilter}`;
+                    Logger.info('FFMPEG', `Altyazı eklendi: ${subFilePath}`);
+                }
+            }
+        }
+
+        // Resim tabanlı gömülü altyazı (Blu-ray PGS, DVD): altyazı karesi görüntünün üstüne bindirilir,
+        // sonra ölçeklenir. Bunun için -vf yerine -filter_complex gerekir ve görüntü çıkışı [vout] olur.
+        let videoFilterArgs = ['-vf', vfFilter];
+        const imgSub = Number(data.imageSubIndex);
+        if (data.imageSubIndex !== undefined && data.imageSubIndex !== null && Number.isInteger(imgSub) && imgSub >= 0 && !data.audio) {
+            // Deinterlace altyazı bindirilmeden ÖNCE yapılır (yoksa altyazı harfleri bulanıklaşır)
+            videoFilterArgs = ['-filter_complex', `[0:v:0]${deint}[dv];[dv][0:s:${imgSub}]overlay=eof_action=pass,${vfFilter.slice(deint.length + 1)}[vout]`];
+            const vMap = args.indexOf('0:v:0');
+            if (vMap !== -1 && args[vMap - 1] === '-map') args[vMap] = '[vout]';
+            Logger.info('FFMPEG', `Gömülü resim altyazı bindiriliyor (parça ${imgSub + 1}).`);
+        }
+        // Sadece ses (X Spaces, radyo): TV görüntüsüz akışı açamaz; sesten hareketli dalga görüntüsü üretilir.
+        // Ses ayrıca olduğu gibi (ses ayarlarıyla) gönderilir.
+        if (data.audioOnly && !data.audio) {
+            const h = Math.min(Number(height) || 720, 720), w = Math.round(h * 16 / 9 / 2) * 2;
+            videoFilterArgs = ['-filter_complex', `[0:a:0]showwaves=s=${w}x${h}:mode=cline:rate=25:colors=0x1D9BF0,format=yuv420p[vout]`];
+            const vMap = args.indexOf('0:v:0');
+            if (vMap !== -1 && args[vMap - 1] === '-map') args[vMap] = '[vout]';
+            const aMap = args.indexOf('0:a?');
+            if (aMap !== -1) args[aMap] = '0:a:0';
+            Logger.info('FFMPEG', 'Sadece ses: TV için ses dalgası görüntüsü oluşturuluyor.');
+        }
+
+        // TV uyumlu transcoding parametreleri
+        const preset = data.preset || this.preset;
+        const maxrate = data.maxrate || this.maxrate;
+        const bufsize = data.bufsize || this.bufsize;
+        
+        // Donanım Hızlandırma Seçimi (Varsayılan: CPU)
+        let vcodec = 'libx264';
+        let hwPreset = preset;
+        let useTune = true;
+        const encoder = TranscodeEngine.resolveEncoder(data.encoder);
+
+        if (encoder === 'nvenc') {
+            vcodec = 'h264_nvenc';
+            hwPreset = 'fast';
+            useTune = false;
+        } else if (encoder === 'qsv') {
+            vcodec = 'h264_qsv';
+            hwPreset = 'veryfast';
+            useTune = false;
+        }
+
+        const safeTitle = (data.title || 'SunGate Video').replace(/["\\]/g, '');
+        args.push('-metadata', `service_name=${safeTitle}`, '-metadata', `title=${safeTitle}`);
+
+        if (data.videoCopy) {
+            // Kopyalama (remux): TV'nin açabildiği H.264 görüntü olduğu gibi aktarılır. İşlemci neredeyse
+            // hiç harcanmaz, kalite kaybı olmaz; dakikaya gitme / ses dili seçimi yine çalışır.
+            args.push('-c:v', 'copy');
+        } else {
+            args.push('-c:v', vcodec, '-preset', hwPreset);
+            // zerolatency canlı yayın içindir: B-kareleri kapatır, aynı bit hızında görüntüyü belirgin
+            // biçimde bozar. Kayıtlı dosyada gecikme önemli değil → kapalı.
+            if (useTune && !data.isFile && !data.vod) args.push('-tune', 'zerolatency');
+            // Seviye 4.0: Sungate VIP Star HD Plus (Sunplus) kod çözücüsünün rahat açtığı üst sınır
+            // (1080p30 / 720p60). Belirtilmezse kodlayıcı daha yüksek seviye ve fazla referans kare
+            // seçebiliyor; kutu bu durumda bozuk kare veya siyah ekran gösteriyordu.
+            args.push('-profile:v', 'main', '-level:v', '4.0', ...videoFilterArgs);
+            // Kaynak kare hızı bilinmiyorsa (canlı yayın) 30'dan hızlısı 30'a indirilir; 24/25 korunur.
+            // (-r 30 eskiden 25 karelik yayınları 30'a çevirip takılmaya yol açıyordu.)
+            if (!fpsFilter) args.push('-fpsmax', String(this.fps));
+            // Kare hızından bağımsız: 2 saniyede bir anahtar kare (TV hızlı açılsın, kanal değişiminde
+            // görüntü çabuk gelsin, HLS parçaları düzgün kesilsin)
+            args.push('-force_key_frames', 'expr:gte(t,n_forced*2)');
+            args.push('-maxrate', maxrate, '-bufsize', bufsize, '-pix_fmt', 'yuv420p');
+            if (vcodec !== 'libx264') {
+                // Donanım kodlayıcıları hedef bit hızı verilmezse kendi varsayılanını (2 Mbps) kullanır:
+                // 1080p'de bulanık, 480p'de gereksiz yüksek. Tavanın %75'i hedeflenir.
+                const kbps = parseInt(maxrate, 10) || 2000;
+                args.push('-b:v', `${Math.round(kbps * 0.75)}k`);
+                // NVIDIA: B-kare piramidi eski kutu kod çözücülerinde takılmaya yol açabiliyor
+                if (vcodec === 'h264_nvenc') args.push('-b_ref_mode', 'disabled');
+            }
+        }
+
+        args.push(
+            '-c:a', 'aac',
+            '-b:a', this.audioBitrate,
+            // 48 kHz: uydu alıcılarının ses donanımı DVB standardı olan 48 kHz'te çalışır; 44.1 kHz
+            // kutuda yeniden örneklenir ve uzun yayınlarda ses-görüntü kayması yapabilir.
+            '-ar', '48000',
+            '-ac', '2',
+            // Ses dengeleme (ayarlardan): kanallar arası kısık/yüksek ses farkını azaltır.
+            // dynaudnorm canlı yayında gecikme yaratmaz; loudnorm'a göre çok daha hafiftir.
+            '-af', TranscodeEngine.audioFilter({
+                normalize: data.normalizeAudio ?? ConfigManager.get('normalizeAudio'),
+                dialogBoost: data.dialogBoost,
+                channels: data.audioChannels,
+                delay: data.audioDelay
+            })
+        );
+
+        // ── Çıktı Formatı ──
+        if (hlsOutputDir && typeof hlsOutputDir === 'object') {
+            // VOD parça modu (film): TV'ye baştan tam liste verilir; FFmpeg istenen parçadan başlar.
+            // Zaman damgası filmin gerçek saniyesine kaydırılır: sarınca TV'nin gördüğü zaman sürekli
+            // kalır, "başa dönme"/donma olmaz. Parça sınırları listedeki sürelerle birebir aynıdır.
+            const s = hlsOutputDir;
+            // Kaynağı gerçek zamanın birkaç katı hızında oku: tüm film bir anda kodlanıp işlemciyi ve
+            // diski boşa yormasın (TV sararsa zaten o noktadan yeniden başlanır). İlk 30 sn hızlı.
+            if (s.readRate && TranscodeEngine.supportsReadRate()) {
+                for (let i = args.length - 1; i >= 0; i--) {
+                    if (args[i] === '-i') args.splice(i, 0, '-readrate', String(s.readRate), '-readrate_initial_burst', '30');
+                }
+            }
+            args.push('-max_muxing_queue_size', '2048', '-output_ts_offset', String(s.offset || 0),
+                '-f', 'segment', '-segment_format', 'mpegts');
+            if (s.times && s.times.length) args.push('-segment_times', s.times.map(t => t.toFixed(3)).join(','));
+            else args.push('-segment_time', String(s.segmentTime || 6));
+            args.push('-segment_start_number', String(s.startNumber || 0),
+                '-segment_list', s.list.replace(/\\/g, '/'), '-segment_list_type', 'csv',
+                s.pattern.replace(/\\/g, '/'));
+        } else if (hlsOutputDir) {
+            // HLS Modu: TV kumandası çalışır (pause/seek/stop)
+            const segPattern = path.join(hlsOutputDir, 'seg_%04d.ts').replace(/\\/g, '/');
+            const playlistPath = path.join(hlsOutputDir, 'playlist.m3u8').replace(/\\/g, '/');
+            if (data.isLive) {
+                // CANLI yayın: kayan pencere (son ~6 parça). "event" listesi canlı yayında
+                // TV oynatıcısının liste her yenilendiğinde BAŞA SARMASINA yol açıyordu.
+                args.push(
+                    '-f', 'hls',
+                    '-hls_time', '4',
+                    '-hls_list_size', '6',
+                    '-hls_delete_threshold', '4',
+                    '-hls_flags', 'delete_segments+temp_file+independent_segments+omit_endlist',
+                    '-hls_segment_filename', segPattern,
+                    playlistPath
+                );
+            } else {
+                // Kayıtlı video (dosya, film): tüm parçalar listede kalır → kumandadan sarılabilir
+                args.push(
+                    '-f', 'hls',
+                    '-hls_time', '6',
+                    '-hls_list_size', '0',
+                    '-hls_playlist_type', 'event',
+                    '-hls_flags', 'temp_file+independent_segments',
+                    '-hls_segment_filename', segPattern,
+                    playlistPath
+                );
+            }
+        } else {
+            // Pipe Modu (mevcut): Düşük gecikme, TV kumandası çalışmaz
+            args.push(
+                '-c:s', 'dvdsub',
+                '-f', 'mpegts',
+                '-muxdelay', '0.1',
+                'pipe:1'
+            );
+        }
+
+        return args;
+    }
+
+    /**
+     * FFMPEG işlemini başlatır ve HTTP response'a pipe eder (PIPE MODU).
+     * TV bağlantıyı kestiğinde FFMPEG otomatik olarak sonlandırılır.
+     */
+    handleRequest(data, req, res) {
+        Logger.info('FFMPEG', data.videoCopy
+            ? 'Yayın TV\'ye aktarılıyor (görüntü kopyalanıyor, sadece ses çevriliyor)...'
+            : `Video TV için işleniyor (${data.height || this.height}p / en fazla ${this.fps} kare / ${data.maxrate || this.maxrate})...`);
+
+        // ── DLNA SEEK DESTEĞİ (FAKE FILE SIZE) ──
+        let finalStartTime = Number(data.startTime) || 0;
+        let currentData = { ...data, startTime: finalStartTime };
+        
+        // Altyazı: başlangıç dakikasına göre kaydırma _buildArgs içinde filtreyle yapılır; dosya
+        // olduğu gibi kullanılır. (Eskiden her TV bağlantısında altyazı .vtt uzantılı bir kopyaya
+        // yazılıyordu: gereksiz disk işi, .srt/.ass dosyaları da yanlış uzantıyla kopyalanıyordu.)
+        const rangeSubPath = null;
+
+        // TV HTTP Range (Sarma) isteği atsa bile 200 OK ile Canlı Yayın (Live Stream) gibi dönüyoruz.
+        // Çünkü Pipe (FFMPEG) modunda anlık byte atlaması yapılamaz (yeni TS başlığı gerektiği için TV crash olur).
+        res.status(200);
+        // İsteğe bağlı olarak sonsuz stream olduğunu belirtmek için Content-Length göndermiyoruz.
+
+        res.setHeader('Content-Type', 'video/mp2t');
+        res.setHeader('Accept-Ranges', 'none');
+        res.setHeader('Connection', 'keep-alive');
+        res.setHeader('transferMode.dlna.org', 'Streaming');
+        res.setHeader('contentFeatures.dlna.org', 'DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000');
+        res.flushHeaders();
+
+        // ── DLNA TV ZAMAN AŞIMI (TIMEOUT) HACK ──
+        const nullPacket = Buffer.alloc(188, 0xFF);
+        nullPacket[0] = 0x47;
+        nullPacket[1] = 0x1F;
+        nullPacket[2] = 0xFF;
+        nullPacket[3] = 0x10;
+
+        // ── KENDİNİ ONARAN AKIŞ ──
+        // Canlı yayında kaynak kısa süre koparsa veya FFmpeg donarsa TV bağlantısını KAPATMA:
+        // FFmpeg'i yeniden başlat, yeni çıktıyı aynı bağlantıya eklemeye devam et.
+        const isLive = !!data.isLive;
+        const MAX_RESTARTS = isLive ? 30 : 0;
+        const STALL_MS = 25000;            // bu kadar süre veri gelmezse "dondu" say
+        const HEALTHY_RESET_MS = 120000;   // 2 dk sorunsuz akış → yeniden deneme sayacı sıfırlanır
+
+        const ffmpegArgs = this._buildArgs(currentData);
+        let current = null;          // çalışan FFmpeg
+        let currentHasOutput = false; // çalışan FFmpeg veri üretmeye başladı mı?
+        let closed = false;
+        let restarts = 0;
+        let lastDataAt = Date.now();
+        let startedAt = Date.now();
+        let restartTimer = null;
+
+        // Boş TS paketleri SADECE hiçbir FFmpeg çıktı yazmıyorken gönderilir
+        // (ilk açılışta veya iki FFmpeg arasında). Akışın ortasına eklenirse 188 baytlık
+        // paket hizası bozulur ve TV görüntüyü kaybeder.
+        const keepAlive = setInterval(() => {
+            if (!closed && !currentHasOutput) res.write(nullPacket);
+        }, 1000);
+
+        const cleanupSubtitle = () => {
+            if (rangeSubPath && fs.existsSync(rangeSubPath)) {
+                try { fs.unlinkSync(rangeSubPath); } catch (e) { }
+                TranscodeEngine._tempFiles.delete(rangeSubPath);
+            }
+        };
+
+        const finish = () => {
+            if (closed) return;
+            closed = true;
+            clearInterval(keepAlive);
+            clearInterval(watchdog);
+            clearTimeout(restartTimer);
+            if (current) killTree(current);
+            cleanupSubtitle();
+            try { res.end(); } catch (e) { }
+        };
+
+        const start = () => {
+            if (closed) return;
+            const proc = spawn('ffmpeg', ffmpegArgs, { windowsHide: true });
+            current = proc;
+            currentHasOutput = false;
+            startedAt = Date.now();
+            lastDataAt = Date.now();
+            TranscodeEngine._activeProcesses.add(proc);
+
+            // ffmpeg bulunamazsa / başlatılamazsa sunucu çökmesin, TV bağlantısı kapatılsın
+            proc.on('error', (err) => {
+                TranscodeEngine._activeProcesses.delete(proc);
+                Logger.error('FFMPEG', TranscodeEngine._describeSpawnError(err));
+                finish();
+            });
+
+            proc.stdout.on('data', (chunk) => {
+                if (closed) return;
+                currentHasOutput = true;
+                lastDataAt = Date.now();
+                if (restarts && Date.now() - startedAt > HEALTHY_RESET_MS) restarts = 0;
+                // TV yavaş okuyorsa FFmpeg'i beklet (bellek şişmesin)
+                if (!res.write(chunk)) {
+                    proc.stdout.pause();
+                    res.once('drain', () => proc.stdout.resume());
+                }
+            });
+
+            proc.stderr.on('data', TranscodeEngine._watchStderr(restarts ? `Yayın (yeniden bağlantı ${restarts})` : 'Yayın'));
+
+            proc.on('close', (code) => {
+                TranscodeEngine._activeProcesses.delete(proc);
+                if (current === proc) { current = null; currentHasOutput = false; }
+                if (closed) return;
+
+                if (restarts < MAX_RESTARTS) {
+                    restarts++;
+                    const delay = Math.min(1000 * restarts, 5000);
+                    Logger.warn('FFMPEG', `Kaynak koptu (${TranscodeEngine._describeExit(code)}). TV bağlantısı açık tutuluyor, ${delay / 1000} sn sonra yeniden bağlanılıyor (deneme ${restarts}/${MAX_RESTARTS}).`);
+                    restartTimer = setTimeout(start, delay);
+                    return;
+                }
+                if (code !== 0 && code !== 255 && code !== null) {
+                    Logger.error('FFMPEG', `İşlem beklenmedik şekilde kapandı (${TranscodeEngine._describeExit(code)})${isLive ? ` — ${MAX_RESTARTS} yeniden deneme de başarısız oldu` : ''}.`);
+                }
+                finish();
+            });
+        };
+
+        // Donma bekçisi: canlı yayında FFmpeg çalıştığı halde uzun süre veri üretmiyorsa yeniden başlat
+        const watchdog = setInterval(() => {
+            if (closed || !isLive || !current) return;
+            if (Date.now() - lastDataAt > STALL_MS && Date.now() - startedAt > STALL_MS) {
+                Logger.warn('FFMPEG', `Yayın ${Math.round(STALL_MS / 1000)} sn'dir veri üretmiyor (dondu). FFmpeg yeniden başlatılıyor…`);
+                killTree(current); // 'close' olayı yeniden başlatmayı yapar
+                lastDataAt = Date.now();
+            }
+        }, 5000);
+
+        res.on('close', () => {
+            if (closed) return;
+            Logger.warn('FFMPEG', 'TV yayını kesti veya izleme kapatıldı. Transcoder durduruluyor.');
+            finish();
+        });
+
+        start();
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // HLS MODU — TV kumandası çalışır (pause/seek/stop)
+    // ═══════════════════════════════════════════════════════════════
+
+    /**
+     * HLS yayınını başlatır. FFMPEG videoyu segmentlere keser.
+     * @param {object} data - Proxy store verisi
+     * @returns {Promise<string>} HLS dizin yolu (ilk segment hazır olduğunda resolve olur)
+     */
+    startHls(data) {
+        // Varolan HLS oturumunu temizle
+        this.stopHls();
+
+        // HLS dizinini oluştur / temizle
+        if (fs.existsSync(this._hlsDir)) {
+            const oldFiles = fs.readdirSync(this._hlsDir);
+            for (const f of oldFiles) {
+                try { fs.unlinkSync(path.join(this._hlsDir, f)); } catch(e) {}
+            }
+        } else {
+            fs.mkdirSync(this._hlsDir, { recursive: true });
+        }
+
+        Logger.info('FFMPEG', `🎬 HLS yayını başlatılıyor (${data.height || this.height}p / ${this.fps}fps)...`);
+
+        const ffmpegArgs = this._buildArgs(data, this._hlsDir);
+        // Bu oturumun sürecini yerel değişkende tut: eski sürecin geç gelen 'close'
+        // olayı yeni süreci (this._hlsProcess) silmesin.
+        const proc = spawn('ffmpeg', ffmpegArgs, { windowsHide: true });
+        this._hlsProcess = proc;
+        TranscodeEngine._activeProcesses.add(proc);
+
+        let spawnError = null;
+        proc.on('error', (err) => {
+            spawnError = err;
+            TranscodeEngine._activeProcesses.delete(proc);
+            if (this._hlsProcess === proc) this._hlsProcess = null;
+            Logger.error('FFMPEG', TranscodeEngine._describeSpawnError(err));
+        });
+
+        // Hata loglama
+        proc.stderr.on('data', TranscodeEngine._watchStderr('HLS'));
+
+        proc.on('close', (code) => {
+            TranscodeEngine._activeProcesses.delete(proc);
+            if (code !== 0 && code !== 255 && code !== null) {
+                Logger.error('FFMPEG', `HLS işlemi kapandı (${TranscodeEngine._describeExit(code)}).`);
+            } else {
+                Logger.info('FFMPEG', 'HLS yayını sonlandı.');
+            }
+            // Sadece hâlâ aktif oturum bu süreçse sıfırla
+            if (this._hlsProcess === proc) this._hlsProcess = null;
+        });
+
+        // İlk segment hazır olana kadar bekle
+        return new Promise((resolve, reject) => {
+            const playlistPath = path.join(this._hlsDir, 'playlist.m3u8');
+
+            const timeout = setTimeout(() => {
+                clearInterval(checkInterval);
+                Logger.error('FFMPEG', 'HLS: İlk segment 30sn içinde oluşturulamadı!');
+                if (this._hlsProcess === proc) this.stopHls();
+                reject(new Error('HLS zaman aşımı: İlk segment oluşturulamadı.'));
+            }, 30000);
+
+            proc.on('error', (err) => {
+                clearInterval(checkInterval);
+                clearTimeout(timeout);
+                reject(new Error(TranscodeEngine._describeSpawnError(err)));
+            });
+            if (spawnError) {
+                clearTimeout(timeout);
+                return reject(new Error(TranscodeEngine._describeSpawnError(spawnError)));
+            }
+
+            const playlistReady = () => {
+                try { return fs.readFileSync(playlistPath, 'utf-8').includes('.ts'); }
+                catch (e) { return false; } // henüz yok veya yazılıyor
+            };
+
+            const checkInterval = setInterval(() => {
+                if (!playlistReady()) return;
+                clearInterval(checkInterval);
+                clearTimeout(timeout);
+                Logger.success('FFMPEG', '✅ HLS yayını hazır! İlk segment oluşturuldu.');
+                resolve(this._hlsDir);
+            }, 500);
+
+            proc.on('close', (code) => {
+                clearInterval(checkInterval);
+                clearTimeout(timeout);
+                // Çok kısa videolarda FFmpeg ilk kontrolden önce işini bitirip kapanabilir: liste
+                // hazırsa başarı say. Değilse mutlaka reddet; eskiden 0/255 koduyla kapanınca
+                // söz (promise) hiç sonuçlanmıyor, "Gönder" isteği sonsuza kadar asılı kalıyordu.
+                // (Zaten sonuçlanmış bir sözde bu çağrılar etkisizdir.)
+                if (code === 0 && playlistReady()) return resolve(this._hlsDir);
+                reject(new Error(code === 0 || code === 255 || code === null
+                    ? 'HLS yayını ilk parça hazırlanamadan durdu.'
+                    : `HLS FFMPEG beklenmedik çıkış: ${TranscodeEngine._describeExit(code)}`));
+            });
+        });
+    }
+
+    /**
+     * Çalışan HLS yayınını durdurur ve segment dosyalarını temizler.
+     */
+    stopHls() {
+        if (this._hlsProcess) {
+            Logger.info('FFMPEG', '⏹ HLS yayını durduruluyor...');
+            killTree(this._hlsProcess);
+            this._hlsProcess = null;
+        }
+        if (fs.existsSync(this._hlsDir)) {
+            try {
+                const files = fs.readdirSync(this._hlsDir);
+                for (const f of files) {
+                    try { fs.unlinkSync(path.join(this._hlsDir, f)); } catch(e) {}
+                }
+                if (files.length > 0) Logger.info('FFMPEG', `🧹 ${files.length} HLS segment dosyası temizlendi.`);
+            } catch(e) {}
+        }
+    }
+
+    /** HLS yayınının çalışıp çalışmadığını kontrol eder. */
+    isHlsRunning() {
+        return this._hlsProcess !== null;
+    }
+
+    /** HLS dizin yolunu döndürür. */
+    getHlsDir() {
+        return this._hlsDir;
+    }
+}
+
+// Kayıt modülü de süreçleri alt süreçleriyle birlikte kapatabilsin
+TranscodeEngine.killTree = killTree;
+
+module.exports = TranscodeEngine;

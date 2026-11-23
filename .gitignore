@@ -1,0 +1,72 @@
+# Bağımlılıklar
+node_modules/
+
+# Çalışırken oluşan dosyalar
+hls_output/
+temp_subtitle_*
+temp_sub_range_*
+config.json
+config.json.tmp
+
+# Büyük ikili dosyalar (indirilebilir araçlar ve tersine mühendislik kaynakları)
+yt-dlp.exe
+arastirma/
+
+# Yedekler
+_yedek_*/
+
+# Telefondan yüklenen dosyalar ve arka plan günlükleri
+uploads/
+logs/
+schedules.json
+schedules.json.tmp
+
+# Canli yayin kayitlari
+kayitlar/
+favorites.json
+favorites.json.tmp
+resume.json
+resume.json.tmp
+watched.json
+watched.json.tmp
+tmdb-cache.json
+tmdb-cache.json.tmp
+intro.json
+cookies.txt
+
+# YouTube yansıtma bileşeni (YouTube_Yansitma_Kur.bat kurar) ve kimlik dosyası
+vendor/
+ytcast.json
+ytcast.json.tmp
+guvenlik.json
+guvenlik.json.tmp
+
+# İnternetten indirilen altyazılar (video klasörüne yazılamazsa)
+altyazilar/
+
+# Android imza anahtarı ve şifreleri (örnek: mobil/keystore.properties.example)
+mobil/keystore.properties
+*.keystore
+*.jks
+
+# Android derleme çıktıları
+mobil/.gradle/
+mobil/build/
+mobil/app/build/
+mobil/local.properties
+.idea/
+*.iml
+
+# Gizli bilgiler ve geçici dosyalar
+.env
+.env.*
+!.env.example
+*.tmp
+*.log
+npm-debug.log*
+
+# İşletim sistemi / editör
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/

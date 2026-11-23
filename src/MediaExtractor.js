@@ -1,0 +1,196 @@
+/**
+ * MediaExtractor — Genel Medya Linki Çözücü
+ * 
+ * YouTube, Twitch, Twitter, Dailymotion gibi URL'leri algılayıp
+ * yt-dlp ile ham video/ses akışlarını çıkarır.
+ * TV optimizasyonu için maksimum 720p çözünürlük hedeflenir.
+ */
+
+const path = require('path');
+const fs = require('fs');
+const { execFile } = require('child_process');
+const { promisify } = require('util');
+const execFileAsync = promisify(execFile);
+const Logger = require('./Logger');
+
+class MediaExtractor {
+    /**
+     * @param {string} [ytDlpPath] - yt-dlp.exe'nin tam dosya yolu
+     */
+    constructor(ytDlpPath) {
+        this.ytDlpPath = ytDlpPath || path.join(__dirname, '..', 'yt-dlp.exe');
+        // Giriş isteyen yayınlar (X/Twitter, yaş sınırlı YouTube…) için tarayıcıdan dışa aktarılmış
+        // çerez dosyası: proje klasörüne "cookies.txt" (Netscape biçimi) konursa kullanılır.
+        this.cookiesPath = path.join(path.dirname(this.ytDlpPath), 'cookies.txt');
+    }
+
+    /** cookies.txt varsa yt-dlp'ye verilecek ek parametreler */
+    cookieArgs() {
+        try { return fs.statSync(this.cookiesPath).size > 0 ? ['--cookies', this.cookiesPath] : []; } catch { return []; }
+    }
+
+    /**
+     * Verilen URL'nin yt-dlp tarafından desteklenip desteklenmediğini tahmin eder.
+     * YouTube, Twitch, Vimeo, Dailymotion, vs.
+     * @param {string} url
+     * @returns {boolean}
+     */
+    static SUPPORTED_DOMAINS = [
+        'youtube.com', 'youtu.be', 'twitch.tv', 'vimeo.com',
+        'dailymotion.com', 'twitter.com', 'x.com'
+    ];
+
+    supports(url) {
+        let hostname;
+        try {
+            hostname = new URL(url).hostname.toLowerCase();
+        } catch (e) {
+            return false;
+        }
+        // Tam alan adı veya alt alan adı eşleşmesi (netflix.com / max.com "x.com" sayılmasın)
+        return MediaExtractor.SUPPORTED_DOMAINS.some(d => hostname === d || hostname.endsWith('.' + d));
+    }
+
+    /**
+     * URL'den ham video ve ses akışlarını çıkarır.
+     * 
+     * @param {string} url - Medya URL'si
+     * @returns {{ video: string, audio: string|null }} Ham akış URL'leri
+     * @throws {Error} yt-dlp çalıştırılamazsa veya video bulunamazsa
+     */
+    /**
+     * YouTube'da tam uzunlukta film arar (yt-dlp, video indirmeden sadece liste).
+     * Kısa klipleri elemek için yalnızca minMinutes'ten uzun videolar döner.
+     * @param {string} query
+     * @param {{ limit?: number, minMinutes?: number }} [opts]
+     * @returns {Promise<Array<{ id: string, title: string, channel: string, durationMin: number, url: string, thumbnail: string }>>}
+     */
+    async search(query, { limit = 30, minMinutes = 55 } = {}) {
+        const key = `${query}|${limit}|${minMinutes}`;
+        const cached = MediaExtractor._searchCache.get(key);
+        if (cached && Date.now() - cached.at < 30 * 60 * 1000) return cached.items;
+
+        Logger.info('EXTRACTOR', `🔎 Film aranıyor: "${query}"`);
+        const { stdout } = await execFileAsync(this.ytDlpPath,
+            ['--flat-playlist', '--no-warnings', '-j', `ytsearch${limit}:${query}`],
+            { encoding: 'utf-8', timeout: 45000, windowsHide: true, maxBuffer: 20 * 1024 * 1024 });
+
+        const items = [];
+        const seen = new Set();
+        for (const line of stdout.split('\n')) {
+            if (!line.trim()) continue;
+            let j; try { j = JSON.parse(line); } catch { continue; }
+            if (!j.id || seen.has(j.id) || !j.duration || j.duration < minMinutes * 60) continue;
+            seen.add(j.id);
+            items.push({
+                id: j.id,
+                title: j.title || 'İsimsiz',
+                channel: j.channel || j.uploader || '',
+                durationMin: Math.round(j.duration / 60),
+                url: `https://www.youtube.com/watch?v=${j.id}`,
+                thumbnail: `https://i.ytimg.com/vi/${j.id}/hqdefault.jpg`
+            });
+        }
+        MediaExtractor._searchCache.set(key, { at: Date.now(), items });
+        if (MediaExtractor._searchCache.size > 50) MediaExtractor._searchCache.delete(MediaExtractor._searchCache.keys().next().value);
+        Logger.success('EXTRACTOR', `${items.length} tam uzunlukta film bulundu ("${query}")`);
+        return items;
+    }
+
+    static _searchCache = new Map();
+
+    /** Kurulu yt-dlp sürümü (ör. "2026.08.19") */
+    async version() {
+        const { stdout } = await execFileAsync(this.ytDlpPath, ['--version'], { encoding: 'utf-8', timeout: 15000, windowsHide: true });
+        return stdout.trim();
+    }
+
+    /** Sürüm tarihinden kaç gün geçti? (yt-dlp sürüm numarası çıkış tarihidir) */
+    static ageDays(version, now = new Date()) {
+        const m = /^(\d{4})\.(\d{2})\.(\d{2})/.exec(String(version || ''));
+        if (!m) return null;
+        const released = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+        return Math.max(0, Math.floor((now - released) / 86400000));
+    }
+
+    /**
+     * yt-dlp'yi kendi resmi güncelleyicisiyle günceller (Guncelle.bat ile aynı: "yt-dlp -U").
+     * @returns {Promise<string>} güncelleyicinin çıktısı
+     */
+    async update() {
+        if (this._updating) throw new Error('Güncelleme zaten sürüyor.');
+        this._updating = true;
+        try {
+            Logger.info('EXTRACTOR', '⬇️ yt-dlp güncelleniyor…');
+            const { stdout, stderr } = await execFileAsync(this.ytDlpPath, ['-U'], { encoding: 'utf-8', timeout: 180000, windowsHide: true });
+            const text = `${stdout}\n${stderr}`.trim();
+            Logger.success('EXTRACTOR', `yt-dlp güncelleme sonucu: ${text.split('\n').filter(Boolean).pop() || 'tamam'}`);
+            return text;
+        } finally {
+            this._updating = false;
+        }
+    }
+
+    get updating() { return !!this._updating; }
+
+    /**
+     * @param {string} url
+     * @param {{ referer?: string, timeoutMs?: number, maxHeight?: number }} [opts]
+     */
+    async resolve(url, { referer = '', timeoutMs = 60000, maxHeight = 720 } = {}) {
+        // YouTube arama sayfası (…/results?search_query=…) → ilk sonuç (ör. telefondan "fragmanı aç")
+        const sq = /^https?:\/\/(?:www\.|m\.)?youtube\.com\/results\?(?:[^#]*&)?search_query=([^&#]+)/i.exec(String(url));
+        if (sq) {
+            const q = decodeURIComponent(sq[1].replace(/\+/g, ' ')).replace(/[\r\n]/g, ' ').trim().slice(0, 100);
+            if (q) url = 'ytsearch1:' + q;
+        }
+        Logger.info('EXTRACTOR', `🔄 yt-dlp ile çözülüyor: ${url}`);
+
+        // Canlı (Twitch) ve normal video (YouTube) desteği; TV için kaliteyi sınırla
+        const h = Number(maxHeight) || 720;
+        // Önce H.264 (avc1): YouTube'da "mp4 içindeki en iyi görüntü" çoğu zaman AV1'dir; kutu AV1'i
+        // açamaz, bilgisayarda çözmesi de ağırdır. H.264 seçilince görüntü çoğu zaman hiç yeniden
+        // kodlanmadan (kopyalanarak) TV'ye gidebilir: işlemci neredeyse boşta kalır, kalite kaybı olmaz.
+        const format = `bestvideo[height<=${h}][vcodec^=avc1]+bestaudio[ext=m4a]/bestvideo[height<=${h}][ext=mp4]+bestaudio[ext=m4a]/best[height<=${h}][vcodec^=avc1]/best[height<=${h}]/best`;
+        // Adresle birlikte başlık, süre ve görüntü biçimi de istenir (ek çağrı gerekmez)
+        const args = ['-f', format, '--print', 'SGT:%(title)s', '--print', 'SGD:%(duration)s', '--print', 'SGV:%(vcodec)s|%(height)s|%(fps)s',
+            '--print', 'SGL:%(is_live)s', '--print', 'urls', '--no-playlist', '--no-warnings', ...this.cookieArgs()];
+        // Gömülü oynatıcılar ana siteden açılmış gibi istenmeyi bekler
+        if (referer && /^https?:\/\//i.test(referer)) args.push('--referer', referer);
+        args.push(url);
+        // Asenkron çalıştır: yt-dlp çalışırken sunucu (kumanda vb.) donmasın
+        const { stdout } = await execFileAsync(this.ytDlpPath, args, {
+            encoding: 'utf-8',
+            timeout: timeoutMs,
+            windowsHide: true
+        });
+
+        const all = stdout.trim().split(/\r?\n/);
+        const lines = all.filter(l => l.startsWith('http'));
+        const meta = (p) => { const l = all.find(x => x.startsWith(p)); return l ? l.slice(p.length).trim() : ''; };
+        const title = meta('SGT:'), duration = Number(meta('SGD:'));
+
+        if (lines.length === 0) {
+            throw new Error('Video akışı bulunamadı.');
+        }
+
+        const [vcodec = '', vh = '', vfps = ''] = meta('SGV:').split('|');
+        const result = {
+            video: lines[0],
+            audio: lines.length > 1 ? lines[1] : null,
+            title: title && title !== 'NA' ? title : '',
+            duration: Number.isFinite(duration) && duration > 0 ? Math.round(duration) : 0,
+            // Görüntü biçimi (kopyalanabilir mi kararı için): ör. "avc1.64001F", 720, 30
+            vcodec: vcodec !== 'NA' ? vcodec : '', height: Number(vh) || 0, fps: Number(vfps) || 0,
+            // Canlı yayın mı (yt-dlp'nin kendi bilgisi: X/Twitter, Twitch, YouTube canlı)
+            isLive: meta('SGL:') === 'True',
+            // Sadece ses (X Spaces, radyo, podcast): TV'de görüntü olarak ses dalgası gösterilir
+            audioOnly: vcodec === 'none' && lines.length === 1
+        };
+
+        Logger.success('EXTRACTOR', `✅ Ham video başarıyla söküldü (Ses: ${result.audio ? 'AYRI' : 'BİRLEŞİK/YOK'})`);
+        return result;
+    }
+}
+
+module.exports = MediaExtractor;

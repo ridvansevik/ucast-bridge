@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="remote" android:enabled="true" android:icon="@drawable/ic_sc_remote"
+        android:shortcutShortLabel="@string/sc_remote" android:shortcutLongLabel="@string/sc_remote">
+        <intent android:action="com.sungate.cast.OPEN" android:targetPackage="com.sungate.cast" android:targetClass="com.sungate.cast.MainActivity">
+            <extra android:name="view" android:value="remote" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="phone" android:enabled="true" android:icon="@drawable/ic_sc_phone"
+        android:shortcutShortLabel="@string/sc_phone" android:shortcutLongLabel="@string/sc_phone_long">
+        <intent android:action="com.sungate.cast.OPEN" android:targetPackage="com.sungate.cast" android:targetClass="com.sungate.cast.MainActivity">
+            <extra android:name="view" android:value="phone" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="mirror" android:enabled="true" android:icon="@drawable/ic_sc_phone"
+        android:shortcutShortLabel="@string/sc_mirror" android:shortcutLongLabel="@string/sc_mirror_long">
+        <intent android:action="com.sungate.cast.OPEN" android:targetPackage="com.sungate.cast" android:targetClass="com.sungate.cast.MainActivity">
+            <extra android:name="view" android:value="mirror" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="voice" android:enabled="true" android:icon="@drawable/ic_sc_mic"
+        android:shortcutShortLabel="@string/sc_voice" android:shortcutLongLabel="@string/sc_voice_long">
+        <intent android:action="com.sungate.cast.OPEN" android:targetPackage="com.sungate.cast" android:targetClass="com.sungate.cast.MainActivity">
+            <extra android:name="view" android:value="voice" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="mute" android:enabled="true" android:icon="@drawable/ic_sc_mute"
+        android:shortcutShortLabel="@string/sc_mute" android:shortcutLongLabel="@string/sc_mute_long">
+        <intent android:action="com.sungate.cast.KEY" android:targetPackage="com.sungate.cast" android:targetClass="com.sungate.cast.QuickKeyActivity">
+            <extra android:name="key" android:value="mute" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="power" android:enabled="true" android:icon="@drawable/ic_sc_power"
+        android:shortcutShortLabel="@string/sc_power" android:shortcutLongLabel="@string/sc_power_long">
+        <intent android:action="com.sungate.cast.KEY" android:targetPackage="com.sungate.cast" android:targetClass="com.sungate.cast.QuickKeyActivity">
+            <extra android:name="key" android:value="power" />
+        </intent>
+    </shortcut>
+</shortcuts>

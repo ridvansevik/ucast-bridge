@@ -1,0 +1,110 @@
+// Film (VOD) yayını: TV'ye baştan tam liste, istenen parçadan kodlama.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { planSegments, buildPlaylist, segmentAt } = require('../src/VodHls');
+const { parseKeyframes } = require('../src/MediaInfo');
+const TranscodeEngine = require('../src/TranscodeEngine');
+
+test('dönüştürmede düz 6 sn parçalar; çok kısa son parça bir öncekine eklenir', () => {
+    assert.deepEqual(planSegments(30), [0, 6, 12, 18, 24]);
+    assert.deepEqual(planSegments(31), [0, 6, 12, 18, 24]);      // son 1 sn ayrı parça olmaz
+    assert.deepEqual(planSegments(32), [0, 6, 12, 18, 24, 30]);
+});
+
+test('kopyalamada parçalar anahtar karelerden, en az 6 sn aralıkla', () => {
+    const kf = [0, 2, 4, 6.5, 8, 10, 13, 20, 21, 27.5, 29];
+    assert.deepEqual(planSegments(30, kf), [0, 6.5, 13, 20, 27.5]); // 29: sona 1,5 sn'den yakın, ayrı parça olmaz
+});
+
+test('VOD listesi: sonu belli, süreler doğru, başlangıç dakikasından başlayabilir', () => {
+    const starts = [0, 6, 12, 18];
+    const pl = buildPlaylist(starts, 22.5);
+    assert.match(pl, /#EXT-X-PLAYLIST-TYPE:VOD/);
+    assert.match(pl, /#EXT-X-ENDLIST/);
+    assert.match(pl, /#EXT-X-TARGETDURATION:6\n/);
+    assert.match(pl, /#EXTINF:4\.500,\n3\.ts/);
+    const from = buildPlaylist(starts, 22.5, 2);
+    assert.match(from, /#EXT-X-MEDIA-SEQUENCE:2/);
+    assert.equal(from.includes('0.ts'), false);
+    assert.equal(segmentAt(starts, 0), 0);
+    assert.equal(segmentAt(starts, 13), 2);
+    assert.equal(segmentAt(starts, 18), 3);
+    assert.equal(segmentAt(starts, 999), 3);
+});
+
+test('ffprobe paket listesinden anahtar kareler okunuyor', () => {
+    assert.deepEqual(parseKeyframes('0.000000,K__\r\n0.041000,___\n4.004000,K_\n4.004000,K__\nN/A,K__\n2.5,__\n'), [0, 4.004]);
+});
+
+test('FFmpeg parça çıkışı: gerçek saniyeye kaydırma, parça sınırları, okuma hızı sınırı', () => {
+    const e = new TranscodeEngine();
+    const saved = TranscodeEngine._readRate;
+    TranscodeEngine._readRate = true;
+    try {
+        const a = e._buildArgs({ video: 'C:/film.mkv', isFile: true, videoCopy: true, startTime: 600.2, encoder: 'libx264', normalizeAudio: false, vod: true },
+            { pattern: 'C:\\h\\r1_%05d.ts', list: 'C:\\h\\r1.csv', startNumber: 100, offset: 600.2, times: [6, 12.5], readRate: 3 });
+        const at = (k) => a[a.indexOf(k) + 1];
+        assert.equal(at('-ss'), '600.2');
+        assert.ok(a.indexOf('-readrate') < a.indexOf('-i'));
+        assert.equal(at('-output_ts_offset'), '600.2');
+        assert.equal(at('-f'), 'segment');
+        assert.equal(at('-segment_times'), '6.000,12.500');
+        assert.equal(at('-segment_start_number'), '100');
+        assert.equal(a[a.length - 1], 'C:/h/r1_%05d.ts');
+        assert.equal(at('-c:v'), 'copy');
+
+        const t = e._buildArgs({ video: 'http://x/film.mp4', startTime: 60, encoder: 'libx264', normalizeAudio: false, vod: true },
+            { pattern: 'p_%05d.ts', list: 'l.csv', startNumber: 10, offset: 60, times: [6], readRate: 3 });
+        assert.equal(t.includes('zerolatency'), false);    // film: kaliteyi bozan canlı ayarı yok
+    } finally { TranscodeEngine._readRate = saved; }
+});
+
+test('oturum: TV\'nin istediği son parça konumu sınırlar; Dakikaya git için başka parçadan liste', () => {
+    const os = require('os');
+    const path = require('path');
+    const fs = require('fs');
+    const { VodSession } = require('../src/VodHls');
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'vodtest-'));
+    const s = new VodSession({ engine: new TranscodeEngine(), data: { video: 'x.mkv', isFile: true }, baseDir: base, duration: 100, startTime: 40 });
+    try {
+        assert.equal(s.first, 6);                        // 40. sn → 36 sn'de başlayan parça
+        assert.equal(s.startSec, 36);
+        assert.equal(s.requestedEnd(), Infinity);       // henüz istek yok: sınır yok
+        s.lastReq = 7;
+        assert.equal(s.requestedEnd(), 48);              // 7. parça 42–48 sn
+        s.lastReq = s.count - 1;
+        assert.equal(s.requestedEnd(), 100);
+        assert.match(s.playlist(2), /#EXT-X-MEDIA-SEQUENCE:2\n/);
+        assert.match(s.playlist(), /#EXT-X-MEDIA-SEQUENCE:6\n/);
+        assert.match(s.playlist(9999), new RegExp(`#EXT-X-MEDIA-SEQUENCE:${s.count - 1}\n`));
+        assert.equal(s.segmentAt(61), 10);
+
+        // Sarma algılama: sıradaki parça normal, uzak parça = sarma
+        const seeks = [];
+        s.onSeek = (t) => seeks.push(t);
+        s.lastReq = -1;
+        s._noteRequest(6); s._noteRequest(7); s._noteRequest(7); s._noteRequest(8);
+        assert.deepEqual(seeks, []);
+        s._noteRequest(14);
+        s._noteRequest(2);
+        assert.deepEqual(seeks, [84, 12]);
+    } finally {
+        s.stop();
+    }
+});
+
+test('YouTube görüntüsü kutunun açabildiği H.264 ise kopyalanır, değilse dönüştürülür', () => {
+    const { remoteCopyOk } = require('../src/MediaInfo');
+    assert.equal(remoteCopyOk({ vcodec: 'avc1.4D401F', height: 720, fps: 30 }), true);   // Main 3.1
+    assert.equal(remoteCopyOk({ vcodec: 'avc1.4D4020', height: 720, fps: 60 }), true);   // 720p60 açılır
+    assert.equal(remoteCopyOk({ vcodec: 'avc1.640028', height: 1080, fps: 30 }), true);  // High 4.0
+    assert.equal(remoteCopyOk({ vcodec: 'avc1.64002A', height: 1080, fps: 60 }), false); // 1080p60, seviye 4.2
+    assert.equal(remoteCopyOk({ vcodec: 'avc1.640033', height: 1440, fps: 30 }), false);
+    assert.equal(remoteCopyOk({ vcodec: 'av01.0.08M.08', height: 720, fps: 30 }), false); // AV1
+    assert.equal(remoteCopyOk({ vcodec: 'vp9', height: 720, fps: 30 }), false);
+    assert.equal(remoteCopyOk({ vcodec: '', height: 720 }), false);
+    // Canlı kanal listelerinde kare hızı bazen yazmaz: 720p'de sorun değil, 1080p'de (50 kare olabilir) kopyalanmaz
+    assert.equal(remoteCopyOk({ vcodec: 'avc1.64001f', height: 720, fps: 0 }), true);
+    assert.equal(remoteCopyOk({ vcodec: 'avc1.640028', height: 1080, fps: 0 }), false);
+    assert.equal(remoteCopyOk({ vcodec: 'avc1.640028', height: 720, fps: 50 }), true);    // TRT 1
+});

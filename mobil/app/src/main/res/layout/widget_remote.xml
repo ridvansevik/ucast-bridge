@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+ android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"
+ android:background="@drawable/w_bg" android:padding="8dp">
+  <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal">
+    <TextView android:id="@+id/w_power" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="3dp" android:gravity="center" android:background="@drawable/w_btn" android:text="⏻" android:textColor="#FF5D5D" android:textSize="18sp" android:textStyle="bold" android:maxLines="1" />
+    <TextView android:id="@+id/w_mute" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="3dp" android:gravity="center" android:background="@drawable/w_btn" android:text="🔇" android:textColor="#EEF0F4" android:textSize="18sp" android:textStyle="bold" android:maxLines="1" />
+    <TextView android:id="@+id/w_chup" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="3dp" android:gravity="center" android:background="@drawable/w_btn" android:text="KNL +" android:textColor="#EEF0F4" android:textSize="13sp" android:textStyle="bold" android:maxLines="1" />
+    <TextView android:id="@+id/w_volup" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="3dp" android:gravity="center" android:background="@drawable/w_btn" android:text="SES +" android:textColor="#EEF0F4" android:textSize="13sp" android:textStyle="bold" android:maxLines="1" />
+  </LinearLayout>
+  <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal">
+    <TextView android:id="@+id/w_open" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="3dp" android:gravity="center" android:background="@drawable/w_btn" android:text="SunGate" android:textColor="#FF8A3D" android:textSize="13sp" android:textStyle="bold" android:maxLines="1" />
+    <TextView android:id="@+id/w_pp" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="3dp" android:gravity="center" android:background="@drawable/w_btn_accent" android:text="⏯" android:textColor="#1A0D03" android:textSize="18sp" android:textStyle="bold" android:maxLines="1" />
+    <TextView android:id="@+id/w_chdown" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="3dp" android:gravity="center" android:background="@drawable/w_btn" android:text="KNL −" android:textColor="#EEF0F4" android:textSize="13sp" android:textStyle="bold" android:maxLines="1" />
+    <TextView android:id="@+id/w_voldown" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_margin="3dp" android:gravity="center" android:background="@drawable/w_btn" android:text="SES −" android:textColor="#EEF0F4" android:textSize="13sp" android:textStyle="bold" android:maxLines="1" />
+  </LinearLayout>
+</LinearLayout>

@@ -1,0 +1,158 @@
+const fs = require('fs');
+const path = require('path');
+const Logger = require('./Logger');
+
+class ConfigManager {
+    static CONFIG_PATH = path.join(__dirname, '..', 'config.json');
+
+    static _config = {
+        serverPort: 3000,
+        defaultTvIp: '',
+        defaultQuality: '720p',
+        defaultEncoder: 'libx264',
+        defaultMode: 'pipe',
+        useFfmpeg: true,
+        normalizeAudio: false,
+        autoUpdateYtdlp: true,
+        recordMaxGb: 0, // kayitlar/ klasörü sınırı (GB); 0 = sınırsız
+        autoNextEpisode: false, // yerel dizi bölümü bitince klasördeki sonrakini aç
+        youtubeCast: true, // YouTube uygulamasının "Yansıt" düğmesinde SunGate görünsün
+        // ── Bilgisayardaki dosyalar ──
+        // Gönderim yöntemi: '' = FFmpeg ayarına göre (açıksa parça parça, kapalıysa doğrudan),
+        // 'direct' = mümkünse doğrudan, 'vod' = parça parça (kopyalama), 'transcode' = her zaman dönüştür
+        localMode: '',
+        localQuality: '',        // dönüştürmede kalite ('' = genel kalite ayarı)
+        preferAudio: 'tr',       // birden fazla ses varsa: 'tr' Türkçe, 'original' orijinal, 'default' dosyanın varsayılanı
+        autoSubtitle: true,      // yanındaki / içindeki uygun altyazıyı kendiliğinden seç
+        autoResume: true,        // yarım kalan filmi kaldığı yerden aç
+        autoSkipIntro: true,     // dizi bölümlerinde intro (açılış jeneriği) kendiliğinden atlansın
+        // ── Öneriler (TMDB) ──
+        tmdbKey: '',             // themoviedb.org API anahtarı (v3) veya okuma jetonu (v4, eyJ…)
+        libraryFolders: [],      // film/dizi aranacak klasörler (boşsa İndirilenler, Videolar, Masaüstü)
+        // ── İnternetten altyazı (OpenSubtitles.com) ──
+        osKey: '',               // OpenSubtitles API anahtarı
+        osUser: '',              // isteğe bağlı: kullanıcı adı / şifre (günlük indirme hakkı artar)
+        osPass: '',
+        subtitleLang: 'tr',      // 'tr' | 'en' | 'tr,en' (Türkçe yoksa İngilizce) | 'en,tr'
+        subtitleAutoFind: true   // yanında altyazı olmayan filmde internetten kendiliğinden bul
+    };
+
+    /** Bilgisayardaki dosyanın gönderim yöntemi (boşsa FFmpeg ayarından türetilir) */
+    static localMode() {
+        return this._config.localMode || (this._config.useFfmpeg ? 'vod' : 'direct');
+    }
+
+    static load() {
+        try {
+            if (fs.existsSync(this.CONFIG_PATH)) {
+                const data = fs.readFileSync(this.CONFIG_PATH, 'utf-8');
+                const parsed = JSON.parse(data);
+                if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('config.json bir nesne değil');
+                this._config = { ...this._config, ...parsed };
+                Logger.info('CONFIG', 'Ayarlar başarıyla yüklendi.');
+            } else {
+                this.save(); // Varsayılan değerlerle dosyayı oluştur
+            }
+        } catch (e) {
+            Logger.error('CONFIG', `Ayarlar okunamadı, varsayılan ayarlarla devam ediliyor: ${e.message}`);
+        }
+    }
+
+    static save() {
+        try {
+            // Önce geçici dosyaya yaz, sonra taşı: yazma yarıda kesilirse (elektrik, çökme)
+            // config.json bozulup TV adresi ve diğer ayarlar kaybolmasın
+            const tmp = this.CONFIG_PATH + '.tmp';
+            fs.writeFileSync(tmp, JSON.stringify(this._config, null, 2), 'utf-8');
+            fs.renameSync(tmp, this.CONFIG_PATH);
+            Logger.info('CONFIG', 'Ayarlar diske kaydedildi.');
+        } catch (e) {
+            Logger.error('CONFIG', `Ayarlar kaydedilemedi: ${e.message}`);
+        }
+    }
+
+    static get(key) {
+        return this._config[key];
+    }
+
+    static getAll() {
+        return { ...this._config };
+    }
+
+    static update(newConfig) {
+        let changed = false;
+        const pending = {};
+        const VALID_KEYS = ['serverPort', 'defaultTvIp', 'defaultQuality', 'defaultEncoder', 'defaultMode', 'useFfmpeg', 'normalizeAudio', 'autoUpdateYtdlp', 'recordMaxGb', 'autoNextEpisode', 'youtubeCast',
+            'localMode', 'localQuality', 'preferAudio', 'autoSubtitle', 'autoResume', 'autoSkipIntro', 'tmdbKey', 'libraryFolders',
+            'osKey', 'osUser', 'osPass', 'subtitleLang', 'subtitleAutoFind'];
+        
+        for (const [key, value] of Object.entries(newConfig)) {
+            if (!VALID_KEYS.includes(key)) continue; // Bilinmeyen anahtarları yok say
+            
+            // Tip dönüşümleri ve doğrulama (bozuk değer config.json'a yazılıp
+            // sunucunun bir sonraki açılışta çökmesine yol açmasın)
+            let finalValue = value;
+            if (key === 'serverPort') {
+                finalValue = parseInt(value, 10);
+                if (!(finalValue >= 1 && finalValue <= 65535)) throw new Error(`Geçersiz port: ${value}`);
+            }
+            if (['useFfmpeg', 'normalizeAudio', 'autoUpdateYtdlp', 'autoNextEpisode', 'youtubeCast', 'autoSubtitle', 'autoResume', 'autoSkipIntro', 'subtitleAutoFind'].includes(key)) finalValue = value === true || value === 'true';
+            if (key === 'localMode' && !['', 'direct', 'vod', 'transcode'].includes(value)) throw new Error(`Geçersiz dosya gönderim yöntemi: ${value}`);
+            if (key === 'localQuality' && !['', '1080p', '720p', '480p'].includes(value)) throw new Error(`Geçersiz dosya kalitesi: ${value}`);
+            if (key === 'preferAudio' && !['tr', 'original', 'default'].includes(value)) throw new Error(`Geçersiz ses tercihi: ${value}`);
+            if (key === 'defaultTvIp') {
+                finalValue = String(value || '').trim();
+                if (finalValue && !/^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/.test(finalValue)) {
+                    throw new Error(`Geçersiz IP adresi: ${value}`);
+                }
+            }
+            if (key === 'recordMaxGb') {
+                finalValue = value === '' || value === null ? 0 : Number(value);
+                if (!(Number.isInteger(finalValue) && finalValue >= 0 && finalValue <= 100000)) throw new Error('Kayıt klasörü sınırı 0 (sınırsız) veya tam sayı GB olmalı.');
+            }
+            if (key === 'tmdbKey') {
+                finalValue = String(value || '').trim();
+                if (finalValue && !/^[A-Za-z0-9._-]{20,1000}$/.test(finalValue)) throw new Error('TMDB anahtarı geçersiz görünüyor (sadece harf, rakam ve . _ - olmalı).');
+            }
+            if (key === 'osKey') {
+                finalValue = String(value || '').trim();
+                if (finalValue && !/^[A-Za-z0-9_-]{16,200}$/.test(finalValue)) throw new Error('OpenSubtitles anahtarı geçersiz görünüyor (sadece harf, rakam, _ ve - olmalı).');
+            }
+            if (key === 'osUser') {
+                finalValue = String(value || '').trim();
+                if (finalValue.length > 100 || /[\r\n]/.test(finalValue)) throw new Error('OpenSubtitles kullanıcı adı geçersiz.');
+            }
+            if (key === 'osPass') {
+                finalValue = String(value || '');
+                if (finalValue.length > 200) throw new Error('OpenSubtitles şifresi çok uzun.');
+            }
+            if (key === 'subtitleLang' && !['tr', 'en', 'tr,en', 'en,tr'].includes(value)) throw new Error(`Geçersiz altyazı dili: ${value}`);
+            if (key === 'libraryFolders') {
+                const list = Array.isArray(value) ? value : String(value || '').split(/\r?\n/);
+                finalValue = list.map(s => String(s).trim()).filter(Boolean).slice(0, 20);
+                if (finalValue.some(f => f.length > 400 || !path.isAbsolute(f))) throw new Error('Klasörler tam yol olmalı (ör. D:\\Filmler).');
+            }
+            if (key === 'defaultQuality' && !['1080p', '720p', '480p'].includes(value)) throw new Error(`Geçersiz kalite: ${value}`);
+            if (key === 'defaultEncoder' && !['libx264', 'nvenc', 'qsv'].includes(value)) throw new Error(`Geçersiz kodlayıcı: ${value}`);
+            if (key === 'defaultMode' && !['pipe', 'hls'].includes(value)) throw new Error(`Geçersiz yayın modu: ${value}`);
+
+            pending[key] = finalValue;
+        }
+        // Hepsi geçerliyse uygula (yarısı uygulanıp yarısı kalmasın)
+        for (const [key, finalValue] of Object.entries(pending)) {
+            if (JSON.stringify(this._config[key]) !== JSON.stringify(finalValue)) {
+                this._config[key] = finalValue;
+                changed = true;
+            }
+        }
+        if (changed) {
+            this.save();
+        }
+        return this._config;
+    }
+}
+
+// Uygulama başlar başlamaz yükle
+ConfigManager.load();
+
+module.exports = ConfigManager;

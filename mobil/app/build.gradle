@@ -1,0 +1,38 @@
+plugins { id 'com.android.application' }
+
+// İmza anahtarı: güncellemeler aynı anahtarla imzalanmalı, yoksa telefon "uygulama yüklenmedi" der
+def ks = new Properties()
+def ksFile = rootProject.file('keystore.properties')
+if (ksFile.exists()) ks.load(new FileInputStream(ksFile))
+
+android {
+    namespace 'com.sungate.cast'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.sungate.cast'
+        minSdk 24
+        targetSdk 34
+        versionCode 15
+        versionName '2.4'
+    }
+    signingConfigs {
+        release {
+            if (ks['storeFile']) {
+                storeFile file(ks['storeFile'])
+                storePassword ks['storePassword']
+                keyAlias ks['keyAlias']
+                keyPassword ks['keyPassword']
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig ks['storeFile'] ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

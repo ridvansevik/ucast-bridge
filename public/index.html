@@ -1,0 +1,1274 @@
+<!DOCTYPE html>
+<html lang="tr">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="SunGate VIP Star Plus HD cihazına video, IPTV, yerel dosya ve uydu kanalı gönderme paneli.">
+  <meta name="theme-color" content="#0f1115">
+  <title>SunGate Cast</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="SunGate">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ff8a3d'/%3E%3Ccircle cx='16' cy='17' r='6' fill='%230f1115'/%3E%3Cpath d='M16 4v4M6 8l3 3M26 8l-3 3' stroke='%230f1115' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
+</head>
+
+<body>
+  <!-- ═════════ İkonlar (tek yerden, her yerde <use href="#i-..."> ile) ═════════ -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-logo" viewBox="0 0 24 24"><circle cx="12" cy="13" r="4.5" fill="currentColor" stroke="none"/><path d="M12 2.5v3M4.2 6.2l2.1 2.1M19.8 6.2l-2.1 2.1M2.5 13h3M18.5 13h3M5 20.5h14"/></symbol>
+      <symbol id="i-send" viewBox="0 0 24 24"><path d="M2 8.5V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><path d="M2 12a8 8 0 0 1 8 8M2 16a4 4 0 0 1 4 4"/><circle cx="2.5" cy="19.5" r=".5" fill="currentColor"/></symbol>
+      <symbol id="i-satellite" viewBox="0 0 24 24"><path d="M13 7 9 3 5 7l4 4M17 11l4 4-4 4-4-4M8 12l4 4 6-6-4-4-6 6"/><path d="M16 8l3-3M9 21a6 6 0 0 0-6-6M13 21a10 10 0 0 0-10-10"/></symbol>
+      <symbol id="i-list" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3M7 9h6M7 13h10"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+      <symbol id="i-magnet" viewBox="0 0 24 24"><path d="M5 3h5v8a2 2 0 0 0 4 0V3h5v8a7 7 0 0 1-14 0z"/><path d="M5 7.5h5M14 7.5h5"/></symbol>
+      <symbol id="i-puzzle" viewBox="0 0 24 24"><path d="M9 3h3a2 2 0 1 1 4 0h3a1 1 0 0 1 1 1v3a2 2 0 1 0 0 4v3a1 1 0 0 1-1 1h-3a2 2 0 1 0-4 0H9a1 1 0 0 1-1-1v-3a2 2 0 1 1 0-4V4a1 1 0 0 1 1-1Z"/></symbol>
+      <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></symbol>
+      <symbol id="i-log" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></symbol>
+      <symbol id="i-remote" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="3"/><circle cx="12" cy="8" r="2"/><path d="M10 14h.01M14 14h.01M10 17.5h.01M14 17.5h.01"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z" fill="currentColor"/></symbol>
+      <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4.5" width="4" height="15" rx="1" fill="currentColor"/><rect x="14" y="4.5" width="4" height="15" rx="1" fill="currentColor"/></symbol>
+      <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5.5" y="5.5" width="13" height="13" rx="2" fill="currentColor"/></symbol>
+      <symbol id="i-rewind" viewBox="0 0 24 24"><path d="M11 6 3 12l8 6zM21 6l-8 6 8 6z" fill="currentColor"/></symbol>
+      <symbol id="i-forward" viewBox="0 0 24 24"><path d="m13 6 8 6-8 6zM3 6l8 6-8 6z" fill="currentColor"/></symbol>
+      <symbol id="i-prev" viewBox="0 0 24 24"><path d="M19 5 9 12l10 7zM5 5v14"/></symbol>
+      <symbol id="i-next" viewBox="0 0 24 24"><path d="m5 5 10 7-10 7zM19 5v14"/></symbol>
+      <symbol id="i-vol-up" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></symbol>
+      <symbol id="i-vol-down" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></symbol>
+      <symbol id="i-mute" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="m22 9-6 6M16 9l6 6"/></symbol>
+      <symbol id="i-power" viewBox="0 0 24 24"><path d="M18.4 6.6a9 9 0 1 1-12.8 0M12 2v10"/></symbol>
+      <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+      <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+      <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+      <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="m8 12 3 3 5-6"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 16v-4M12 8h.01"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></symbol>
+      <symbol id="i-tv" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="13" rx="2"/><path d="m8 2 4 3 4-3M7 21h10"/></symbol>
+      <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+      <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+      <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></symbol>
+      <symbol id="i-film" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="2"/><path d="M7 3v18M17 3v18M2 8h5M2 16h5M17 8h5M17 16h5M2 12h20"/></symbol>
+      <symbol id="i-sub" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 13h4M14 13h4M6 16h8"/></symbol>
+      <symbol id="i-drive" viewBox="0 0 24 24"><path d="M22 12H2M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z"/><path d="M6 16h.01M10 16h.01"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></symbol>
+      <symbol id="i-grid" viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 7v5l3 2"/></symbol>
+      <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></symbol>
+      <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/></symbol>
+      <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+      <symbol id="i-back" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></symbol>
+    </defs>
+  </svg>
+
+  <!-- Sunucu kapalıyken en üstte çıkan kalıcı uyarı -->
+  <div class="server-banner" id="server-banner" hidden role="alert">
+    <svg class="ic"><use href="#i-alert"/></svg>
+    <div>
+      <strong>SunGate sunucusuna ulaşılamıyor.</strong>
+      <span>Bilgisayarda <code>Baslat.bat</code> penceresinin açık olduğundan emin olun. Bağlantı geri gelince bu uyarı kendiliğinden kaybolur.</span>
+    </div>
+  </div>
+
+  <div class="app">
+    <!-- ═════════ Üst Çubuk ═════════ -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand__mark"><svg class="ic"><use href="#i-logo"/></svg></span>
+        <span class="brand__name">SunGate <b>Cast</b></span>
+      </div>
+
+      <button class="tv-chip" id="tv-chip" type="button" data-state="unknown" title="TV bağlantı durumu — ayarlar için tıklayın">
+        <span class="tv-chip__dot"></span>
+        <span class="tv-chip__label" id="tv-chip-label">TV durumu kontrol ediliyor…</span>
+      </button>
+
+      <div class="topbar__actions">
+        <button class="icon-btn" id="btn-log" type="button" title="Günlük ve hatalar" aria-label="Günlük">
+          <svg class="ic"><use href="#i-log"/></svg>
+          <span class="icon-btn__badge" id="log-badge" hidden>0</span>
+        </button>
+        <button class="icon-btn" id="btn-settings" type="button" title="Ayarlar ve sistem durumu" aria-label="Ayarlar">
+          <svg class="ic"><use href="#i-settings"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- ═════════ Menü ═════════ -->
+    <nav class="nav" id="nav" role="tablist" aria-label="Bölümler">
+      <button class="nav__item" role="tab" data-view="send" type="button"><svg class="ic"><use href="#i-send"/></svg><span>Link</span></button>
+      <button class="nav__item" role="tab" data-view="recs" type="button"><svg class="ic"><use href="#i-star"/></svg><span>Ne izlesem?</span></button>
+      <button class="nav__item" role="tab" data-view="satellite" type="button"><svg class="ic"><use href="#i-satellite"/></svg><span>Uydu &amp; TV</span></button>
+      <button class="nav__item" role="tab" data-view="iptv" type="button"><svg class="ic"><use href="#i-list"/></svg><span>IPTV</span></button>
+      <button class="nav__item" role="tab" data-view="local" type="button"><svg class="ic"><use href="#i-folder"/></svg><span>Dosyalar</span></button>
+      <button class="nav__item" role="tab" data-view="torrent" type="button"><svg class="ic"><use href="#i-magnet"/></svg><span>Torrent</span></button>
+      <button class="nav__item" role="tab" data-view="history" type="button"><svg class="ic"><use href="#i-history"/></svg><span>Geçmiş</span></button>
+      <button class="nav__item" role="tab" data-view="extension" type="button"><svg class="ic"><use href="#i-puzzle"/></svg><span>Eklenti</span></button>
+    </nav>
+
+    <!-- ═════════ İçerik ═════════ -->
+    <main class="main" id="main">
+
+      <!-- ── Gönder ── -->
+      <section class="view" id="view-send" data-view="send" hidden>
+        <header class="view__head">
+          <h1>Linkten aç</h1>
+          <p>Bir video linki yapıştırın. Türünü otomatik algılarız: YouTube/Twitch, X (Twitter) canlı yayını, doğrudan video veya film sitesi sayfası.</p>
+        </header>
+
+        <div class="card">
+          <label class="field__label" for="video-url">Video linki</label>
+          <div class="field field--lg">
+            <svg class="ic field__icon"><use href="#i-send"/></svg>
+            <input type="url" id="video-url" class="field__input" placeholder="https://… (.m3u8, .mp4, YouTube, Twitch, X canlı yayın veya sayfa linki)" autocomplete="off" spellcheck="false">
+            <button class="field__clear" id="btn-clear-url" type="button" title="Temizle" hidden><svg class="ic"><use href="#i-x"/></svg></button>
+          </div>
+          <p class="detect" id="url-detect" hidden></p>
+          <label class="startat" for="video-start">
+            <span class="field__label">Başlangıç dakikası <small>(isteğe bağlı · videoyu ortasından başlatır)</small></span>
+            <input type="text" id="video-start" class="field__input field__input--boxed" inputmode="numeric" placeholder="ör. 45 = 45. dakika · 1:20 = 1 saat 20. dakika" autocomplete="off" spellcheck="false">
+          </label>
+
+          <details class="advanced">
+            <summary>Gelişmiş seçenekler</summary>
+            <div class="grid-3">
+              <label class="select">
+                <span class="field__label">Kalite</span>
+                <select id="video-quality">
+                  <option value="1080p">1080p · yüksek</option>
+                  <option value="720p" selected>720p · dengeli</option>
+                  <option value="480p">480p · hızlı</option>
+                </select>
+              </label>
+              <label class="select">
+                <span class="field__label">Dönüştürme hızı</span>
+                <select id="video-preset">
+                  <option value="ultrafast">Çok hızlı · düşük kalite</option>
+                  <option value="superfast" selected>Hızlı · önerilen</option>
+                  <option value="veryfast">Dengeli</option>
+                  <option value="faster">Yavaş · yüksek kalite</option>
+                </select>
+              </label>
+              <label class="toggle">
+                <input type="checkbox" id="cast-ffmpeg">
+                <span class="toggle__track"></span>
+                <span><span class="field__label">FFmpeg ile dönüştür</span><small>TV'nin açamadığı formatlar için</small></span>
+              </label>
+            </div>
+          </details>
+
+          <button class="btn btn--primary btn--lg btn--block" id="btn-cast" type="button" disabled>
+            <svg class="ic"><use href="#i-tv"/></svg><span class="btn__label">TV'de aç</span>
+          </button>
+          <div class="status" id="send-status" hidden></div>
+        </div>
+
+        <details class="card card--fold" id="extra-box">
+          <summary class="card__fold">Müzik, resim veya M3U listesi linki <small>· TV'nin kendi oynatıcısında açılır</small></summary>
+          <div class="seg" role="radiogroup" aria-label="Medya türü" id="extra-type">
+            <button type="button" role="radio" data-type="music" aria-checked="true"><svg class="ic"><use href="#i-music"/></svg>Müzik</button>
+            <button type="button" role="radio" data-type="image" aria-checked="false"><svg class="ic"><use href="#i-image"/></svg>Resim</button>
+            <button type="button" role="radio" data-type="m3u" aria-checked="false"><svg class="ic"><use href="#i-list"/></svg>M3U listesi</button>
+          </div>
+          <div class="row">
+            <div class="field grow">
+              <input type="url" id="extra-media-url" class="field__input" placeholder="https://example.com/sarki.mp3" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="field w-220">
+              <input type="text" id="extra-media-title" class="field__input" placeholder="Başlık (isteğe bağlı)">
+            </div>
+            <button class="btn btn--secondary" id="btn-cast-extra" type="button"><span class="btn__label">TV'de aç</span></button>
+          </div>
+          <div class="status" id="extra-status" hidden></div>
+        </details>
+      </section>
+
+      <!-- ── Uydu & TV ── -->
+      <section class="view" id="view-satellite" data-view="satellite" hidden>
+        <header class="view__head">
+          <h1>Uydu &amp; TV kanalları</h1>
+          <p>Cihazdaki uydu kanal listesini çekin, TV'de kanal değiştirin veya bilgisayarda izleyin.</p>
+        </header>
+
+        <div class="card">
+          <div class="card__head card__head--row">
+            <div>
+              <h2>Cihazdaki uydu kanalları</h2>
+              <p>Liste TV'den istenir; TV açık ve aynı ağda olmalı.</p>
+            </div>
+            <button class="btn btn--secondary" id="btn-fetch-dvb" type="button">
+              <svg class="ic"><use href="#i-refresh"/></svg><span class="btn__label">Listeyi çek</span>
+            </button>
+          </div>
+          <div class="status" id="dvb-status" hidden></div>
+
+          <div id="dvb-result" hidden>
+            <div class="toolbar">
+              <div class="field field--sm grow">
+                <svg class="ic field__icon"><use href="#i-search"/></svg>
+                <input type="search" id="dvb-search" class="field__input" placeholder="Kanal ara…" autocomplete="off">
+              </div>
+              <span class="muted" id="dvb-count"></span>
+              <a class="btn btn--ghost btn--sm" id="dvb-m3u-link" href="#" download="sungate_kanallar.m3u"><svg class="ic"><use href="#i-download"/></svg>M3U indir</a>
+            </div>
+            <ul class="list" id="dvb-channel-list"></ul>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card__head">
+            <h2>İnternetten ulusal kanallar</h2>
+            <p>Uydu çanağı gerekmez. "TV'de aç" yayını TV'ye gönderir, "İzle" bilgisayarda açar.</p>
+          </div>
+          <div class="tiles" id="national-tv-grid"></div>
+          <div class="status" id="national-status" hidden></div>
+        </div>
+
+        <div class="card" id="schedule-card">
+          <div class="card__head">
+            <h2><svg class="ic"><use href="#i-clock"/></svg>Zamanlı yayın</h2>
+            <p>Belirlediğiniz saatte kanal kendiliğinden açılır (ör. maç saati). Sunucuda çalışır; tarayıcı kapalı olsa da işler.</p>
+          </div>
+          <ul class="list list--cards" id="schedule-list"></ul>
+
+          <details class="advanced" id="schedule-form-wrap">
+            <summary>Yeni program ekle</summary>
+            <div class="schedule-form">
+              <div class="grid-2">
+                <label class="select"><span class="field__label">Kanal</span><select id="sch-channel"></select></label>
+                <label class="select"><span class="field__label">Saat</span><input type="time" id="sch-time" class="field__input field__input--boxed" value="21:45"></label>
+              </div>
+              <div class="field" id="sch-url-wrap" hidden>
+                <input type="url" id="sch-url" class="field__input" placeholder="https://… yayın linki (.m3u8)">
+              </div>
+              <div>
+                <span class="field__label">Günler</span>
+                <div class="days" id="sch-days">
+                  <button type="button" data-day="1">Pzt</button><button type="button" data-day="2">Sal</button><button type="button" data-day="3">Çar</button>
+                  <button type="button" data-day="4">Per</button><button type="button" data-day="5">Cum</button><button type="button" data-day="6">Cmt</button><button type="button" data-day="0">Paz</button>
+                </div>
+                <div class="chips" style="margin-top:6px">
+                  <button type="button" class="chip" data-preset="all">Her gün</button>
+                  <button type="button" class="chip" data-preset="week">Hafta içi</button>
+                  <button type="button" class="chip" data-preset="weekend">Hafta sonu</button>
+                </div>
+              </div>
+              <div class="grid-2">
+                <label class="select"><span class="field__label">Ne yapılsın?</span>
+                  <select id="sch-action">
+                    <option value="play">TV'de aç</option>
+                    <option value="record">TV'de açmadan kaydet</option>
+                  </select>
+                </label>
+                <label class="select" id="sch-duration-wrap" hidden><span class="field__label">Kayıt süresi (dk)</span>
+                  <input type="number" id="sch-duration" class="field__input field__input--boxed" min="1" max="600" value="120">
+                </label>
+              </div>
+              <label class="check"><input type="checkbox" id="sch-once"> Sadece bir kez (çalıştıktan sonra kapanır)</label>
+              <label class="check" id="sch-power-wrap"><input type="checkbox" id="sch-power"> Önce TV'yi aç (güç tuşu gönderir, 20 sn bekler)</label>
+              <button class="btn btn--primary" id="btn-sch-add" type="button" style="align-self:flex-start"><span class="btn__label">Programı kaydet</span></button>
+            </div>
+          </details>
+          <div class="status" id="schedule-status" hidden></div>
+        </div>
+      </section>
+
+      <!-- ── IPTV ── -->
+      <section class="view" id="view-iptv" data-view="iptv" hidden>
+        <header class="view__head">
+          <h1>IPTV</h1>
+          <p>M3U kanal listeleri, Yeşilçam filmleri ve ücretsiz yasal film kaynakları — tıklayın, TV'de açılsın.</p>
+        </header>
+
+        <div class="seg seg--tabs" role="tablist" id="iptv-tabs" aria-label="IPTV bölümleri">
+          <button type="button" role="radio" data-pane="lists" aria-checked="true"><svg class="ic"><use href="#i-list"/></svg>M3U listeleri</button>
+          <button type="button" role="radio" data-pane="films" aria-checked="false"><svg class="ic"><use href="#i-film"/></svg>Yeşilçam filmleri</button>
+          <button type="button" role="radio" data-pane="free" aria-checked="false"><svg class="ic"><use href="#i-star"/></svg>Ücretsiz &amp; yasal</button>
+        </div>
+
+        <!-- ── Yeşilçam filmleri ── -->
+        <div class="pane" id="iptv-pane-films" hidden>
+          <div class="card">
+            <div class="card__head">
+              <h2>Yeşilçam &amp; Türk filmleri</h2>
+              <p>YouTube'daki tam uzunlukta filmler (55 dakikadan uzun). Varsayılan olarak sadece filmlerin yapımcı şirketlerinin kendi kanalları gösterilir.</p>
+            </div>
+            <div class="chips" id="film-presets">
+              <button type="button" class="chip" data-q="Kemal Sunal">Kemal Sunal</button>
+              <button type="button" class="chip" data-q="Şener Şen">Şener Şen</button>
+              <button type="button" class="chip" data-q="Türkan Şoray">Türkan Şoray</button>
+              <button type="button" class="chip" data-q="Tarık Akan">Tarık Akan</button>
+              <button type="button" class="chip" data-q="Adile Naşit">Adile Naşit</button>
+              <button type="button" class="chip" data-q="Cüneyt Arkın">Cüneyt Arkın</button>
+              <button type="button" class="chip" data-q="Filiz Akın">Filiz Akın</button>
+              <button type="button" class="chip" data-q="Münir Özkul">Münir Özkul</button>
+              <button type="button" class="chip" data-q="Hababam Sınıfı">Hababam Sınıfı</button>
+              <button type="button" class="chip" data-q="Yeşilçam restorasyonlu">Restorasyonlu</button>
+            </div>
+            <div class="row">
+              <div class="field grow">
+                <svg class="ic field__icon"><use href="#i-search"/></svg>
+                <input type="search" id="film-search" class="field__input" placeholder="Film veya oyuncu adı (ör. Tosun Paşa)" autocomplete="off" spellcheck="false">
+              </div>
+              <button class="btn btn--primary" id="btn-film-search" type="button"><span class="btn__label">Ara</span></button>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="film-producers-only" checked>
+              <span class="toggle__track"></span>
+              <span><span class="field__label">Sadece yapımcı kanalları</span><small>Arzu Film, Erler Film, Gülşah Film gibi hak sahiplerinin kendi yüklemeleri. Kapatırsanız başka kanalların (izinsiz olabilecek) yüklemeleri de görünür.</small></span>
+            </label>
+            <div class="status" id="film-status" hidden></div>
+          </div>
+          <div class="films" id="film-grid"></div>
+        </div>
+
+        <!-- ── Ücretsiz ve yasal filmler ── -->
+        <div class="pane" id="iptv-pane-free" hidden>
+          <div class="card">
+            <div class="card__head">
+              <h2>Kamu malı klasikler <small class="card__src">Internet Archive</small></h2>
+              <p>1930 ve öncesinin filmleri: Chaplin, Buster Keaton, Nosferatu, Metropolis… ABD'de telif süresi dolduğu için Internet Archive'da ücretsiz ve yasal olarak yayınlanır (telif süreleri ülkeye göre değişebilir). Çoğu sessiz ya da İngilizcedir. Tıklayın, TV'de açılsın; kumandadan istediğiniz dakikaya gidebilirsiniz.</p>
+            </div>
+            <div class="chips" id="free-presets">
+              <button type="button" class="chip is-active" data-q="">En çok izlenenler</button>
+              <button type="button" class="chip" data-q="Charlie Chaplin">Charlie Chaplin</button>
+              <button type="button" class="chip" data-q="Buster Keaton">Buster Keaton</button>
+              <button type="button" class="chip" data-q="Harold Lloyd">Harold Lloyd</button>
+              <button type="button" class="chip" data-q="Laurel Hardy">Laurel &amp; Hardy</button>
+              <button type="button" class="chip" data-q="Fritz Lang">Fritz Lang</button>
+              <button type="button" class="chip" data-q="Hitchcock">Hitchcock</button>
+              <button type="button" class="chip" data-q="Nosferatu">Nosferatu</button>
+              <button type="button" class="chip" data-q="comedy">Komedi</button>
+              <button type="button" class="chip" data-q="horror">Korku</button>
+              <button type="button" class="chip" data-q="western">Western</button>
+            </div>
+            <div class="row">
+              <div class="field grow">
+                <svg class="ic field__icon"><use href="#i-search"/></svg>
+                <input type="search" id="free-search" class="field__input" placeholder="Film, yönetmen veya oyuncu (ör. The General)" autocomplete="off" spellcheck="false">
+              </div>
+              <button class="btn btn--primary" id="btn-free-search" type="button"><span class="btn__label">Ara</span></button>
+            </div>
+            <div class="status" id="free-status" hidden></div>
+          </div>
+          <div class="films" id="free-grid"></div>
+
+          <div class="card">
+            <div class="card__head">
+              <h2>Ücretsiz ve yasal diğer platformlar</h2>
+              <p>Bunlar kendi sitelerinde izlenir (yeni sekmede açılır). Çoğu kopya korumalı olduğu için TV'ye gönderilemez; korumasız olanları <strong>Eklenti</strong> sekmesindeki tarayıcı eklentisiyle TV'ye gönderebilirsiniz. Yeşilçam filmleri için yandaki <strong>Yeşilçam filmleri</strong> sekmesine bakın.</p>
+            </div>
+            <ul class="freelinks">
+              <li><a class="freelink" href="https://www.tabii.com/" target="_blank" rel="noopener noreferrer"><span class="freelink__name">tabii (TRT)</span><span class="freelink__desc">Dizi, film, belgesel, canlı yayın. Ücretsiz paket reklamlı; üyelik gerekir.</span></a></li>
+              <li><a class="freelink" href="https://puhutv.com/" target="_blank" rel="noopener noreferrer"><span class="freelink__name">puhutv</span><span class="freelink__desc">Yerli diziler ve çocuk içerikleri. Ücretsiz üyelik gerekir; film kataloğu yok.</span></a></li>
+              <li><a class="freelink" href="https://www.dmax.com.tr/" target="_blank" rel="noopener noreferrer"><span class="freelink__name">DMAX</span><span class="freelink__desc">Belgesel ve programlar. Reklamlı; üyelik gerekmez.</span></a></li>
+              <li><a class="freelink" href="https://www.atv.com.tr/" target="_blank" rel="noopener noreferrer"><span class="freelink__name">atv</span><span class="freelink__desc">Kanalın dizilerinin bölümleri. Reklamlı.</span></a></li>
+              <li><a class="freelink" href="https://www.showtv.com.tr/" target="_blank" rel="noopener noreferrer"><span class="freelink__name">Show TV</span><span class="freelink__desc">Kanalın dizilerinin bölümleri. Reklamlı.</span></a></li>
+              <li><a class="freelink" href="https://www.kanald.com.tr/" target="_blank" rel="noopener noreferrer"><span class="freelink__name">Kanal D</span><span class="freelink__desc">Kanalın dizilerinin bölümleri. Reklamlı.</span></a></li>
+              <li><a class="freelink" href="https://www.startv.com.tr/" target="_blank" rel="noopener noreferrer"><span class="freelink__name">Star TV</span><span class="freelink__desc">Kanalın dizilerinin bölümleri. Reklamlı.</span></a></li>
+              <li><a class="freelink" href="https://tubitv.com/" target="_blank" rel="noopener noreferrer"><span class="freelink__name">Tubi</span><span class="freelink__desc">Geniş yabancı film ve dizi arşivi. Türkiye'den her içerik açılmayabilir.</span></a></li>
+              <li><a class="freelink" href="https://watch.plex.tv/" target="_blank" rel="noopener noreferrer"><span class="freelink__name">Plex</span><span class="freelink__desc">Ücretsiz filmler ve canlı kanallar. Türkiye'den her içerik açılmayabilir.</span></a></li>
+              <li><a class="freelink" href="https://archive.org/details/feature_films" target="_blank" rel="noopener noreferrer"><span class="freelink__name">Internet Archive</span><span class="freelink__desc">Yukarıdaki klasiklerin tamamı ve daha fazlası; sitede doğrudan izlenir.</span></a></li>
+            </ul>
+            <p class="freelinks__note">Bilgiler Mayıs 2026 tarihlidir; platformların ücret ve üyelik koşulları değişebilir.</p>
+          </div>
+        </div>
+
+        <!-- ── M3U listeleri ── -->
+        <div class="pane" id="iptv-pane-lists">
+        <div class="card" id="fav-card" hidden>
+          <div class="card__head card__head--row">
+            <div>
+              <h2><svg class="ic fav-ic"><use href="#i-star"/></svg>Favorilerim</h2>
+              <p>Kanal kartlarındaki ☆ ile eklenir. Açtıktan sonra kumandadaki KNL +/− bu sırayla gezer.</p>
+            </div>
+          </div>
+          <div class="channels channels--fav" id="fav-grid"></div>
+          <div class="status" id="fav-status" hidden></div>
+        </div>
+
+        <div class="card">
+          <div class="chips" id="m3u-presets">
+            <button type="button" class="chip" data-url="https://iptv-org.github.io/iptv/countries/tr.m3u">Türkiye</button>
+            <button type="button" class="chip" data-url="https://iptv-org.github.io/iptv/languages/tur.m3u">Türkçe (tümü)</button>
+            <button type="button" class="chip" data-url="https://iptv-org.github.io/iptv/categories/sports.m3u">Spor</button>
+            <button type="button" class="chip" data-url="https://iptv-org.github.io/iptv/categories/movies.m3u">Sinema</button>
+            <button type="button" class="chip" data-url="https://iptv-org.github.io/iptv/categories/kids.m3u">Çocuk</button>
+            <button type="button" class="chip" data-url="https://iptv-org.github.io/iptv/categories/music.m3u">Müzik</button>
+            <button type="button" class="chip" data-url="https://iptv-org.github.io/iptv/index.m3u">Dünya</button>
+          </div>
+          <div class="row">
+            <div class="field grow">
+              <svg class="ic field__icon"><use href="#i-list"/></svg>
+              <input type="url" id="m3u-url" class="field__input" placeholder="https://…/liste.m3u" autocomplete="off" spellcheck="false">
+              <button class="field__clear" id="btn-clear-m3u" type="button" title="Temizle" hidden><svg class="ic"><use href="#i-x"/></svg></button>
+            </div>
+            <button class="btn btn--primary" id="btn-parse-m3u" type="button" disabled><span class="btn__label">Kanalları yükle</span></button>
+          </div>
+          <div class="status" id="iptv-status" hidden></div>
+        </div>
+
+        <div class="card" id="iptv-result" hidden>
+          <div class="toolbar">
+            <div class="field field--sm grow">
+              <svg class="ic field__icon"><use href="#i-search"/></svg>
+              <input type="search" id="m3u-search" class="field__input" placeholder="Kanal ara…" autocomplete="off">
+            </div>
+            <select id="m3u-group" class="select--sm" aria-label="Grup"></select>
+            <span class="muted" id="channel-count"></span>
+          </div>
+          <div class="toolbar">
+            <button class="btn btn--ghost btn--sm" id="btn-check-channels" type="button"><svg class="ic"><use href="#i-pulse"/></svg><span class="btn__label">Çalışmayanları bul</span></button>
+            <label class="check" id="hide-dead-wrap" hidden><input type="checkbox" id="hide-dead" checked> Çalışmayanları gizle</label>
+            <span class="muted" id="check-summary"></span>
+          </div>
+          <div class="channels" id="channel-grid"></div>
+          <button class="btn btn--ghost btn--block" id="btn-more-channels" type="button" hidden>Daha fazla göster</button>
+        </div>
+        </div>
+      </section>
+
+      <!-- ── Yerel Dosya ── -->
+      <section class="view" id="view-local" data-view="local" hidden>
+        <header class="view__head">
+          <h1>Dosyalar</h1>
+          <p>Bu bilgisayardaki film ve dizileri ya da telefondaki fotoğraf ve videoları TV'de açın.</p>
+        </header>
+
+        <div class="card" id="continue-card" hidden>
+          <div class="card__head">
+            <h2>İzlemeye devam et</h2>
+            <p>Yarım kalan filmler kaldığı yerden açılır.</p>
+          </div>
+          <div class="cont-list" id="continue-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="card__head">
+            <h2>Film veya dizi aç</h2>
+          </div>
+          <div class="pick" id="pick-video">
+            <span class="pick__icon"><svg class="ic"><use href="#i-film"/></svg></span>
+            <div class="pick__body">
+              <span class="field__label">Video dosyası</span>
+              <span class="pick__value" id="local-video-label">Seçilmedi</span>
+              <span class="pick__meta" id="local-video-meta" hidden></span>
+            </div>
+            <button class="btn btn--secondary btn--sm" id="btn-browse-video" type="button">Gözat</button>
+          </div>
+          <div class="pick" id="pick-sub">
+            <span class="pick__icon"><svg class="ic"><use href="#i-sub"/></svg></span>
+            <div class="pick__body">
+              <span class="field__label">Altyazı <small>· görüntünün içine yazılır</small></span>
+              <select id="local-sub-select" aria-label="Altyazı"><option value="">Altyazı yok</option></select>
+            </div>
+            <button class="btn btn--secondary btn--sm" id="btn-browse-subtitle" type="button">Gözat</button>
+          </div>
+          <div class="subfind" id="local-subfind" hidden>
+            <div class="subfind__bar">
+              <span class="subfind__label">🌐 İnternetten bul:</span>
+              <button type="button" class="chip" data-sublang="tr">Türkçe</button>
+              <button type="button" class="chip" data-sublang="en">İngilizce</button>
+            </div>
+            <div class="status" id="local-subfind-status" hidden></div>
+            <ul class="subfind__list" id="local-subfind-list" hidden></ul>
+          </div>
+          <label class="select" id="local-audio-wrap" hidden><span class="field__label">Ses / dil</span><select id="local-audio"></select></label>
+
+          <details class="advanced" id="local-start-box">
+            <summary>Nereden başlasın <span class="advanced__val" id="local-start-sum">baştan</span></summary>
+            <div class="startat">
+              <div class="startat__row">
+                <input type="text" id="local-start" class="field__input field__input--boxed" inputmode="numeric" placeholder="Baştan · 45 = 45. dakika · 1:20 = 1 saat 20. dakika" aria-label="Başlangıç dakikası" autocomplete="off" spellcheck="false">
+                <select id="local-chapter" aria-label="Film bölümüne git" hidden><option value="">Bölüme git…</option></select>
+              </div>
+              <div class="startat__pick" id="local-start-pick" hidden>
+                <figure class="startat__thumb" id="local-start-thumb">
+                  <img alt="Seçilen dakikadaki görüntü" hidden>
+                  <figcaption>Çubuğu kaydırınca o dakikanın görüntüsü burada görünür</figcaption>
+                </figure>
+                <div class="startat__bar">
+                  <input type="range" id="local-start-range" min="0" max="100" step="5" value="0" aria-label="Başlangıç noktası">
+                  <div class="startat__steps">
+                    <button type="button" class="chip" data-step="-600">−10 dk</button>
+                    <button type="button" class="chip" data-step="-60">−1 dk</button>
+                    <span class="startat__clock" id="local-start-clock">0:00</span>
+                    <button type="button" class="chip" data-step="60">+1 dk</button>
+                    <button type="button" class="chip" data-step="600">+10 dk</button>
+                  </div>
+                  <span class="startat__links">
+                    <button type="button" class="startat__reset" id="local-start-reset" hidden>Baştan başlat</button>
+                    <button type="button" class="startat__reset" id="local-start-intro" hidden>Introdan sonra başlat</button>
+                  </span>
+                </div>
+              </div>
+              <details class="scenes" id="local-scenes" hidden>
+                <summary>🔍 Replikten bul <small>· filmi bir sözün geçtiği sahneden başlat</small></summary>
+                <form class="scenes__form" id="local-scenes-form">
+                  <input type="search" id="local-scenes-input" class="field__input field__input--boxed" placeholder="Hatırladığın bir söz: ör. bu gece istanbul" aria-label="Aranacak replik" autocomplete="off" spellcheck="false" enterkeyhint="search">
+                  <button class="btn btn--secondary btn--sm" type="submit">Ara</button>
+                </form>
+                <p class="scenes__status" id="local-scenes-status" hidden></p>
+                <ol class="scenes__list" id="local-scenes-list"></ol>
+              </details>
+            </div>
+          </details>
+
+          <details class="advanced" id="local-opts-box">
+            <summary>Altyazı ve ses ayarları <span class="advanced__val" id="local-opts-sum"></span></summary>
+            <div class="local-opts">
+              <label class="select"><span class="field__label">Altyazı boyutu</span>
+                <select id="local-sub-size">
+                  <option value="small">Küçük</option>
+                  <option value="normal">Normal</option>
+                  <option value="large" selected>Büyük (TV için)</option>
+                  <option value="xlarge">Çok büyük</option>
+                </select>
+              </label>
+              <label class="select"><span class="field__label">Altyazı görünümü</span>
+                <select id="local-sub-style">
+                  <option value="outline">Beyaz, kenarlı</option>
+                  <option value="box">Siyah kutulu · en okunaklı</option>
+                  <option value="yellow">Sarı, kenarlı</option>
+                </select>
+              </label>
+              <label class="select"><span class="field__label">Altyazı kayması <small>(sn)</small></span>
+                <input type="text" id="local-sub-delay" class="field__input field__input--boxed" inputmode="decimal" placeholder="0 · geç kalıyorsa −1,5" autocomplete="off" spellcheck="false">
+              </label>
+              <label class="select" title="Dudak hareketi ile ses uyuşmuyorsa: ses geç geliyorsa eksi (−0,5), erken geliyorsa artı (0,5). En fazla ±10 sn. Ses işlendiği için dosya doğrudan değil kopyalanarak gönderilir."><span class="field__label">Ses kayması <small>(sn)</small></span>
+                <input type="text" id="local-audio-delay" class="field__input field__input--boxed" inputmode="decimal" placeholder="0 · ses geç geliyorsa −0,5" autocomplete="off" spellcheck="false">
+              </label>
+              <label class="check local-opts__check" title="5.1 seste konuşmaları orta kanaldan öne alır; stereo seste konuşma seslerini yükseltir, patlama ile fısıltı arasındaki farkı azaltır. Ses işlendiği için dosya doğrudan değil kopyalanarak gönderilir."><input type="checkbox" id="local-dialog"> Konuşmaları netleştir</label>
+            </div>
+          </details>
+
+          <p class="resume-note" id="local-resume" hidden></p>
+          <button class="btn btn--primary btn--lg btn--block" id="btn-cast-local" type="button" disabled>
+            <svg class="ic"><use href="#i-tv"/></svg><span class="btn__label">TV'de aç</span>
+          </button>
+          <div class="status" id="local-status" hidden></div>
+        </div>
+
+        <div class="card">
+          <div class="card__head">
+            <h2>Telefondan veya bu cihazdan yükle</h2>
+            <p>Fotoğraf, video veya müzik seçin; yüklenince TV'de açılır. Birden fazla fotoğraf seçerseniz slayt gösterisi olur.</p>
+          </div>
+          <label class="drop" id="upload-drop">
+            <input type="file" id="upload-input" accept="image/*,video/*,audio/*,.mkv,.avi,.ts" multiple hidden>
+            <svg class="ic"><use href="#i-upload"/></svg>
+            <span class="drop__title">Dosya seç</span>
+            <span class="drop__sub">veya buraya sürükleyin · en fazla 4 GB</span>
+          </label>
+          <div class="progress-card" id="upload-progress" hidden>
+            <div class="progress-card__top"><strong id="upload-name">—</strong><span id="upload-pct">%0</span></div>
+            <div class="progress"><div class="progress__bar" id="upload-bar"></div></div>
+            <div class="progress-card__bottom"><span id="upload-size">0 / 0 MB</span><button class="btn btn--ghost btn--sm" id="btn-upload-cancel" type="button">İptal</button></div>
+          </div>
+          <div class="slideshow" id="slideshow" hidden>
+            <span class="slideshow__info" id="slideshow-info">🖼️</span>
+            <span class="slideshow__ctl">
+              <button class="icon-btn icon-btn--sm" type="button" data-slide="prev" title="Önceki">◀</button>
+              <button class="icon-btn icon-btn--sm" type="button" data-slide="pause" id="slide-pp" title="Duraklat">⏸</button>
+              <button class="icon-btn icon-btn--sm" type="button" data-slide="next" title="Sonraki">▶</button>
+              <button class="icon-btn icon-btn--sm" type="button" data-slide="stop" title="Bitir">■</button>
+            </span>
+          </div>
+          <div class="status" id="upload-status" hidden></div>
+          <details class="advanced">
+            <summary>Slayt gösterisi ayarları</summary>
+            <div class="slide-opts">
+              <label class="select"><span class="field__label">Slayt aralığı</span>
+                <select id="slide-seconds"><option value="5">5 sn</option><option value="8" selected>8 sn</option><option value="15">15 sn</option><option value="30">30 sn</option><option value="60">1 dk</option></select>
+              </label>
+              <label class="check"><input type="checkbox" id="slide-shuffle"> Karışık sıra</label>
+              <label class="check"><input type="checkbox" id="slide-loop" checked> Bitince başa dön</label>
+            </div>
+          </details>
+        </div>
+
+        <div class="card" id="recordings-card" hidden>
+          <div class="card__head">
+            <h2><span class="rec__dot rec__dot--static"></span>Kayıtlar</h2>
+            <p>Kaydettiğiniz canlı yayınlar (kayitlar/ klasörü). Kumandadaki "Kaydet" ile ya da zamanlı kayıtla eklenir.</p>
+          </div>
+          <ul class="list list--cards" id="recordings-list"></ul>
+          <div class="status" id="recordings-status" hidden></div>
+        </div>
+      </section>
+
+      <!-- ── Torrent ── -->
+      <section class="view" id="view-torrent" data-view="torrent" hidden>
+        <header class="view__head">
+          <h1>Torrent</h1>
+          <p>Magnet linkini yapıştırın; indirme bitmeden TV'de oynamaya başlar.</p>
+        </header>
+
+        <div class="card">
+          <div class="row">
+            <div class="field grow">
+              <svg class="ic field__icon"><use href="#i-magnet"/></svg>
+              <input type="text" id="torrent-magnet" class="field__input" placeholder="magnet:?xt=urn:btih:…" autocomplete="off" spellcheck="false">
+              <button class="field__clear" id="btn-clear-torrent" type="button" title="Temizle" hidden><svg class="ic"><use href="#i-x"/></svg></button>
+            </div>
+            <button class="btn btn--primary" id="btn-cast-torrent" type="button" disabled><span class="btn__label">TV'de aç</span></button>
+          </div>
+          <div class="status" id="torrent-status" hidden></div>
+
+          <div class="progress-card" id="torrent-progress-card" hidden>
+            <div class="progress-card__top">
+              <strong id="torrent-title">—</strong>
+              <span id="torrent-speed">0 MB/s</span>
+            </div>
+            <div class="progress"><div class="progress__bar" id="torrent-progress"></div></div>
+            <div class="progress-card__bottom">
+              <span id="torrent-downloaded">0 / 0 MB</span>
+              <span id="torrent-peers">0 bağlantı</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card card--quiet">
+          <div class="card__head card__head--row">
+            <div>
+              <h2>Film kataloğu</h2>
+              <p>Katalogdan seçilen filmin magnet linki otomatik doldurulur.</p>
+            </div>
+            <button class="btn btn--ghost" id="btn-open-yts" type="button"><svg class="ic"><use href="#i-grid"/></svg>Kataloğu aç</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── Öneriler (TMDB) ── -->
+      <section class="view" id="view-recs" data-view="recs" hidden>
+        <header class="view__head">
+          <h1>Ne izlesem?</h1>
+          <p>Bilgisayarındaki filmler ve dizilerin vitrini, izlediklerine göre öneriler. Film bilgileri ve afişler TMDB'den gelir.</p>
+        </header>
+
+        <!-- Anahtar yoksa: kurulum -->
+        <div class="card" id="recs-setup" hidden>
+          <div class="card__head">
+            <h2>Önce ücretsiz bir TMDB anahtarı gerekiyor</h2>
+            <p>TMDB (The Movie Database) film bilgilerini ücretsiz veren bir sitedir. Bir kez yapılır, 2–3 dakika sürer:</p>
+          </div>
+          <ol class="recs-steps">
+            <li><a href="https://www.themoviedb.org/signup" target="_blank" rel="noopener noreferrer">themoviedb.org</a>'da ücretsiz hesap aç ve e-postandaki bağlantıyla onayla.</li>
+            <li><a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener noreferrer">Ayarlar → API</a> sayfasında "API anahtarı oluştur"a tıkla (kullanım türü: kişisel / eğitim). Formu doldur.</li>
+            <li>Çıkan <strong>API Anahtarı</strong>nı (veya uzun <strong>API Okuma Erişim Jetonu</strong>nu) kopyalayıp buraya yapıştır.</li>
+          </ol>
+          <div class="row">
+            <div class="field grow">
+              <input type="password" id="tmdb-key" class="field__input" placeholder="TMDB API anahtarı" autocomplete="off" spellcheck="false">
+            </div>
+            <button class="btn btn--primary" id="btn-tmdb-save" type="button"><span class="btn__label">Kaydet ve dene</span></button>
+          </div>
+          <p class="recs-note">TMDB'ye sadece film adları gider; dosya yolların ve neyi izlediğin bu bilgisayarda kalır.</p>
+          <div class="status" id="recs-setup-status" hidden></div>
+        </div>
+
+        <div id="recs-main" hidden>
+          <!-- Bu akşam -->
+          <div class="card">
+            <div class="card__head">
+              <h2>Bu akşam ne izlesem?</h2>
+              <p>Bir ruh hali seç. Bilgisayarında olanlar önce gelir, tek dokunuşla TV'de açılır.</p>
+            </div>
+            <div class="chips" id="recs-moods"></div>
+            <div class="chips recs-len" id="recs-len">
+              <button type="button" class="chip is-active" data-max="0">Süre fark etmez</button>
+              <button type="button" class="chip" data-max="100">1,5 saatten kısa</button>
+              <button type="button" class="chip" data-max="130">2 saatten kısa</button>
+            </div>
+            <div class="recs-opts">
+              <label class="toggle">
+                <input type="checkbox" id="recs-turkish">
+                <span class="toggle__track"></span>
+                <span><span class="field__label">Sadece yerli</span></span>
+              </label>
+              <label class="toggle">
+                <input type="checkbox" id="recs-only-local">
+                <span class="toggle__track"></span>
+                <span><span class="field__label">Sadece bilgisayardakiler</span></span>
+              </label>
+              <button class="btn btn--primary" id="btn-recs-tonight" type="button"><span class="btn__label">Öner</span></button>
+            </div>
+            <div class="status" id="recs-tonight-status" hidden></div>
+            <div class="posters" id="recs-tonight"></div>
+            <button class="btn btn--ghost btn--sm recs-more" id="btn-recs-more" type="button" hidden>Başka öner</button>
+          </div>
+
+          <!-- Sana göre -->
+          <div class="card" id="recs-foryou-card" hidden>
+            <div class="card__head">
+              <h2>Sana göre</h2>
+              <p id="recs-foryou-why">Son izlediklerine benzeyenler.</p>
+            </div>
+            <div class="posters posters--row" id="recs-foryou"></div>
+          </div>
+
+          <!-- Kütüphane -->
+          <div class="card">
+            <div class="card__head">
+              <h2>Bilgisayarımdaki filmler ve diziler</h2>
+              <p id="recs-lib-sum">Taranıyor…</p>
+            </div>
+            <div class="chips" id="recs-lib-filter">
+              <button type="button" class="chip is-active" data-f="all">Hepsi</button>
+              <button type="button" class="chip" data-f="new">İzlemediklerim</button>
+              <button type="button" class="chip" data-f="resume">Yarım kalanlar</button>
+              <button type="button" class="chip" data-f="movie">Filmler</button>
+              <button type="button" class="chip" data-f="tv">Diziler</button>
+            </div>
+            <div class="status" id="recs-lib-status" hidden></div>
+            <div class="posters" id="recs-lib"></div>
+            <details class="recs-unknown" id="recs-unknown" hidden>
+              <summary></summary>
+              <ul id="recs-unknown-list"></ul>
+            </details>
+            <details class="recs-folders">
+              <summary>Taranan klasörler ve TMDB anahtarı</summary>
+              <p class="recs-note" id="recs-folders-now"></p>
+              <label class="field__label" for="recs-folders">Klasörler <small>(her satıra bir tam yol; boş bırakılırsa İndirilenler, Videolar ve Masaüstü)</small></label>
+              <textarea id="recs-folders" class="field__input recs-textarea" rows="3" spellcheck="false" placeholder="D:\Filmler"></textarea>
+              <div class="row">
+                <button class="btn btn--ghost btn--sm" id="btn-recs-folders" type="button"><span class="btn__label">Kaydet ve yeniden tara</span></button>
+                <button class="btn btn--ghost btn--sm" id="btn-recs-rescan" type="button"><svg class="ic"><use href="#i-refresh"/></svg><span class="btn__label">Yeniden tara</span></button>
+                <button class="btn btn--ghost btn--sm" id="btn-recs-key" type="button"><span class="btn__label">TMDB anahtarını değiştir</span></button>
+              </div>
+            </details>
+          </div>
+          <p class="recs-credit">Film bilgileri ve afişler <a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer">TMDB</a>'den alınır. Bu ürün TMDB API'sini kullanır ancak TMDB tarafından onaylanmamış ve desteklenmemektedir.</p>
+        </div>
+
+        <!-- Film ayrıntısı -->
+        <div class="recs-modal" id="recs-modal" hidden>
+          <div class="recs-modal__box" role="dialog" aria-modal="true" aria-labelledby="recs-m-title">
+            <button class="icon-btn recs-modal__x" id="recs-modal-x" type="button" aria-label="Kapat"><svg class="ic"><use href="#i-x"/></svg></button>
+            <div class="recs-modal__body" id="recs-modal-body"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── Geçmiş ── -->
+      <section class="view" id="view-history" data-view="history" hidden>
+        <header class="view__head view__head--row">
+          <div>
+            <h1>Son oynatılanlar</h1>
+            <p>Bu tarayıcıda gönderdiğiniz son 20 içerik.</p>
+          </div>
+          <button class="btn btn--ghost btn--sm" id="btn-clear-history" type="button"><svg class="ic"><use href="#i-trash"/></svg>Temizle</button>
+        </header>
+        <ul class="list list--cards" id="history-list"></ul>
+        <div class="empty" id="history-empty">
+          <svg class="ic"><use href="#i-history"/></svg>
+          <p>Henüz bir şey oynatılmadı.</p>
+        </div>
+      </section>
+
+      <!-- ── Eklenti ── -->
+      <section class="view" id="view-extension" data-view="extension" hidden>
+        <header class="view__head">
+          <h1>Tarayıcı eklentisi</h1>
+          <p>Film/dizi sitelerinde izlediğiniz videoyu tek tıkla TV'ye gönderin.</p>
+        </header>
+
+        <div class="card">
+          <div class="card__head">
+            <h2>1 · Tampermonkey eklentisi <span class="tag">önerilen</span></h2>
+            <p>Tarayıcınıza <a href="https://www.tampermonkey.net/" target="_blank" rel="noopener">Tampermonkey</a> kurun, sonra aşağıdaki düğmeye tıklayın. Video oynayan herhangi bir sayfada sağ altta <b>"📺 TV'ye gönder"</b> düğmesi çıkar.</p>
+          </div>
+          <ul class="steps" style="list-style:disc">
+            <li>Sayfadaki video kaynaklarını (gömülü oynatıcılar dahil) kendisi bulur; asıl filmi öne alır.</li>
+            <li>Kaynak bulunamazsa <b>"Bu sayfanın adresini gönder"</b>: sunucu sayfayı yt-dlp ile (1800+ site: YouTube, Vimeo, Instagram, haber siteleri…), olmazsa görünmez tarayıcıyla çözer.</li>
+            <li>Kopya korumalı (DRM) videolar — Netflix, Disney+, Exxen vb. — teknik olarak TV'ye aktarılamaz; eklenti bunu açıkça söyler.</li>
+            <li>Harici altyazı, ses dili ve kalite seçilebilir; Türkçe altyazı varsa otomatik seçilir.</li>
+            <li><b>Kaldığınız yerden devam:</b> sayfada izlediğiniz dakikadan TV'de devam eder.</li>
+            <li>Panelde küçük bir TV kumandası var; <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> ile tek tuşla gönderilir.</li>
+            <li>Tampermonkey menüsünden: düğmeyi bir sitede gizleme ve sunucu adresini değiştirme.</li>
+          </ul>
+          <a class="btn btn--primary" href="/sungate.user.js" target="_blank" rel="noopener" style="align-self:flex-start"><svg class="ic"><use href="#i-puzzle"/></svg>Eklentiyi kur / güncelle</a>
+          <p class="help">Eski sürüm (1.7) kuruluysa bu düğmeyle üzerine kurun. Eklenti bundan sonra güncellemeleri sunucudan kendisi alır.</p>
+        </div>
+
+        <div class="card">
+          <div class="card__head">
+            <h2>2 · Yer imi (eklentisiz)</h2>
+            <p>Aşağıdaki düğmeyi fareyle tutup tarayıcının yer imleri çubuğuna sürükleyin. Video sayfasındayken yer imine tıklamanız yeterli.</p>
+          </div>
+          <a class="btn btn--secondary bookmarklet" id="bookmarklet-btn" href="#" draggable="true"><svg class="ic"><use href="#i-tv"/></svg>SunGate'e gönder</a>
+        </div>
+
+        <div class="card card--quiet">
+          <div class="card__head">
+            <h2>Video linkini elle bulmak</h2>
+          </div>
+          <ol class="steps">
+            <li>Video sayfasını açıp videoyu başlatın.</li>
+            <li><kbd>F12</kbd> ile geliştirici araçlarını açın, <b>Network</b> sekmesine geçin.</li>
+            <li>Filtre kutusuna <code>m3u8</code> (yoksa <code>mp4</code>) yazın.</li>
+            <li>Çıkan satıra sağ tıklayıp <b>Copy › Copy URL</b> seçin.</li>
+            <li>Linki <b>Gönder</b> sekmesine yapıştırın.</li>
+          </ol>
+        </div>
+      </section>
+    </main>
+
+    <!-- ═════════ Kumanda ═════════ -->
+    <aside class="remote" id="remote" aria-label="TV kumandası">
+      <div class="remote__head">
+        <h2><svg class="ic"><use href="#i-remote"/></svg>Kumanda</h2>
+        <button class="icon-btn icon-btn--sm remote__close" id="btn-remote-close" type="button" aria-label="Kumandayı kapat"><svg class="ic"><use href="#i-x"/></svg></button>
+      </div>
+
+      <div class="now" id="now-playing" data-state="idle">
+        <span class="now__label" id="now-label">Şu an bir şey oynatılmıyor</span>
+        <strong class="now__title" id="now-title">—</strong>
+        <span class="now__meta" id="now-meta"></span>
+        <span class="now__zap" id="now-zap" hidden></span>
+        <div class="seek" id="seek-box" hidden>
+          <span class="seek__pos" id="seek-pos" title="Yaklaşık konum. TV'nin kendi kumandasıyla yapılan duraklatma ve sarma buraya yansımaz.">≈ 0:00</span>
+          <div class="seek__jumps">
+            <button class="seek__btn" type="button" data-seek="-600" title="10 dakika geri">−10 dk</button>
+            <button class="seek__btn" type="button" data-seek="-60" title="1 dakika geri">−1 dk</button>
+            <button class="seek__btn" type="button" data-seek="60" title="1 dakika ileri">+1 dk</button>
+            <button class="seek__btn" type="button" data-seek="600" title="10 dakika ileri">+10 dk</button>
+          </div>
+          <button class="seek__btn seek__snap" id="snap" type="button" hidden title="Filmin şu anki karesini tam boy fotoğraf olarak bu cihaza indirir">📸 Bu kareyi kaydet</button>
+          <button class="seek__next seek__skip" id="skip-intro" type="button" hidden>⏭ Introyu atla</button>
+          <button class="seek__next" id="next-ep" type="button" hidden></button>
+          <div class="autonext" id="autonext" hidden role="status">
+            <span id="autonext-text"></span>
+            <button type="button" class="seek__btn" id="autonext-cancel">İptal</button>
+          </div>
+          <figure class="seek__preview" id="seek-preview" hidden>
+            <img alt="Gidilecek andaki sahne" id="seek-preview-img">
+            <figcaption id="seek-preview-cap"></figcaption>
+          </figure>
+          <form class="seek__go" id="seek-form">
+            <input type="text" id="seek-input" class="field__input field__input--boxed" inputmode="numeric" placeholder="Dakikaya git: 45 veya 1:20" aria-label="Gidilecek dakika" autocomplete="off" spellcheck="false">
+            <button class="seek__btn seek__btn--go" type="submit">Git</button>
+          </form>
+          <details class="tracks" id="tracks" hidden>
+            <summary class="tracks__sum">Ses / altyazı değiştir</summary>
+            <div class="tracks__body">
+              <label class="tracks__row" id="tr-audio-wrap"><span>Ses</span>
+                <select id="tr-audio" class="field__input field__input--boxed" aria-label="Ses dili"></select></label>
+              <label class="tracks__row"><span>Altyazı</span>
+                <select id="tr-sub" class="field__input field__input--boxed" aria-label="Altyazı"></select></label>
+              <button class="seek__btn seek__btn--go" id="tr-apply" type="button" title="Film bulunduğu dakikadan yeni seçimle devam eder">Uygula</button>
+            </div>
+          </details>
+          <details class="scenes transcript" id="transcript" hidden>
+            <summary>💬 Telefonda altyazı <small>· ne dedi?</small></summary>
+            <div class="transcript__screen" id="tr-screen">
+              <button class="transcript__exit" id="tr-exit" type="button" aria-label="Tam ekrandan çık">✕</button>
+              <ol class="transcript__history" id="tr-history" aria-label="Son söylenenler (dokununca oraya sarılır)"></ol>
+              <p class="transcript__now" id="tr-now" aria-live="polite"></p>
+            </div>
+            <div class="transcript__bar">
+              <button class="seek__btn" type="button" id="tr-back" title="Kaçırdığın repliği tekrar dinle">↺ 10 sn geri</button>
+              <span class="transcript__sync" title="Altyazı sesten önce çıkıyorsa +, sonra çıkıyorsa − (TV'nin açılış gecikmesi)">
+                <button class="seek__btn" type="button" data-tr-nudge="-0.5">−0,5</button>
+                <span id="tr-delay">gecikme 0,0 sn</span>
+                <button class="seek__btn" type="button" data-tr-nudge="0.5">+0,5</button>
+              </span>
+              <button class="seek__btn" type="button" id="tr-full" title="Telefonu altyazı ekranı yap (ekran kararmaz)">⛶ Tam ekran</button>
+            </div>
+            <p class="scenes__status" id="tr-status" hidden></p>
+          </details>
+          <details class="scenes" id="scenes" hidden>
+            <summary>🔍 Replik ara <small>· sahneyi bul</small></summary>
+            <form class="scenes__form" id="scenes-form">
+              <input type="search" id="scenes-input" class="field__input field__input--boxed" placeholder="Hatırladığın bir söz: ör. seni seviyorum" aria-label="Aranacak replik" autocomplete="off" spellcheck="false" enterkeyhint="search">
+              <button class="seek__btn seek__btn--go" type="submit">Ara</button>
+            </form>
+            <p class="scenes__status" id="scenes-status" hidden></p>
+            <ol class="scenes__list" id="scenes-list"></ol>
+          </details>
+        </div>
+        <div class="rec" id="rec-box" hidden>
+          <span class="rec__state" id="rec-state"></span>
+          <button class="rec__btn" id="btn-record" type="button"><span class="rec__dot"></span><span class="btn__label">Kaydet</span></button>
+        </div>
+      </div>
+
+      <div class="rc">
+        <div class="rc__row rc__row--top">
+          <button class="rc-btn rc-btn--power" data-cmd="power" title="Güç"><svg class="ic"><use href="#i-power"/></svg></button>
+          <button class="rc-btn" data-cmd="mute" title="Sessiz (M)"><svg class="ic"><use href="#i-mute"/></svg></button>
+          <button class="rc-btn" data-cmd="menu" title="Menü"><svg class="ic"><use href="#i-menu"/></svg></button>
+        </div>
+
+        <div class="rc__row rc__row--transport">
+          <button class="rc-btn" data-cmd="rewind" title="Geri sar (←)"><svg class="ic"><use href="#i-rewind"/></svg></button>
+          <button class="rc-btn rc-btn--main" id="rc-playpause" data-cmd="playpause" title="Oynat / Duraklat (Boşluk)"><svg class="ic"><use href="#i-pause"/></svg></button>
+          <button class="rc-btn" data-cmd="fast_forward" title="İleri sar (→)"><svg class="ic"><use href="#i-forward"/></svg></button>
+        </div>
+        <div class="rc__row">
+          <button class="rc-btn rc-btn--sm" data-cmd="previous" title="Önceki"><svg class="ic"><use href="#i-prev"/></svg></button>
+          <button class="rc-btn rc-btn--sm rc-btn--stop" data-cmd="stop" title="Durdur"><svg class="ic"><use href="#i-stop"/></svg></button>
+          <button class="rc-btn rc-btn--sm" data-cmd="next" title="Sonraki"><svg class="ic"><use href="#i-next"/></svg></button>
+        </div>
+
+        <div class="rc__mid">
+          <div class="rc__rocker">
+            <button class="rc-btn rc-btn--rocker" data-cmd="volume_up" title="Ses + (↑)">+</button>
+            <span>SES</span>
+            <button class="rc-btn rc-btn--rocker" data-cmd="volume_down" title="Ses − (↓)">−</button>
+          </div>
+
+          <div class="dpad">
+            <button class="dpad__btn dpad__btn--up" data-cmd="up" aria-label="Yukarı"><svg class="ic"><use href="#i-up"/></svg></button>
+            <button class="dpad__btn dpad__btn--left" data-cmd="left" aria-label="Sol"><svg class="ic"><use href="#i-left"/></svg></button>
+            <button class="dpad__ok" data-cmd="enter">OK</button>
+            <button class="dpad__btn dpad__btn--right" data-cmd="right" aria-label="Sağ"><svg class="ic"><use href="#i-right"/></svg></button>
+            <button class="dpad__btn dpad__btn--down" data-cmd="down" aria-label="Aşağı"><svg class="ic"><use href="#i-down"/></svg></button>
+          </div>
+          <div class="touchpad" id="rc-touchpad" hidden aria-label="Dokunmatik yüzey: kaydır = yön, dokun = OK, basılı tut = Geri">
+            <span class="touchpad__hint">Kaydır: yön<br>Dokun: OK<br>Basılı tut: Geri</span>
+            <span class="touchpad__flash" id="touchpad-flash"></span>
+          </div>
+
+          <div class="rc__rocker">
+            <button class="rc-btn rc-btn--rocker" data-cmd="channel_up" title="Kanal +">+</button>
+            <span>KNL</span>
+            <button class="rc-btn rc-btn--rocker" data-cmd="channel_down" title="Kanal −">−</button>
+          </div>
+        </div>
+
+        <div class="rc__keys">
+          <button class="rc-key" data-cmd="back"><svg class="ic"><use href="#i-back"/></svg>Geri</button>
+          <button class="rc-key" data-cmd="exit">Çıkış</button>
+          <button class="rc-key" data-cmd="info">Bilgi</button>
+          <button class="rc-key" data-cmd="epg">EPG</button>
+          <button class="rc-key" data-cmd="fav">Favori</button>
+          <button class="rc-key" data-cmd="tv_radio">TV/Radyo</button>
+          <button class="rc-key" data-cmd="audio">Ses dili</button>
+          <button class="rc-key" data-cmd="subtitle">Altyazı</button>
+          <button class="rc-key" id="rc-toggle-num" type="button" aria-expanded="false">0–9</button>
+          <button class="rc-key" id="rc-toggle-pad" type="button" aria-pressed="false" title="Yön tuşları yerine parmakla kaydırılan yüzey (telefonda rahat)">Dokunmatik</button>
+        </div>
+
+        <div class="rc__colors">
+          <button class="rc-color rc-color--red" data-cmd="red" aria-label="Kırmızı"></button>
+          <button class="rc-color rc-color--green" data-cmd="green" aria-label="Yeşil"></button>
+          <button class="rc-color rc-color--yellow" data-cmd="yellow" aria-label="Sarı"></button>
+          <button class="rc-color rc-color--blue" data-cmd="blue" aria-label="Mavi"></button>
+        </div>
+
+        <div class="rc__num" id="rc-numpad" hidden>
+          <button class="rc-key" data-cmd="num1">1</button><button class="rc-key" data-cmd="num2">2</button><button class="rc-key" data-cmd="num3">3</button>
+          <button class="rc-key" data-cmd="num4">4</button><button class="rc-key" data-cmd="num5">5</button><button class="rc-key" data-cmd="num6">6</button>
+          <button class="rc-key" data-cmd="num7">7</button><button class="rc-key" data-cmd="num8">8</button><button class="rc-key" data-cmd="num9">9</button>
+          <button class="rc-key" data-cmd="pageup">Sayfa ▲</button><button class="rc-key" data-cmd="num0">0</button><button class="rc-key" data-cmd="pagedown">Sayfa ▼</button>
+        </div>
+
+        <div class="sleep" id="sleep">
+          <div class="sleep__head">
+            <span class="sleep__title"><svg class="ic"><use href="#i-moon"/></svg>Uyku zamanlayıcısı</span>
+            <span class="sleep__left" id="sleep-left"></span>
+          </div>
+          <div class="sleep__row" id="sleep-buttons">
+            <button class="rc-key" type="button" data-min="30">30 dk</button>
+            <button class="rc-key" type="button" data-min="60">60 dk</button>
+            <button class="rc-key" type="button" data-min="90">90 dk</button>
+            <button class="rc-key sleep__end" type="button" data-min="end" id="sleep-end" hidden title="Süre hesaplamadan: video bitince (kapanış jeneriği biliniyorsa jenerik başlayınca) durur; sonraki bölüm açılmaz">Bu bölüm bitince</button>
+            <button class="rc-key" type="button" data-min="0" id="sleep-cancel" hidden>İptal</button>
+          </div>
+          <label class="check"><input type="checkbox" id="sleep-power"> Süre dolunca / bölüm bitince TV'yi de kapat</label>
+        </div>
+
+        <p class="rc__hint">Klavye: <kbd>Boşluk</kbd> oynat/duraklat · <kbd>←</kbd><kbd>→</kbd> sar · <kbd>↑</kbd><kbd>↓</kbd> ses · <kbd>M</kbd> sessiz · <kbd>PgUp</kbd><kbd>PgDn</kbd> kanal</p>
+      </div>
+    </aside>
+  </div>
+
+  <button class="fab" id="remote-fab" type="button" aria-label="Kumandayı aç"><svg class="ic"><use href="#i-remote"/></svg></button>
+  <div class="scrim" id="scrim" hidden></div>
+
+  <!-- ═════════ Bildirimler ═════════ -->
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+
+  <!-- ═════════ Günlük Çekmecesi ═════════ -->
+  <aside class="drawer" id="log-drawer" aria-label="Günlük" hidden>
+    <div class="drawer__head">
+      <h2>Günlük</h2>
+      <button class="icon-btn icon-btn--sm" id="btn-close-log" type="button" aria-label="Kapat"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="drawer__tools">
+      <div class="seg seg--sm" role="radiogroup" id="log-source">
+        <button type="button" role="radio" data-src="all" aria-checked="true">Tümü</button>
+        <button type="button" role="radio" data-src="client" aria-checked="false">Arayüz</button>
+        <button type="button" role="radio" data-src="server" aria-checked="false">Sunucu</button>
+      </div>
+      <label class="check"><input type="checkbox" id="log-errors-only"> Sadece sorunlar</label>
+      <button class="btn btn--ghost btn--sm" id="btn-copy-log" type="button"><svg class="ic"><use href="#i-copy"/></svg>Kopyala</button>
+    </div>
+    <ol class="log" id="log-list"></ol>
+    <p class="drawer__foot">Bir sorunu bildirmek isterseniz "Kopyala" ile günlüğü panoya alıp paylaşabilirsiniz.</p>
+  </aside>
+
+  <!-- ═════════ Ayarlar ═════════ -->
+  <div class="modal" id="settings-modal" hidden>
+    <div class="modal__box" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <div class="modal__head">
+        <h2 id="settings-title">Ayarlar</h2>
+        <button class="icon-btn icon-btn--sm" data-close type="button" aria-label="Kapat"><svg class="ic"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="modal__body">
+        <section class="settings-section">
+          <h3>TV bağlantısı</h3>
+          <label class="field__label" for="tv-ip">TV IP adresi</label>
+          <div class="row">
+            <div class="field grow">
+              <svg class="ic field__icon"><use href="#i-tv"/></svg>
+              <input type="text" id="tv-ip" class="field__input" placeholder="örn. 192.168.1.52" autocomplete="off" spellcheck="false" inputmode="decimal">
+            </div>
+            <button type="button" id="btn-discover-tv" class="btn btn--secondary"><svg class="ic"><use href="#i-search"/></svg><span class="btn__label">TV'yi bul</span></button>
+          </div>
+          <p class="help" id="tv-status-text">Boş bırakılırsa komut ağdaki tüm cihazlara gönderilir.</p>
+        </section>
+
+        <section class="settings-section">
+          <h3>Yayın varsayılanları</h3>
+          <div class="grid-2">
+            <label class="select"><span class="field__label">Kalite</span>
+              <select id="default-quality">
+                <option value="1080p">1080p · yüksek</option>
+                <option value="720p">720p · dengeli</option>
+                <option value="480p">480p · hızlı</option>
+              </select>
+            </label>
+            <label class="select"><span class="field__label">Kodlayıcı (encoder)</span>
+              <select id="default-encoder">
+                <option value="libx264">İşlemci (CPU) · en uyumlu</option>
+                <option value="nvenc">NVIDIA ekran kartı</option>
+                <option value="qsv">Intel QuickSync</option>
+              </select>
+            </label>
+            <label class="select"><span class="field__label">Yayın modu</span>
+              <select id="default-mode">
+                <option value="pipe">Pipe · düşük gecikme</option>
+                <option value="hls">HLS · kumanda ile sarma</option>
+              </select>
+            </label>
+            <label class="select"><span class="field__label">Kayıt klasörü sınırı (GB)</span>
+              <input type="number" id="record-max-gb" class="field__input field__input--boxed" min="0" step="1" placeholder="0 = sınırsız" title="Kayıtlar bu boyutu aşarsa en eski kayıtlar silinir. 0 = sınırsız.">
+            </label>
+            <label class="select"><span class="field__label">Sunucu portu</span>
+              <input type="number" id="server-port" class="field__input field__input--boxed" min="1" max="65535" placeholder="3000">
+            </label>
+          </div>
+          <label class="toggle">
+            <input type="checkbox" id="use-ffmpeg">
+            <span class="toggle__track"></span>
+            <span><span class="field__label">Varsayılan olarak FFmpeg kullan</span><small>TV'nin açamadığı formatları bilgisayarda dönüştürür. Bilgisayar açık kalmalı.</small></span>
+          </label>
+          <label class="toggle">
+            <input type="checkbox" id="normalize-audio">
+            <span class="toggle__track"></span>
+            <span><span class="field__label">Ses seviyesini dengele</span><small>Kanallar arasındaki kısık/yüksek ses farkını azaltır. Sadece FFmpeg ile dönüştürülen yayınlarda çalışır.</small></span>
+          </label>
+          <p class="help">Port değişikliği sunucu yeniden başlatılınca geçerli olur.</p>
+        </section>
+
+        <section class="settings-section">
+          <h3>Dosyalar</h3>
+          <div class="grid-2">
+            <label class="select"><span class="field__label">Dosyalar TV'ye nasıl gitsin</span>
+              <select id="local-mode" title="Doğrudan: işlemci hiç kullanılmaz, sarmayı TV yapar. Parça parça: görüntü kopyalanır, kumandayla sarma ve kaldığın yer en doğru çalışır. Dönüştür: en uyumlu, işlemci kullanır.">
+                <option value="">FFmpeg ayarına göre</option>
+                <option value="direct">Mümkünse doğrudan · işlemci kullanmaz</option>
+                <option value="vod">Parça parça · kumandayla sarma (önerilen)</option>
+                <option value="transcode">Her zaman dönüştür · en uyumlu</option>
+              </select>
+            </label>
+            <label class="select"><span class="field__label">Dönüştürmede kalite</span>
+              <select id="local-quality" title="Bilgisayardaki dosyalar ev ağında gittiği için bant genişliği sorun olmaz; kutu 1080p açar.">
+                <option value="">Genel kalite ayarı</option>
+                <option value="1080p">1080p · en net</option>
+                <option value="720p">720p</option>
+                <option value="480p">480p · eski bilgisayar için</option>
+              </select>
+            </label>
+            <label class="select"><span class="field__label">Tercih edilen ses dili</span>
+              <select id="prefer-audio" title="Dosyada birden fazla ses varsa hangisi seçili gelsin">
+                <option value="tr">Türkçe (dublaj)</option>
+                <option value="original">Orijinal dil</option>
+                <option value="default">Dosyanın varsayılanı</option>
+              </select>
+            </label>
+          </div>
+          <label class="toggle">
+            <input type="checkbox" id="auto-next-episode">
+            <span class="toggle__track"></span>
+            <span><span class="field__label">Bölüm bitince sonrakini aç</span><small>Bilgisayardaki bir video bitince aynı klasördeki sıradaki video aynı ayarlarla açılır. Başlamadan 20 sn önce kumandada "İptal" düğmesi çıkar.</small></span>
+          </label>
+          <label class="toggle">
+            <input type="checkbox" id="auto-resume">
+            <span class="toggle__track"></span>
+            <span><span class="field__label">Yarım kalan filmi kaldığı yerden aç</span><small>Kapalıysa dosya seçilince "Kaldığın yerden devam" düğmesi çıkar; film baştan başlar.</small></span>
+          </label>
+          <label class="toggle">
+            <input type="checkbox" id="auto-skip-intro">
+            <span class="toggle__track"></span>
+            <span><span class="field__label">Dizilerde introyu kendiliğinden atla</span><small>Aynı klasördeki bölümlerin sesi karşılaştırılıp açılış ve kapanış jeneriği bulunur (ilk seferde birkaç saniye). Kapalıysa kumandada "Introyu atla" düğmesi çıkar. "Bölüm bitince sonrakini aç" açıksa sonraki bölüm kapanış jeneriği başlayınca açılır.</small></span>
+          </label>
+        </section>
+
+        <section class="settings-section">
+          <h3>Altyazı</h3>
+          <label class="select"><span class="field__label">Altyazı dili</span>
+            <select id="subtitle-lang">
+              <option value="tr">Türkçe</option>
+              <option value="en">İngilizce</option>
+              <option value="tr,en">Türkçe, yoksa İngilizce</option>
+              <option value="en,tr">İngilizce, yoksa Türkçe</option>
+            </select></label>
+          <label class="toggle">
+            <input type="checkbox" id="auto-subtitle">
+            <span class="toggle__track"></span>
+            <span><span class="field__label">Altyazıyı kendiliğinden seç</span><small>Videoyla aynı adlı altyazı dosyası veya videonun içindeki altyazı seçilir.</small></span>
+          </label>
+          <label class="toggle">
+            <input type="checkbox" id="subtitle-autofind">
+            <span class="toggle__track"></span>
+            <span><span class="field__label">Yoksa internetten bul</span><small>En uygun altyazı indirilir, videonun yanına kaydedilir ve seçilir. Sonraki bölümler için de çalışır. Aşağıdaki anahtar gerekir.</small></span>
+          </label>
+          <div class="os-box" id="os-box">
+            <span class="field__label">OpenSubtitles.com hesabı</span>
+            <small class="os-box__help">Ücretsiz anahtar: <a href="https://www.opensubtitles.com/tr/users/sign_up" target="_blank" rel="noopener">opensubtitles.com</a>'da hesap aç → profilinden <a href="https://www.opensubtitles.com/tr/consumers" target="_blank" rel="noopener">API Consumers</a> → "New consumer" → çıkan <b>API Key</b>'i aşağıya yapıştır. Kullanıcı adı ve şifre isteğe bağlı; girersen günlük indirme hakkın artar. Şifre sadece bu bilgisayardaki <code>config.json</code>'da durur.</small>
+            <label class="select"><span class="field__label">API anahtarı</span>
+              <input type="password" id="os-key" class="field__input field__input--boxed" autocomplete="off" spellcheck="false" placeholder="OpenSubtitles API Key"></label>
+            <div class="grid-2">
+              <label class="select"><span class="field__label">Kullanıcı adı <small>(isteğe bağlı)</small></span>
+                <input type="text" id="os-user" class="field__input field__input--boxed" autocomplete="off" spellcheck="false"></label>
+              <label class="select"><span class="field__label">Şifre <small>(isteğe bağlı)</small></span>
+                <input type="password" id="os-pass" class="field__input field__input--boxed" autocomplete="new-password"></label>
+            </div>
+            <div class="row">
+              <button class="btn btn--secondary btn--sm" id="btn-os-check" type="button"><span class="btn__label">Kaydet ve dene</span></button>
+              <div class="status" id="os-check-status" hidden></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="settings-section">
+          <h3>Telefondan kullanım</h3>
+          <p class="help">Telefon bilgisayarla aynı Wi-Fi'ye bağlıyken bu adresi telefonda açın. Chrome menüsünden <b>"Ana ekrana ekle"</b> derseniz SunGate simgesiyle doğrudan kumanda açılır.</p>
+          <div class="row">
+            <div class="field grow"><input type="text" id="phone-url" class="field__input" readonly value="…"></div>
+            <button class="btn btn--secondary" id="btn-copy-phone-url" type="button"><svg class="ic"><use href="#i-copy"/></svg><span class="btn__label">Kopyala</span></button>
+          </div>
+          <p class="help"><b>Bilgisayar kapalıyken:</b> Android telefona <b>SunGate Mobil</b> uygulamasını kurun; kumanda, telefondaki fotoğraf/video, slayt gösterisi, IPTV ve doğrudan linkler bilgisayarsız çalışır. Yukarıdaki adresin sonuna <code>/SunGate-Mobil.apk</code> ekleyip telefonda açarak indirebilirsiniz.</p>
+          <a class="btn btn--secondary" href="/SunGate-Mobil.apk" download>📱 SunGate Mobil'i indir (Android)</a>
+        </section>
+
+        <section class="settings-section" id="security-section">
+          <h3>Güvenlik</h3>
+          <p class="help">SunGate'e internetten ulaşılamaz; sadece ev ağındaki cihazlar bağlanabilir. Misafirler veya akıllı cihazlar Wi-Fi'nizdeyse panele, dosya gezginine ve ayarlara ulaşmasınlar diye <b>panel şifresi</b> koyun. Bu bilgisayarda açılan panel şifre sormaz; TV şifreden etkilenmez.</p>
+          <p class="help" id="sec-status">…</p>
+          <div class="row">
+            <div class="field grow"><input type="password" id="sec-pin" class="field__input" autocomplete="new-password" placeholder="Yeni şifre (en az 6 karakter)"></div>
+            <button class="btn btn--secondary" id="sec-set" type="button">Kaydet</button>
+          </div>
+          <div class="row">
+            <button class="btn btn--ghost btn--sm" id="sec-clear" type="button" hidden>Şifreyi kaldır</button>
+            <button class="btn btn--ghost btn--sm" id="sec-logout" type="button" hidden>Bu cihazda çıkış yap</button>
+          </div>
+        </section>
+
+        <section class="settings-section" id="ytcast-section">
+          <h3>YouTube'dan yansıtma</h3>
+          <label class="toggle">
+            <input type="checkbox" id="ytcast-on">
+            <span class="toggle__track"></span>
+            <span><span class="field__label">YouTube'un "Yansıt" düğmesinde SunGate görünsün</span><small>Telefonda YouTube'u açın, sağ üstteki yansıt simgesine basıp <b>SunGate</b>'i seçin; seçtiğiniz videolar bu bilgisayar üzerinden TV'de açılır. Duraklatma, ileri sarma, ses ve sıradaki video YouTube'dan yönetilir.</small></span>
+          </label>
+          <p class="help" id="ytcast-status">…</p>
+          <div class="row">
+            <button class="btn btn--secondary" id="ytcast-pair" type="button">Listede çıkmıyorsa: TV koduyla bağla</button>
+          </div>
+          <p class="help" id="ytcast-code" hidden></p>
+        </section>
+
+        <section class="settings-section">
+          <div class="card__head--row">
+            <h3>Sistem durumu</h3>
+            <button class="btn btn--ghost btn--sm" id="btn-refresh-health" type="button"><svg class="ic"><use href="#i-refresh"/></svg>Yenile</button>
+          </div>
+          <ul class="health" id="health-list"></ul>
+          <div class="row" style="align-items:center">
+            <span class="help grow" id="ytdlp-info" style="margin:0">YouTube ve benzeri siteler değiştikçe yt-dlp'nin güncellenmesi gerekir.</span>
+            <button class="btn btn--secondary btn--sm" id="btn-ytdlp-update" type="button"><svg class="ic"><use href="#i-download"/></svg><span class="btn__label">yt-dlp'yi güncelle</span></button>
+          </div>
+          <label class="toggle">
+            <input type="checkbox" id="auto-update-ytdlp">
+            <span class="toggle__track"></span>
+            <span><span class="field__label">yt-dlp'yi otomatik güncelle</span><small>Sürüm 14 günden eskiyse sunucu kendisi günceller (günde en fazla bir kez).</small></span>
+          </label>
+        </section>
+      </div>
+      <div class="modal__foot">
+        <div class="status status--inline" id="settings-status" hidden></div>
+        <button class="btn btn--ghost" data-close type="button">Vazgeç</button>
+        <button class="btn btn--primary" id="btn-save-settings" type="button"><span class="btn__label">Kaydet</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═════════ Dosya Seçici ═════════ -->
+  <div class="modal" id="file-browser-modal" hidden>
+    <div class="modal__box modal__box--tall" role="dialog" aria-modal="true" aria-labelledby="file-browser-title">
+      <div class="modal__head">
+        <h2 id="file-browser-title">Dosya seç</h2>
+        <button class="icon-btn icon-btn--sm" data-close type="button" aria-label="Kapat"><svg class="ic"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="pathbar">
+        <button class="icon-btn icon-btn--sm" id="btn-modal-up" type="button" title="Üst klasör" aria-label="Üst klasör"><svg class="ic"><use href="#i-up"/></svg></button>
+        <nav class="crumbs" id="crumbs" aria-label="Konum"></nav>
+      </div>
+      <div class="field field--sm pathbar__filter">
+        <svg class="ic field__icon"><use href="#i-search"/></svg>
+        <input type="search" id="file-filter" class="field__input" placeholder="Bu klasörde ara…" autocomplete="off">
+      </div>
+      <ul class="files" id="modal-file-list"></ul>
+    </div>
+  </div>
+
+  <!-- ═════════ Film Kataloğu ═════════ -->
+  <div class="modal" id="movie-catalog-modal" hidden>
+    <div class="modal__box modal__box--wide" role="dialog" aria-modal="true" aria-labelledby="catalog-title">
+      <div class="modal__head">
+        <h2 id="catalog-title">Film kataloğu</h2>
+        <button class="icon-btn icon-btn--sm" data-close type="button" aria-label="Kapat"><svg class="ic"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="row pad">
+        <div class="field grow">
+          <svg class="ic field__icon"><use href="#i-search"/></svg>
+          <input type="search" id="yts-search" class="field__input" placeholder="Film ara…" autocomplete="off" spellcheck="false">
+        </div>
+        <button class="btn btn--secondary" id="btn-turkish-movies" type="button">Yerli filmler</button>
+      </div>
+      <div class="movies" id="yts-grid"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+
+</html>

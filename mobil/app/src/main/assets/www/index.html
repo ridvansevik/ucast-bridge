@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>SunGate</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="brand__dot"></span>SunGate</div>
+  <span class="top__right">
+  <button class="mic" id="find" type="button" aria-label="Ara">🔍</button>
+  <button class="mic" id="mic" type="button" aria-label="Sesli komut">🎤</button>
+  <button class="tv-chip" id="tv-chip" type="button"><span class="tv-chip__dot" id="tv-dot"></span><span id="tv-label">TV seçilmedi</span></button>
+  </span>
+</header>
+
+<main id="main">
+  <!-- ── Kumanda ── -->
+  <section class="view" data-view="remote">
+    <div class="now" id="now" hidden>
+      <span class="now__label">TV'de</span>
+      <strong class="now__title" id="now-title">—</strong>
+      <span class="now__zap" id="now-zap" hidden></span>
+      <button class="now__prev" id="now-prev" type="button" hidden>↩ Önceki kanal</button>
+      <span class="now__hint" id="now-hint" hidden>← kaydır: kanal değiştir →</span>
+    </div>
+
+    <div class="welcome" id="welcome" hidden>
+      <b>Hoş geldin! 👋</b>
+      <ol>
+        <li>Uydu alıcısını aç.</li>
+        <li>Telefon ile TV aynı Wi-Fi'de olsun.</li>
+        <li>SunGate TV'yi kendisi bulur: <span id="welcome-status">aranıyor…</span></li>
+      </ol>
+      <div class="row"><button class="btn btn--primary grow" id="welcome-pick" type="button">TV'yi seç</button><button class="btn btn--ghost" id="welcome-close" type="button">Kapat</button></div>
+    </div>
+
+    <div class="quick" id="quick" hidden>
+      <div class="quick__head" id="quick-favs-head"><span>★ Favori kanallar</span></div>
+      <div class="quick__row" id="quick-favs"></div>
+      <div class="quick__head" id="quick-recent-head"><span>🕘 Son açılanlar</span><button class="link-btn" id="quick-clear" type="button">Temizle</button></div>
+      <div class="quick__row" id="quick-recent"></div>
+    </div>
+
+    <div class="rc">
+      <div class="rc__row rc__row--top">
+        <button class="rbtn rbtn--power" data-cmd="power" aria-label="Güç">⏻</button>
+        <button class="rbtn" data-cmd="mute" aria-label="Sessiz">🔇</button>
+        <button class="rbtn" data-cmd="menu" aria-label="Menü">☰</button>
+      </div>
+      <div class="rc__row">
+        <button class="rbtn" data-cmd="rewind" aria-label="Geri sar">⏪</button>
+        <button class="rbtn rbtn--play" id="rc-pp" data-cmd="playpause" aria-label="Oynat / duraklat">⏯</button>
+        <button class="rbtn" data-cmd="fast_forward" aria-label="İleri sar">⏩</button>
+      </div>
+      <div class="rc__row rc__row--small">
+        <button class="rbtn rbtn--sm" data-cmd="previous" aria-label="Önceki">⏮</button>
+        <button class="rbtn rbtn--sm rbtn--stop" data-cmd="stop" aria-label="Durdur">⏹</button>
+        <button class="rbtn rbtn--sm" data-cmd="next" aria-label="Sonraki">⏭</button>
+      </div>
+
+      <div class="rc__mid">
+        <div class="rocker">
+          <button data-cmd="volume_up" aria-label="Ses artır">+</button><span>SES</span><button data-cmd="volume_down" aria-label="Ses azalt">−</button>
+        </div>
+        <div class="dpad" id="dpad">
+          <button class="dpad__u" data-cmd="up" aria-label="Yukarı">▲</button>
+          <button class="dpad__l" data-cmd="left" aria-label="Sol">◀</button>
+          <button class="dpad__ok" data-cmd="enter">OK</button>
+          <button class="dpad__r" data-cmd="right" aria-label="Sağ">▶</button>
+          <button class="dpad__d" data-cmd="down" aria-label="Aşağı">▼</button>
+        </div>
+        <div class="pad" id="pad" hidden>
+          <span class="pad__hint">Kaydır: yön<br>Dokun: OK<br>Basılı tut: Geri</span>
+          <span class="pad__flash" id="pad-flash"></span>
+        </div>
+        <div class="rocker">
+          <button data-cmd="channel_up" aria-label="Kanal ileri">+</button><span>KNL</span><button data-cmd="channel_down" aria-label="Kanal geri">−</button>
+        </div>
+      </div>
+
+      <div class="keys">
+        <button data-cmd="back">↩ Geri</button><button data-cmd="exit">Çıkış</button><button data-cmd="info">Bilgi</button>
+        <button data-cmd="epg">EPG</button><button data-cmd="fav">Favori</button><button data-cmd="tv_radio">TV/Radyo</button>
+        <button data-cmd="audio">Ses dili</button><button data-cmd="subtitle">Altyazı</button><button id="num-toggle" type="button">0–9</button>
+      </div>
+      <div class="numpad" id="numpad" hidden>
+        <button data-cmd="num1">1</button><button data-cmd="num2">2</button><button data-cmd="num3">3</button>
+        <button data-cmd="num4">4</button><button data-cmd="num5">5</button><button data-cmd="num6">6</button>
+        <button data-cmd="num7">7</button><button data-cmd="num8">8</button><button data-cmd="num9">9</button>
+        <span></span><button data-cmd="num0">0</button><span></span>
+      </div>
+      <div class="colors">
+        <button class="c-red" data-cmd="red" aria-label="Kırmızı"></button><button class="c-green" data-cmd="green" aria-label="Yeşil"></button>
+        <button class="c-yellow" data-cmd="yellow" aria-label="Sarı"></button><button class="c-blue" data-cmd="blue" aria-label="Mavi"></button>
+      </div>
+      <div class="sleep">
+        <div class="sleep__head"><span>⏾ Uyku zamanlayıcısı</span><span class="sleep__left" id="sleep-left">Kapalı</span></div>
+        <div class="sleep__chips" id="sleep-chips">
+          <button data-min="15">15 dk</button><button data-min="30">30 dk</button><button data-min="60">1 sa</button><button data-min="90">1,5 sa</button><button data-min="0">Kapat</button>
+        </div>
+        <label class="check"><input type="checkbox" id="sleep-power"> Süre dolunca TV'yi de kapat (yoksa sadece oynatma durur)</label>
+      </div>
+      <button class="link-btn" id="pad-toggle" type="button">Yön tuşları yerine dokunmatik yüzey</button>
+    </div>
+  </section>
+
+  <!-- ── Telefon ── -->
+  <section class="view" data-view="phone" hidden>
+    <h1>Telefondan TV'ye</h1>
+    <div class="mirror" id="mirror">
+      <div class="mirror__head">
+        <span class="mirror__icon">📲</span>
+        <span class="mirror__text"><b>Ekranı TV'ye yansıt</b><small id="mirror-status">Telefonda ne açarsanız TV'de görünür: galeri, uygulamalar, oyunlar, sunumlar.</small></span>
+      </div>
+      <label class="check" id="mirror-audio-wrap"><input type="checkbox" id="mirror-audio" checked> Sesi de TV'ye gönder (Android 10+)</label>
+      <div class="row">
+        <button class="btn btn--primary" id="mirror-start" type="button">Yansıtmayı başlat</button>
+        <button class="btn" id="mirror-resend" type="button" hidden>TV'de yeniden aç</button>
+        <button class="btn btn--ghost" id="mirror-stop" type="button" hidden>Durdur</button>
+      </div>
+    </div>
+    <p class="muted">Fotoğraf, video veya müzik seçin; TV dosyayı doğrudan telefondan okur. Birden fazla fotoğraf seçerseniz slayt gösterisi, birden fazla video / müzik seçerseniz sırayla çalan bir liste olur.</p>
+    <button class="btn btn--primary btn--lg" id="pick" type="button">＋ Fotoğraf / video / müzik seç</button>
+
+    <div class="card slide-opts">
+      <label>Slayt aralığı
+        <select id="slide-sec"><option value="5">5 sn</option><option value="8" selected>8 sn</option><option value="15">15 sn</option><option value="30">30 sn</option><option value="60">1 dk</option></select>
+      </label>
+      <label class="check"><input type="checkbox" id="slide-shuffle"> Karışık</label>
+      <label class="check"><input type="checkbox" id="slide-loop" checked> Başa dön</label>
+    </div>
+
+    <div class="slideshow" id="slideshow" hidden>
+      <span id="slide-info">🖼️</span>
+      <span class="slideshow__ctl">
+        <button data-slide="prev">◀</button><button data-slide="pause" id="slide-pp">⏸</button><button data-slide="next">▶</button><button data-slide="stop">■</button>
+      </span>
+    </div>
+
+    <div class="slideshow" id="queue" hidden>
+      <span id="queue-info">🎵</span>
+      <span class="slideshow__ctl">
+        <button data-q="prev" aria-label="Önceki">⏮</button><button data-q="next" aria-label="Sonraki">⏭</button><button data-q="stop" aria-label="Bitir">■</button>
+      </span>
+    </div>
+    <button class="btn btn--ghost" id="play-all" type="button" hidden>▶ Listedeki video / müzikleri sırayla çal</button>
+    <ul class="list" id="picked"></ul>
+    <div class="serving" id="serving" hidden>
+      <span>📡 Telefon şu an TV'ye yayın yapıyor. Video bitene kadar uygulamayı kapatmayın (arka planda kalabilir).</span>
+      <button class="btn btn--ghost" id="stop-serving" type="button">Yayını bitir</button>
+    </div>
+    <p class="hint">Uygulama videoyu göndermeden önce inceler: TV'nin açamayacağı videolar (yeni telefonların 4K / HEVC çekimleri) ⚠️ ile işaretlenir. Bilgisayardaki SunGate açıksa bunlar otomatik olarak dönüştürülerek gönderilir; 💻 ile her videoyu bilgisayar üzerinden gönderebilirsiniz.</p>
+  </section>
+
+  <!-- ── Link ── -->
+  <section class="view" data-view="link" hidden>
+    <h1>Link aç</h1>
+    <p class="muted">Doğrudan video / ses / fotoğraf adresi (.mp4, .m3u8, .mp3, .jpg…) yapıştırın. Başka uygulamada "Paylaş → SunGate" de kullanılabilir.</p>
+    <div class="card">
+      <input class="input" id="url" type="url" placeholder="https://…/video.m3u8" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <input class="input" id="url-title" type="text" placeholder="Başlık (isteğe bağlı)">
+      <p class="detect" id="url-detect" hidden></p>
+      <label class="check" id="via-pc-wrap" hidden><input type="checkbox" id="via-pc"> Bilgisayar üzerinden gönder (dönüştürür; TV'nin açamadığı videolar için)</label>
+      <button class="btn btn--primary btn--lg" id="cast-url" type="button" disabled>TV'de aç</button>
+    </div>
+    <h2>Son açılanlar</h2>
+    <ul class="list" id="recent"></ul>
+  </section>
+
+  <!-- ── Keşfet ── -->
+  <section class="view" data-view="discover" hidden>
+    <h1>Keşfet</h1>
+    <div class="seg" id="dx-seg">
+      <button data-seg="lists" aria-selected="true">📡 Kanal listeleri</button>
+      <button data-seg="films">🎞️ Ücretsiz filmler</button>
+    </div>
+    <div id="dx-lists">
+      <p class="muted">Dokunun, liste IPTV sekmesine yüklensin. Herkese açık ücretsiz yayınlardır (<b>iptv-org</b>, <b>Free-TV</b>); bazı kanallar yurt dışından izlenemeyebilir ya da o an kapalı olabilir.</p>
+      <div class="dx-grid" id="dx-grid"></div>
+    </div>
+    <div id="dx-films" hidden>
+      <p class="muted">Internet Archive'daki telifi dolmuş (1930 ve öncesi) filmler, çizgi filmler ve kamu malı belgeseller. Sessiz filmlerin çoğu İngilizce ara yazılıdır. Telefon filmi TV'ye aktarır; izlerken uygulama arka planda kalabilir.</p>
+      <button class="btn btn--primary btn--lg" id="dx-lucky" type="button">🎲 Şansıma bir film</button>
+      <div class="chips" id="dx-shelves"></div>
+      <div class="row"><input class="input" id="dx-q" type="search" placeholder="Bu rafta ara (ör. Nosferatu, Metropolis)"><button class="btn" id="dx-go" type="button">Ara</button></div>
+      <p class="muted" id="dx-status"></p>
+      <ul class="list" id="dx-results"></ul>
+      <button class="btn btn--ghost btn--lg" id="dx-more" type="button" hidden>Daha fazla</button>
+    </div>
+  </section>
+
+  <!-- ── IPTV ── -->
+  <section class="view" data-view="iptv" hidden>
+    <h1>IPTV</h1>
+    <div class="card">
+      <div class="row">
+        <select class="input" id="list-select"></select>
+        <button class="btn" id="list-load" type="button">Yükle</button>
+      </div>
+      <details id="list-add">
+        <summary>Liste ekle / sil</summary>
+        <input class="input" id="list-name" type="text" placeholder="Ad (ör. Türk kanalları)">
+        <input class="input" id="list-url" type="url" placeholder="https://…/liste.m3u" autocapitalize="off" spellcheck="false">
+        <div class="row"><button class="btn btn--primary" id="list-save" type="button">Ekle</button><button class="btn btn--ghost" id="list-del" type="button">Seçili listeyi sil</button></div>
+      </details>
+    </div>
+    <div class="card" id="sched-card">
+      <div class="row"><h2 class="grow">⏰ Zamanlı açma <small class="muted">(bilgisayarsız)</small></h2><button class="btn btn--ghost" id="sched-new" type="button">＋ Ekle</button></div>
+      <ul class="list" id="sched-list"></ul>
+      <div id="sched-form" hidden>
+        <select class="input" id="sched-action">
+          <option value="channel">Kanal aç</option>
+          <option value="power">TV'ye güç tuşu (kapat)</option>
+          <option value="stop">Oynatmayı durdur</option>
+        </select>
+        <select class="input" id="sched-ch"></select>
+        <div class="row"><input class="input" id="sched-time" type="time" value="21:00"><span class="muted">saatinde</span></div>
+        <div class="days" id="sched-days">
+          <button data-d="1">Pzt</button><button data-d="2">Sal</button><button data-d="3">Çar</button><button data-d="4">Per</button><button data-d="5">Cum</button><button data-d="6">Cmt</button><button data-d="7">Paz</button>
+        </div>
+        <div class="row days-quick"><button class="link-btn" data-q="all" type="button">Her gün</button><button class="link-btn" data-q="week" type="button">Hafta içi</button><button class="link-btn" data-q="none" type="button">Bir kez</button></div>
+        <div class="row"><button class="btn btn--primary grow" id="sched-save" type="button">Kaydet</button><button class="btn btn--ghost" id="sched-cancel" type="button">Vazgeç</button></div>
+      </div>
+      <div class="sched-warn" id="sched-warn" hidden></div>
+    </div>
+    <div class="row sticky">
+      <input class="input" id="ch-search" type="search" placeholder="Kanal ara">
+      <select class="input" id="ch-group"></select>
+    </div>
+    <div class="row ch-tools">
+      <button class="btn btn--ghost" id="ch-check" type="button">🩺 Çalışanları bul</button>
+      <label class="check"><input type="checkbox" id="ch-alive"> Sadece çalışanlar</label>
+    </div>
+    <p class="muted" id="ch-status"></p>
+    <ul class="list list--ch" id="channels"></ul>
+  </section>
+
+  <!-- ── Ayarlar ── -->
+  <section class="view" data-view="settings" hidden>
+    <h1>TV bağlantısı</h1>
+    <div class="card">
+      <h2>Ağda bulunan TV'ler</h2>
+      <p class="muted">TV açıksa birkaç saniyede kendiliğinden görünür. Telefon ve TV aynı Wi-Fi'de olmalı.</p>
+      <ul class="list" id="devices"><li class="muted">Aranıyor…</li></ul>
+      <h2>Elle IP adresi</h2>
+      <div class="row">
+        <input class="input" id="tv-ip" type="text" inputmode="decimal" placeholder="192.168.1.52">
+        <button class="btn btn--primary" id="tv-save" type="button">Kaydet</button>
+      </div>
+      <p class="muted" id="phone-ip"></p>
+    </div>
+    <div class="card">
+      <h2>Kumanda ayarları</h2>
+      <label class="toggle"><input type="checkbox" id="pref-volkeys"><span><b>Telefonun ses tuşları TV'nin sesini değiştirsin</b><small>Uygulama açıkken.</small></span></label>
+      <label class="toggle"><input type="checkbox" id="pref-img"><span><b>Fotoğrafları TV için hazırla</b><small>Büyük ve HEIC fotoğraflar küçültülüp JPEG'e çevrilir, yan çekilenler düzeltilir. Kapatılırsa asıl dosya gider.</small></span></label>
+      <label class="toggle"><input type="checkbox" id="pref-notif"><span><b>Kilit ekranında ve bildirimde kumanda</b><small>Ses −/+, oynat/duraklat, kanal +; uygulamayı açmadan.</small></span></label>
+    </div>
+    <div class="card">
+      <h2>Bilgisayardaki SunGate paneli</h2>
+      <p class="muted" id="pc-status">Bilgisayar açıksa YouTube, film siteleri ve TV'nin açamadığı videolar onun üzerinden gönderilir.</p>
+      <div class="row">
+        <input class="input" id="pc-url" type="url" placeholder="http://192.168.1.20:3000" autocapitalize="off" spellcheck="false">
+        <button class="btn" id="pc-find" type="button">Ağda ara</button>
+      </div>
+      <div class="row">
+        <input class="input" id="pc-pin" type="password" placeholder="Panel şifresi (konduysa)" autocomplete="off">
+        <button class="btn" id="pc-pin-save" type="button">Kaydet</button>
+      </div>
+      <button class="btn btn--primary" id="pc-open" type="button" disabled>Tam paneli aç</button>
+    </div>
+    <div class="card">
+      <h2>Görünüm</h2>
+      <div class="swatches" id="swatches">
+        <button data-c="#ff8a3d" aria-label="Turuncu"></button><button data-c="#4c8dff" aria-label="Mavi"></button><button data-c="#3ccf8e" aria-label="Yeşil"></button>
+        <button data-c="#a77bff" aria-label="Mor"></button><button data-c="#ff5d7a" aria-label="Pembe"></button><button data-c="#f5c33b" aria-label="Sarı"></button>
+      </div>
+      <label class="toggle"><input type="checkbox" id="pref-light"><span><b>Açık tema</b><small>Gündüz için aydınlık görünüm.</small></span></label>
+      <label class="toggle"><input type="checkbox" id="pref-flash"><span><b>Kanal değişince büyük isim göster</b><small>Kanal adı ekranın ortasında bir an belirir.</small></span></label>
+    </div>
+    <div class="card">
+      <h2>Bağlantı testi</h2>
+      <p class="muted">TV bulunamıyor veya komutlar gitmiyorsa: telefon, TV ve bilgisayarın birbirini görüp görmediğini kontrol eder.</p>
+      <button class="btn" id="diag-run" type="button">Bağlantıyı test et</button>
+      <ul class="diag" id="diag-out" hidden></ul>
+    </div>
+    <div class="card">
+      <h2>Ayarları yedekle</h2>
+      <p class="muted">IPTV listeleri, favori kanallar, TV ve bilgisayar adresi. Uygulama silinirse veya yeni telefona geçerseniz geri yükleyebilirsiniz.</p>
+      <div class="row"><button class="btn" id="bk-export" type="button">Yedeği paylaş / kaydet</button><button class="btn btn--ghost" id="bk-show" type="button">Geri yükle</button></div>
+      <div id="bk-import" hidden>
+        <textarea class="input bk-text" id="bk-text" placeholder="Yedek metnini buraya yapıştırın" spellcheck="false"></textarea>
+        <button class="btn btn--primary" id="bk-apply" type="button">Geri yükle</button>
+      </div>
+      <p class="muted">İpucu: Kaydettiğiniz yedek metnini başka bir uygulamadan "Paylaş → SunGate" ile gönderirseniz de geri yüklenir.</p>
+    </div>
+    <div class="card">
+      <h2>Bilgisayarsız neler çalışır?</h2>
+      <ul class="plain">
+        <li>✅ Kumanda (tüm tuşlar), dokunmatik yüzey</li>
+        <li>✅ Telefondaki fotoğraf, video, müzik; fotoğraf slayt gösterisi</li>
+        <li>✅ Doğrudan video linkleri (.mp4, .m3u8) ve IPTV listeleri</li>
+        <li>✅ "Paylaş → SunGate" ile başka uygulamalardan gönderme</li>
+        <li>✅ Ekran yansıtma, sesli komut (🎤: "sesi aç", "TRT 1 aç", "kanal 5", "30 dakika sonra kapat")</li>
+      </ul>
+      <h2>Bilgisayardaki SunGate paneli gerekenler</h2>
+      <ul class="plain">
+        <li>💻 YouTube, Twitch ve film sitesi linkleri (yt-dlp / video yakalama)</li>
+        <li>💻 TV'nin açamadığı videoları dönüştürme, altyazı yazma, dakikadan başlatma</li>
+        <li>💻 Canlı yayın kaydı, zamanlı yayın, uydu kanal listesi</li>
+      </ul>
+      <p class="muted">Bilgisayar açıksa, telefonun tarayıcısında <b>http://&lt;bilgisayar-IP&gt;:3000</b> adresinden tam panele ulaşabilirsiniz.</p>
+    </div>
+    <p class="muted center">SunGate Mobil <span id="ver"></span></p>
+  </section>
+</main>
+
+<nav class="tabs" id="tabs">
+  <button data-view="remote" aria-selected="true"><span>🎮</span>Kumanda</button>
+  <button data-view="phone"><span>📱</span>Telefon</button>
+  <button data-view="link"><span>🔗</span>Link</button>
+  <button data-view="discover"><span>🧭</span>Keşfet</button>
+  <button data-view="iptv"><span>📺</span>IPTV</button>
+  <button data-view="settings"><span>⚙️</span>TV</button>
+</nav>
+
+<div class="toast" id="toast" hidden></div>
+<div class="zapflash" id="zapflash" aria-hidden="true"></div>
+
+<!-- ── Genel arama ── -->
+<div class="sheet" id="search" hidden>
+  <div class="sheet__bar">
+    <input class="input" id="s-q" type="search" placeholder="Kanal, film, kategori ara…" autocomplete="off" enterkeyhint="search">
+    <button class="btn btn--ghost" id="s-close" type="button">Kapat</button>
+  </div>
+  <div class="sheet__body">
+    <div id="s-idle">
+      <div class="quick__head"><span>Son aramalar</span><button class="link-btn" id="s-clear" type="button">Temizle</button></div>
+      <div class="chips" id="s-recent"></div>
+      <div class="quick__head"><span>Önerilenler</span></div>
+      <div class="chips" id="s-ideas"></div>
+      <p class="muted" id="s-indexinfo"></p>
+    </div>
+    <div id="s-results"></div>
+  </div>
+</div>
+<script src="voice.js"></script>
+<script src="discover.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

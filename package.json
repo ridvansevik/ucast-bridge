@@ -1,0 +1,22 @@
+{
+  "name": "sungate-cast",
+  "version": "1.0.0",
+  "description": "Sungate VIP Star Plus HD cihazına video push uygulaması",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dns2": "^3.1.1",
+    "express": "^4.21.0",
+    "ftp-srv": "^4.6.3",
+    "iptv-playlist-parser": "^0.15.2",
+    "puppeteer": "^25.1.0",
+    "puppeteer-extra": "^3.3.6",
+    "puppeteer-extra-plugin-stealth": "^2.11.2",
+    "torrent-stream": "^1.2.1"
+  }
+}
