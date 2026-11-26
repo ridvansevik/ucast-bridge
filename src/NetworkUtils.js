@@ -21,6 +21,19 @@ class NetworkUtils {
     /** @type {dgram.Socket|null} */
     static _beaconSocket = null;
 
+    /** Yeni cihaz bulununca çağrılacaklar (bkz. onDevice) */
+    static deviceListeners = new Set();
+
+    /**
+     * Ağda yeni bir TV görülünce haber verir.
+     * @param {(dev: { ip: string, name: string, s_port: number }) => void} fn
+     * @returns {() => void} aboneliği bırakır
+     */
+    static onDevice(fn) {
+        NetworkUtils.deviceListeners.add(fn);
+        return () => NetworkUtils.deviceListeners.delete(fn);
+    }
+
     /**
      * UCast uygulamasının RemoteFragment.java dosyasından çıkarılmış
      * tüm IR (Infra-Red) kumanda komutları.
@@ -142,8 +155,9 @@ class NetworkUtils {
 
                     if (isNew) {
                         Logger.success('NETWORK', `🎯 Yeni SunGate/UCast Cihazı Keşfedildi: ${devInfo.name} (${devInfo.ip}:${devInfo.s_port})`);
-                        if (!global.LAST_TV_IP || global.LAST_TV_IP === '255.255.255.255') {
-                            global.LAST_TV_IP = devInfo.ip;
+                        // Hangi TV'nin kullanılacağına TvService karar verir (eskiden global.LAST_TV_IP yazılırdı)
+                        for (const fn of NetworkUtils.deviceListeners) {
+                            try { fn(devInfo); } catch (e) { Logger.debug('NETWORK', `Cihaz dinleyicisi hatası: ${e.message}`); }
                         }
                     }
                 } catch (e) {

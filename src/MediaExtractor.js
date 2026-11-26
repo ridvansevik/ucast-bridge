@@ -151,7 +151,9 @@ class MediaExtractor {
         // Önce H.264 (avc1): YouTube'da "mp4 içindeki en iyi görüntü" çoğu zaman AV1'dir; kutu AV1'i
         // açamaz, bilgisayarda çözmesi de ağırdır. H.264 seçilince görüntü çoğu zaman hiç yeniden
         // kodlanmadan (kopyalanarak) TV'ye gidebilir: işlemci neredeyse boşta kalır, kalite kaybı olmaz.
-        const format = `bestvideo[height<=${h}][vcodec^=avc1]+bestaudio[ext=m4a]/bestvideo[height<=${h}][ext=mp4]+bestaudio[ext=m4a]/best[height<=${h}][vcodec^=avc1]/best[height<=${h}]/best`;
+        // Ses: en kaliteli olan (YouTube'da çoğu zaman Opus; tarayıcının çaldığı da odur). Ses TV için
+        // her durumda AAC'ye çevrildiği için kaynağın kapsayıcısı önemsiz; m4a (AAC) yedekte kalır.
+        const format = `bestvideo[height<=${h}][vcodec^=avc1]+bestaudio/bestvideo[height<=${h}][ext=mp4]+bestaudio[ext=m4a]/best[height<=${h}][vcodec^=avc1]/best[height<=${h}]/best`;
         // Adresle birlikte başlık, süre ve görüntü biçimi de istenir (ek çağrı gerekmez)
         const args = ['-f', format, '--print', 'SGT:%(title)s', '--print', 'SGD:%(duration)s', '--print', 'SGV:%(vcodec)s|%(height)s|%(fps)s',
             '--print', 'SGL:%(is_live)s', '--print', 'urls', '--no-playlist', '--no-warnings', ...this.cookieArgs()];

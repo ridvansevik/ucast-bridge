@@ -71,6 +71,10 @@
       <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/></symbol>
       <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
       <symbol id="i-back" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></symbol>
+      <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></symbol>
+      <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></symbol>
+      <symbol id="i-guide" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M7 13h4M7 17h8"/></symbol>
+      <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></symbol>
     </defs>
   </svg>
 
@@ -91,6 +95,14 @@
         <span class="brand__name">SunGate <b>Cast</b></span>
       </div>
 
+      <!-- ═════════ Menü: 4 bölüm (bilgisayarda üstte, telefonda altta) ═════════ -->
+      <nav class="nav" id="nav" role="tablist" aria-label="Bölümler">
+        <button class="nav__item" role="tab" data-group="home" type="button"><svg class="ic"><use href="#i-home"/></svg><span>Ana sayfa</span></button>
+        <button class="nav__item" role="tab" data-group="watch" type="button"><svg class="ic"><use href="#i-film"/></svg><span>Film &amp; Dizi</span></button>
+        <button class="nav__item" role="tab" data-group="live" type="button"><svg class="ic"><use href="#i-tv"/></svg><span>Canlı TV</span></button>
+        <button class="nav__item" role="tab" data-group="more" type="button"><svg class="ic"><use href="#i-more"/></svg><span>Daha fazla</span></button>
+      </nav>
+
       <button class="tv-chip" id="tv-chip" type="button" data-state="unknown" title="TV bağlantı durumu — ayarlar için tıklayın">
         <span class="tv-chip__dot"></span>
         <span class="tv-chip__label" id="tv-chip-label">TV durumu kontrol ediliyor…</span>
@@ -107,20 +119,90 @@
       </div>
     </header>
 
-    <!-- ═════════ Menü ═════════ -->
-    <nav class="nav" id="nav" role="tablist" aria-label="Bölümler">
-      <button class="nav__item" role="tab" data-view="send" type="button"><svg class="ic"><use href="#i-send"/></svg><span>Link</span></button>
-      <button class="nav__item" role="tab" data-view="recs" type="button"><svg class="ic"><use href="#i-star"/></svg><span>Ne izlesem?</span></button>
-      <button class="nav__item" role="tab" data-view="satellite" type="button"><svg class="ic"><use href="#i-satellite"/></svg><span>Uydu &amp; TV</span></button>
-      <button class="nav__item" role="tab" data-view="iptv" type="button"><svg class="ic"><use href="#i-list"/></svg><span>IPTV</span></button>
-      <button class="nav__item" role="tab" data-view="local" type="button"><svg class="ic"><use href="#i-folder"/></svg><span>Dosyalar</span></button>
-      <button class="nav__item" role="tab" data-view="torrent" type="button"><svg class="ic"><use href="#i-magnet"/></svg><span>Torrent</span></button>
-      <button class="nav__item" role="tab" data-view="history" type="button"><svg class="ic"><use href="#i-history"/></svg><span>Geçmiş</span></button>
-      <button class="nav__item" role="tab" data-view="extension" type="button"><svg class="ic"><use href="#i-puzzle"/></svg><span>Eklenti</span></button>
-    </nav>
-
     <!-- ═════════ İçerik ═════════ -->
     <main class="main" id="main">
+      <div class="subnav" id="subnav" role="tablist" aria-label="Alt bölümler" hidden></div>
+
+      <!-- ── Ana sayfa ── -->
+      <section class="view view--wide" id="view-home" data-view="home" hidden>
+        <div class="hero" id="home-now" hidden>
+          <div class="hero__bg" id="home-now-bg"></div>
+          <div class="hero__body">
+            <span class="hero__label"><span class="hero__live"></span><span id="home-now-label">Şu an TV'de</span></span>
+            <h1 class="hero__title" id="home-now-title">—</h1>
+            <p class="hero__meta" id="home-now-meta"></p>
+            <div class="hero__bar" id="home-now-bar" hidden><span></span></div>
+            <div class="hero__actions">
+              <button class="btn btn--primary" type="button" id="home-now-remote"><svg class="ic"><use href="#i-remote"/></svg><span class="btn__label">Kumanda</span></button>
+              <button class="btn btn--glass" type="button" id="home-now-stop"><svg class="ic"><use href="#i-stop"/></svg><span class="btn__label">Durdur</span></button>
+            </div>
+          </div>
+        </div>
+
+        <form class="quick" id="home-quick">
+          <svg class="ic quick__ic"><use href="#i-send"/></svg>
+          <input type="url" id="home-quick-url" class="quick__input" placeholder="Link yapıştır: YouTube, film sitesi, .m3u8, X canlı yayın…" autocomplete="off" spellcheck="false" aria-label="Video linki">
+          <button class="btn btn--primary" type="submit"><svg class="ic"><use href="#i-tv"/></svg><span class="btn__label">TV'de aç</span></button>
+        </form>
+        <div class="status home-status" id="home-status" role="status" aria-live="polite" hidden></div>
+
+        <section class="shelf" id="shelf-continue" hidden>
+          <div class="shelf__head"><h2>İzlemeye devam et</h2><button class="shelf__more" type="button" data-goto="local">Dosyalar ›</button></div>
+          <div class="shelf__row" id="shelf-continue-row"></div>
+        </section>
+        <section class="shelf" id="shelf-next" hidden>
+          <div class="shelf__head"><h2>Sıradaki bölümler</h2><button class="shelf__more" type="button" data-goto="recs">Kütüphane ›</button></div>
+          <div class="shelf__row" id="shelf-next-row"></div>
+        </section>
+        <section class="shelf" id="shelf-live">
+          <div class="shelf__head"><h2>Canlı TV <small id="shelf-live-sub">şu an yayında</small></h2><button class="shelf__more" type="button" data-goto="satellite">Tüm kanallar ›</button></div>
+          <div class="shelf__row shelf__row--live" id="shelf-live-row"></div>
+        </section>
+        <section class="shelf" id="shelf-foryou" hidden>
+          <div class="shelf__head"><h2>Senin için</h2><button class="shelf__more" type="button" data-goto="recs">Ne izlesem? ›</button></div>
+          <div class="shelf__row" id="shelf-foryou-row"></div>
+        </section>
+        <button class="weekstat" type="button" id="home-week" data-goto="stats" hidden>
+          <svg class="ic"><use href="#i-chart"/></svg>
+          <span class="weekstat__text"><b id="home-week-total">0 dk</b> <span id="home-week-sub">bu hafta izledin</span></span>
+          <span class="weekstat__bars" id="home-week-bars" aria-hidden="true"></span>
+        </button>
+      </section>
+
+      <!-- ── İzleme istatistikleri ── -->
+      <section class="view" id="view-stats" data-view="stats" hidden>
+        <header class="view__head view__head--row">
+          <div>
+            <h1>İzleme istatistikleri</h1>
+            <p>TV'de ne kadar, ne izlediğin. Sadece bu bilgisayarda tutulur.</p>
+          </div>
+          <div class="seg seg--sm" role="radiogroup" aria-label="Zaman aralığı" id="stats-range">
+            <button type="button" role="radio" data-days="7" aria-checked="true">7 gün</button>
+            <button type="button" role="radio" data-days="30" aria-checked="false">30 gün</button>
+            <button type="button" role="radio" data-days="365" aria-checked="false">1 yıl</button>
+            <button type="button" role="radio" data-days="0" aria-checked="false">Tümü</button>
+          </div>
+        </header>
+        <div class="stat-tiles" id="stats-tiles"></div>
+        <div class="card">
+          <div class="card__head card__head--row"><h2>Günlere göre</h2><span class="muted" id="stats-avg"></span></div>
+          <div class="chart" id="stats-chart"></div>
+        </div>
+        <div class="stats-grid">
+          <div class="card">
+            <div class="card__head"><h2>En çok izlenenler</h2></div>
+            <ol class="toplist" id="stats-top"></ol>
+          </div>
+          <div class="card">
+            <div class="card__head"><h2>Türlere göre</h2></div>
+            <div class="kinds" id="stats-kinds"></div>
+            <div class="card__head"><h2>Günün saatleri <small class="muted">· tüm zamanlar</small></h2></div>
+            <div class="hours" id="stats-hours"></div>
+          </div>
+        </div>
+        <p class="muted stats-empty" id="stats-empty" hidden>Henüz kayıt yok. TV'de bir şey izledikçe burada görünür (her 30 saniyede bir sayılır).</p>
+        <button class="btn btn--ghost btn--sm stats-reset" type="button" id="btn-stats-reset"><svg class="ic"><use href="#i-trash"/></svg>İstatistikleri sıfırla</button>
+      </section>
 
       <!-- ── Gönder ── -->
       <section class="view" id="view-send" data-view="send" hidden>
@@ -290,13 +372,74 @@
       <section class="view" id="view-iptv" data-view="iptv" hidden>
         <header class="view__head">
           <h1>IPTV</h1>
-          <p>M3U kanal listeleri, Yeşilçam filmleri ve ücretsiz yasal film kaynakları — tıklayın, TV'de açılsın.</p>
+          <p>M3U kanal listeleri, Xtream Codes hesabı, Yeşilçam filmleri ve ücretsiz yasal film kaynakları — tıklayın, TV'de açılsın.</p>
         </header>
 
         <div class="seg seg--tabs" role="tablist" id="iptv-tabs" aria-label="IPTV bölümleri">
           <button type="button" role="radio" data-pane="lists" aria-checked="true"><svg class="ic"><use href="#i-list"/></svg>M3U listeleri</button>
+          <button type="button" role="radio" data-pane="xtream" aria-checked="false"><svg class="ic"><use href="#i-tv"/></svg>Xtream hesabı</button>
           <button type="button" role="radio" data-pane="films" aria-checked="false"><svg class="ic"><use href="#i-film"/></svg>Yeşilçam filmleri</button>
           <button type="button" role="radio" data-pane="free" aria-checked="false"><svg class="ic"><use href="#i-star"/></svg>Ücretsiz &amp; yasal</button>
+        </div>
+
+        <!-- ── Xtream Codes: sunucu + kullanıcı + şifre ── -->
+        <div class="pane" id="iptv-pane-xtream" hidden>
+          <div class="card" id="xt-login">
+            <div class="card__head">
+              <h2>Xtream Codes hesabı</h2>
+              <p>IPTV sağlayıcınız size sunucu adresi, kullanıcı adı ve şifre verdiyse buraya yazın: canlı kanallar, filmler ve diziler ayrı ayrı, kategorileriyle gelir; rehber de sağlayıcıdan otomatik alınır. Sağlayıcının verdiği <code>get.php?username=…</code> linkini adres kutusuna yapıştırmanız da yeter.</p>
+            </div>
+            <form class="xt-form" id="xt-form" autocomplete="off">
+              <label class="xt-form__wide"><span class="field__label">Sunucu adresi</span>
+                <input type="text" id="xt-host" class="field__input field__input--boxed" placeholder="http://sunucu.com:8080" spellcheck="false" autocomplete="off"></label>
+              <label><span class="field__label">Kullanıcı adı</span>
+                <input type="text" id="xt-user" class="field__input field__input--boxed" spellcheck="false" autocomplete="off"></label>
+              <label><span class="field__label">Şifre</span>
+                <input type="password" id="xt-pass" class="field__input field__input--boxed" autocomplete="new-password" placeholder=""></label>
+              <label><span class="field__label">Canlı yayın biçimi</span>
+                <select id="xt-format"><option value="ts">MPEG-TS (.ts) — çoğu sağlayıcı</option><option value="m3u8">HLS (.m3u8)</option></select></label>
+              <div class="xt-form__actions">
+                <button class="btn btn--primary" id="btn-xt-save" type="submit"><span class="btn__label">Bağlan</span></button>
+                <button class="btn btn--ghost" id="btn-xt-cancel" type="button" hidden>Vazgeç</button>
+              </div>
+            </form>
+            <p class="muted xt-note">Şifre sadece bu bilgisayarda (xtream-account.json) saklanır ve panele geri gönderilmez.</p>
+            <div class="status" id="xt-login-status" hidden></div>
+          </div>
+
+          <div class="card" id="xt-account" hidden>
+            <div class="card__head card__head--row">
+              <div>
+                <h2>Xtream hesabı</h2>
+                <p id="xt-summary"></p>
+              </div>
+              <div class="row">
+                <button class="btn btn--ghost btn--sm" id="btn-xt-edit" type="button">Hesabı değiştir</button>
+                <button class="btn btn--ghost btn--sm" id="btn-xt-logout" type="button"><svg class="ic"><use href="#i-trash"/></svg>Kaldır</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card" id="xt-browser" hidden>
+            <div class="seg" role="radiogroup" id="xt-tabs" aria-label="Xtream içerik türü">
+              <button type="button" role="radio" data-type="live" aria-checked="true">Canlı</button>
+              <button type="button" role="radio" data-type="vod" aria-checked="false">Filmler</button>
+              <button type="button" role="radio" data-type="series" aria-checked="false">Diziler</button>
+            </div>
+            <div class="toolbar">
+              <div class="field field--sm grow">
+                <svg class="ic field__icon"><use href="#i-search"/></svg>
+                <input type="search" id="xt-search" class="field__input" placeholder="Ara (tüm kategorilerde)…" autocomplete="off">
+              </div>
+              <select id="xt-cat" class="select--sm" aria-label="Kategori"></select>
+              <select id="xt-sort" class="select--sm" aria-label="Sıralama" hidden><option value="">Sağlayıcının sırası</option><option value="new">En yeni eklenen</option></select>
+              <button class="btn btn--ghost btn--sm" id="btn-xt-grid" type="button"><svg class="ic"><use href="#i-guide"/></svg>TV rehberi</button>
+              <span class="muted" id="xt-count"></span>
+            </div>
+            <div class="status" id="xt-status" hidden></div>
+            <div class="channels" id="xt-grid"></div>
+            <button class="btn btn--ghost btn--block" id="btn-xt-more" type="button" hidden>Daha fazla göster</button>
+          </div>
         </div>
 
         <!-- ── Yeşilçam filmleri ── -->
@@ -431,6 +574,7 @@
             <span class="muted" id="channel-count"></span>
           </div>
           <div class="toolbar">
+            <button class="btn btn--ghost btn--sm" id="btn-m3u-grid" type="button"><svg class="ic"><use href="#i-guide"/></svg><span class="btn__label">TV rehberi</span></button>
             <button class="btn btn--ghost btn--sm" id="btn-check-channels" type="button"><svg class="ic"><use href="#i-pulse"/></svg><span class="btn__label">Çalışmayanları bul</span></button>
             <label class="check" id="hide-dead-wrap" hidden><input type="checkbox" id="hide-dead" checked> Çalışmayanları gizle</label>
             <span class="muted" id="check-summary"></span>
@@ -788,7 +932,21 @@
 
         <div class="card">
           <div class="card__head">
-            <h2>1 · Tampermonkey eklentisi <span class="tag">önerilen</span></h2>
+            <h2>1 · Chrome / Edge eklentisi <span class="tag">önerilen</span></h2>
+            <p>Sekmenin <b>tüm</b> ağ trafiğini görür: gömülü oynatıcılar ve arka planda çalışan oynatıcı kodları dahil. Videoyu sayfada başlatın, araç çubuğundaki SunGate simgesine tıklayın, <b>TV'de aç</b>'a basın. Sitenin istediği oturum çerezini de sunucuya iletir; Tampermonkey ve görünmez tarayıcının bulamadığı videoları da bulur.</p>
+          </div>
+          <ol class="steps">
+            <li>Tarayıcıda yeni sekmeye <code id="ext-url">chrome://extensions</code> yazın (Edge'de <code>edge://extensions</code>). <button class="btn btn--ghost btn--sm" type="button" data-copy="chrome://extensions">Kopyala</button></li>
+            <li>Sağ üstteki (Edge'de soldaki) <b>Geliştirici modu</b>'nu açın.</li>
+            <li><b>Paketlenmemiş öğe yükle</b>'ye basın ve şu klasörü seçin: <code id="ext-dir">…\sungate\tarayici-eklentisi</code> <button class="btn btn--ghost btn--sm" type="button" id="ext-dir-copy">Kopyala</button></li>
+            <li>Yapboz simgesinden SunGate'i <b>sabitleyin</b>. Videolu sayfada simgenin üstünde kaç video bulduğu yazar.</li>
+          </ol>
+          <p class="help">Kodu güncelledikten sonra eklentiler sayfasında SunGate'in yenile (↻) düğmesine basın. Bu eklenti kuruluyken Tampermonkey betiğini kapatabilirsiniz.</p>
+        </div>
+
+        <div class="card">
+          <div class="card__head">
+            <h2>2 · Tampermonkey betiği</h2>
             <p>Tarayıcınıza <a href="https://www.tampermonkey.net/" target="_blank" rel="noopener">Tampermonkey</a> kurun, sonra aşağıdaki düğmeye tıklayın. Video oynayan herhangi bir sayfada sağ altta <b>"📺 TV'ye gönder"</b> düğmesi çıkar.</p>
           </div>
           <ul class="steps" style="list-style:disc">
@@ -806,7 +964,7 @@
 
         <div class="card">
           <div class="card__head">
-            <h2>2 · Yer imi (eklentisiz)</h2>
+            <h2>3 · Yer imi (eklentisiz)</h2>
             <p>Aşağıdaki düğmeyi fareyle tutup tarayıcının yer imleri çubuğuna sürükleyin. Video sayfasındayken yer imine tıklamanız yeterli.</p>
           </div>
           <a class="btn btn--secondary bookmarklet" id="bookmarklet-btn" href="#" draggable="true"><svg class="ic"><use href="#i-tv"/></svg>SunGate'e gönder</a>
@@ -847,6 +1005,7 @@
             <button class="seek__btn" type="button" data-seek="60" title="1 dakika ileri">+1 dk</button>
             <button class="seek__btn" type="button" data-seek="600" title="10 dakika ileri">+10 dk</button>
           </div>
+          <button class="seek__btn seek__snap" id="subsync" type="button" hidden title="Filmin sesini altyazı satırlarıyla karşılaştırır; altyazı geç/erken kalıyorsa ya da film ilerledikçe kayıyorsa düzeltir (15–60 sn)">🎯 Altyazıyı sese hizala</button>
           <button class="seek__btn seek__snap" id="snap" type="button" hidden title="Filmin şu anki karesini tam boy fotoğraf olarak bu cihaza indirir">📸 Bu kareyi kaydet</button>
           <button class="seek__next seek__skip" id="skip-intro" type="button" hidden>⏭ Introyu atla</button>
           <button class="seek__next" id="next-ep" type="button" hidden></button>
@@ -999,6 +1158,53 @@
 
   <button class="fab" id="remote-fab" type="button" aria-label="Kumandayı aç"><svg class="ic"><use href="#i-remote"/></svg></button>
   <div class="scrim" id="scrim" hidden></div>
+
+  <!-- ═════════ TV rehberi: kanalın bugünkü yayın akışı ═════════ -->
+  <div class="modal" id="guide-modal" hidden role="dialog" aria-modal="true" aria-labelledby="guide-title">
+    <div class="modal__box modal__box--tall">
+      <div class="modal__head">
+        <h2 id="guide-title">Yayın akışı</h2>
+        <button class="icon-btn icon-btn--sm" type="button" data-close aria-label="Kapat"><svg class="ic"><use href="#i-x"/></svg></button>
+      </div>
+      <ol class="guide" id="guide-list"></ol>
+      <p class="guide__src muted" id="guide-src"></p>
+    </div>
+  </div>
+
+  <!-- ═════════ Tam ekran TV rehberi: kanallar × saatler ═════════ -->
+  <div class="modal modal--full" id="epg-grid-modal" hidden role="dialog" aria-modal="true" aria-labelledby="egrid-title">
+    <div class="modal__box egrid">
+      <div class="modal__head egrid__head">
+        <h2 id="egrid-title">TV rehberi</h2>
+        <div class="egrid__nav">
+          <button class="btn btn--ghost btn--sm" type="button" id="egrid-prev" aria-label="3 saat geri">‹ 3 sa</button>
+          <button class="btn btn--ghost btn--sm" type="button" id="egrid-now">Şimdi</button>
+          <button class="btn btn--ghost btn--sm" type="button" id="egrid-next" aria-label="3 saat ileri">3 sa ›</button>
+          <label class="check"><input type="checkbox" id="egrid-only" checked> Sadece rehberi olanlar</label>
+          <span class="muted" id="egrid-day"></span>
+        </div>
+        <button class="icon-btn icon-btn--sm" type="button" data-close aria-label="Kapat"><svg class="ic"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="egrid__scroll" id="egrid-scroll"><div class="egrid__msg">Yükleniyor…</div></div>
+      <div class="egrid__detail" id="egrid-detail" hidden></div>
+    </div>
+  </div>
+
+  <!-- ═════════ Xtream dizisi: sezonlar ve bölümler ═════════ -->
+  <div class="modal" id="xt-series-modal" hidden role="dialog" aria-modal="true" aria-labelledby="xts-title">
+    <div class="modal__box modal__box--wide">
+      <div class="modal__head">
+        <h2 id="xts-title">Dizi</h2>
+        <button class="icon-btn icon-btn--sm" type="button" data-close aria-label="Kapat"><svg class="ic"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="modal__body">
+        <div class="xts__top" id="xts-top"></div>
+        <div class="chips" id="xts-seasons"></div>
+        <ol class="xts__eps" id="xts-eps"></ol>
+        <div class="status" id="xts-status" hidden></div>
+      </div>
+    </div>
+  </div>
 
   <!-- ═════════ Bildirimler ═════════ -->
   <div class="toasts" id="toasts" aria-live="polite"></div>
@@ -1165,6 +1371,13 @@
               <div class="status" id="os-check-status" hidden></div>
             </div>
           </div>
+        </section>
+
+        <section class="settings-section">
+          <h3>TV rehberi</h3>
+          <label class="select"><span class="field__label">Rehber adresi (XMLTV) <small>· boş bırakırsanız rehber kapanır</small></span>
+            <input type="url" id="epg-url" class="field__input field__input--boxed" autocomplete="off" spellcheck="false" placeholder="https://…/rehber.xml.gz"></label>
+          <p class="help" id="epg-status">Kanallarda "şu an / sırada" bilgisi bu dosyadan gelir; günde iki kez güncellenir. Varsayılan: epgshare01 Türkiye rehberi.</p>
         </section>
 
         <section class="settings-section">

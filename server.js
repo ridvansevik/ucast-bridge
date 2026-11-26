@@ -30,11 +30,13 @@ const cors = require('cors');
 const path = require('path');
 const crypto = require('crypto');
 const fs = require('fs');
+const zlib = require('zlib');
 
 const NetworkUtils = require('./src/NetworkUtils');
 const MediaExtractor = require('./src/MediaExtractor');
 const TranscodeEngine = require('./src/TranscodeEngine');
 const VideoSniffer = require('./src/VideoSniffer');
+const MediaHeaders = require('./src/MediaHeaders');
 const ProxyManager = require('./src/ProxyManager');
 const Logger = require('./src/Logger');
 const FileBrowser = require('./src/FileBrowser');
@@ -57,30 +59,24 @@ const { VodSession } = require('./src/VodHls');
 const hlsBridge = new HlsTools.Bridge();
 const torrentEngine = new TorrentEngine();
 
-// ─── Uygulama Durumu (State) ───
-const AppState = {
-    /** @type {{ videoUrl: string, title: string, tvIp: string, startedAt: number, isPlaying: boolean } | null} */
-    currentPlayback: null,
-    /** Son gönderilen (canlı olmayan) videonun istek parametreleri: "şu dakikaya git" için yeniden gönderilir */
-    lastCast: null,
-};
-
-/** Şu an TV'ye parça parça (VOD) giden film oturumu @type {import('./src/VodHls').VodSession|null} */
-let vodSession = null;
-
-/** Oynatmanın yaklaşık konumu (sn): başlangıç dakikası + geçen süre − duraklatılan süre */
-function playbackPosition(pb) {
-    if (!pb) return 0;
-    const until = pb.isPlaying ? Date.now() : (pb.pausedAt || Date.now());
-    const est = Math.max(0, (pb.startOffset || 0) + (until - pb.startedAt - (pb.pausedMs || 0)) / 1000);
+// ─── Oynatma durumu (src/services/PlaybackService.js) ───
+// Şu an oynatılan yayın, son gönderim, altyazı hizalama ve kayıt kaynağı. Olay yayar:
+// 'started', 'ended', 'paused', 'resumed' (kaldığın yer kaydı bunları dinler).
+const { PlaybackService } = require('./src/services/PlaybackService');
+const playbackService = new PlaybackService({
+    logger: Logger,
     // Film VOD olarak gidiyorsa TV'nin istediği parçalar gerçek konumu sınırlar: TV kendi
     // kumandasıyla duraklatılsa bile tahmin ileri kaçmaz (kaldığın yer doğru kalır, duraklatılmış
     // filmde "sonraki bölüm" yanlışlıkla açılmaz).
-    if (pb.vodId && vodSession && vodSession.id === pb.vodId) {
-        return Math.min(est, vodSession.requestedEnd());
+    positionLimit: (pb) => vodService.positionLimit(pb),
+    // Sonraki bölüm geri sayımı arayüzde görünsün
+    decorate: (pb) => {
+        const an = AutoNext.pending && AutoNext.pending.startedAt === pb.startedAt ? AutoNext.pending : null;
+        return { autoNext: an ? { inSec: Math.max(0, Math.ceil((an.dueAt - Date.now()) / 1000)), name: an.next.name } : null };
     }
-    return est;
-}
+});
+
+
 
 /** Aynı dosya mı? (C:/a/b.mkv ile C:\a\B.mkv Windows'ta aynıdır) */
 function samePath(x, y) {
@@ -95,16 +91,6 @@ function fmtClock(sec) {
     return h ? `${h}:${String(m).padStart(2, '0')}:${s2}` : `${m}:${s2}`;
 }
 
-/** Arayüze giden oynatma durumu (konum her seferinde yeniden hesaplanır) */
-function playbackView() {
-    const pb = AppState.currentPlayback;
-    if (!pb) return null;
-    const an = AutoNext.pending && AutoNext.pending.startedAt === pb.startedAt ? AutoNext.pending : null;
-    return {
-        ...pb, positionSec: Math.round(playbackPosition(pb)),
-        autoNext: an ? { inSec: Math.max(0, Math.ceil((an.dueAt - Date.now()) / 1000)), name: an.next.name } : null
-    };
-}
 
 // ═══════════════════════════════════════════════
 // Otomatik sonraki bölüm (Ayarlar'dan açılır): bilgisayardaki bir video bitince klasördeki
@@ -117,9 +103,9 @@ const AutoNext = {
     pending: null,      // { startedAt, key, next, dueAt }
     handled: null,      // bu oynatma için karar verildi (sonraki yok / iptal / başlatıldı)
     async tick() {
-        const pb = AppState.currentPlayback;
+        const pb = playbackService.current;
         if (!pb || !ConfigManager.get('autoNextEpisode')) { this.pending = null; return; }
-        if (SleepTimer.untilEnd) { this.pending = null; return; } // "bu bölüm bitince kapat" seçili
+        if (sleepService.untilEnd) { this.pending = null; return; } // "bu bölüm bitince kapat" seçili
         if (this.handled === pb.startedAt) return;
         const key = pb.resumeKey;
         if (!pb.isPlaying || !pb.seekable || !pb.duration || !key || /^[a-z][a-z0-9+.-]*:\/\//i.test(key)) return;
@@ -127,7 +113,7 @@ const AutoNext = {
             if (Date.now() >= this.pending.dueAt) await this.fire(pb);
             return;
         }
-        const pos = playbackPosition(pb);
+        const pos = playbackService.position(pb);
         // Bitime 2 dk kala sonraki bölümün bilgileri arka planda okunsun: açılışı hızlı olsun
         if (pos > Math.min(pb.duration, pb.credits || Infinity) - 120 && this.warmed !== pb.startedAt) {
             this.warmed = pb.startedAt;
@@ -165,7 +151,7 @@ const AutoNext = {
         const { next } = this.pending;
         this.handled = pb.startedAt;
         this.pending = null;
-        const last = AppState.lastCast || {};
+        const last = playbackService.lastCast || {};
         const body = {
             ...last, videoUrl: next.path, title: next.name.replace(/\.[^.]+$/, ''), startTime: 0, resume: true,
             duration: undefined, subtitleUrl: undefined
@@ -187,11 +173,7 @@ const AutoNext = {
             }
         }
         try {
-            const r = await fetch(`http://127.0.0.1:${PORT}/api/cast`, {
-                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(180000)
-            });
-            const data = await r.json().catch(() => ({}));
-            if (!r.ok || !data.success) throw new Error(data.error || `HTTP ${r.status}`);
+            await castService.cast(body);
             Logger.success('AUTONEXT', `⏭️ Sonraki bölüm açıldı: ${next.name}`);
         } catch (e) {
             Logger.error('AUTONEXT', `Sonraki bölüm açılamadı: ${e.message}`);
@@ -241,7 +223,7 @@ function ensureLoadingVideo() {
     const ffmpegArgs = [
         '-f', 'lavfi',
         '-i', 'color=c=black:s=1280x720:d=30',
-        '-vf', "drawtext=text='Ridvan Sevik Calisiyor':fontcolor=white:fontsize=40:x=(w-text_w)/2:y=(h-text_h)/2",
+        '-vf', "drawtext=text='SunGate Cast hazirlaniyor':fontcolor=white:fontsize=40:x=(w-text_w)/2:y=(h-text_h)/2",
         '-c:v', 'libx264',
         '-preset', 'ultrafast',
         // Kutunun kesin açabildiği biçim (8 bit, Main 3.1, 25 kare) + hızlı başlangıç
@@ -262,13 +244,12 @@ TranscodeEngine.probeEncoders().catch(() => {});
 // Önceki çalışmadan (kapanma/çökme) kalan film parçaları diski doldurmasın
 setTimeout(() => { try { require('./src/VodHls').VodSession.cleanupDirs(path.join(__dirname, 'hls_output')); } catch (e) { } }, 3000).unref();
 // readrate desteği ilk film gönderiminde beklenmesin diye şimdiden öğrenilir
-setTimeout(() => { try { TranscodeEngine.supportsReadRate(); } catch (e) { } }, 5000).unref();
 
 // ═══════════════════════════════════════════════
 // Güvenlik: Sadece ev ağından erişim + başka sitelerden gelen istekleri engelle
 // ═══════════════════════════════════════════════
 
-const { isLanAddress, isTrustedHost, signPath, verifyPath, hashPin, checkPin, sessionToken, LoginLimiter, isLoopback } = require('./src/Security');
+const { isLanAddress, isTrustedHost, signPath, verifyPath, hashPin, checkPin, sessionToken, LoginLimiter, isLoopback, isWebUrl } = require('./src/Security');
 
 /** TV'ye verilecek yerel dosya adresi (imzalı: ağdaki başka cihaz başka dosya isteyemez) */
 function localFileUrl(host, filePath) {
@@ -321,6 +302,7 @@ const SubtitlePrep = require('./src/SubtitlePrep');
 const MediaInfo = require('./src/MediaInfo');
 const { IntroStore } = require('./src/IntroDetect');
 const SceneSearch = require('./src/SceneSearch');
+const SubSync = require('./src/SubSync');
 // Dizi bölümlerinin intro / kapanış jeneriği (komşu bölümlerin sesi karşılaştırılarak bulunur)
 const Intro = new IntroStore();
 const introDeps = { duration: async (f) => (await MediaInfo.probe(f)).duration };
@@ -330,7 +312,7 @@ function attachIntro(pb) {
     const key = pb && pb.resumeKey;
     if (!key || /^[a-z][a-z0-9+.-]*:\/\//i.test(key) || !fs.existsSync(key)) return;
     const apply = (r) => {
-        if (!r || AppState.currentPlayback !== pb) return;
+        if (!r || playbackService.current !== pb) return;
         pb.intro = r.intro || null;
         pb.credits = r.credits || null;
         // Film introdan sonra başlatıldıysa (kaldığın yer, dakikaya git) intro atlanmaz
@@ -345,9 +327,9 @@ function attachIntro(pb) {
 const IntroSkip = {
     busy: false,
     async tick() {
-        const pb = AppState.currentPlayback;
+        const pb = playbackService.current;
         if (this.busy || !pb || !pb.intro || pb.introDone || !pb.isPlaying || !ConfigManager.get('autoSkipIntro')) return;
-        const pos = playbackPosition(pb);
+        const pos = playbackService.position(pb);
         if (pos < pb.intro.start || pos > pb.intro.end - 4) return;
         pb.introDone = true;
         await this.skip(pb, 'otomatik');
@@ -356,13 +338,8 @@ const IntroSkip = {
         this.busy = true;
         try {
             Logger.info('INTRO', `⏭️ Intro atlanıyor (${why}): ${pb.title}`);
-            const r = await fetch(`http://127.0.0.1:${PORT}/api/seek`, {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ seconds: Math.ceil(pb.intro.end) }), signal: AbortSignal.timeout(190000)
-            });
-            const data = await r.json().catch(() => ({}));
-            if (!r.ok || !data.success) throw new Error(data.error || `HTTP ${r.status}`);
-            if (AppState.currentPlayback) AppState.currentPlayback.introDone = true;
+            const data = await seekService.seek({ seconds: Math.ceil(pb.intro.end) });
+            if (playbackService.current) playbackService.current.introDone = true;
             return data;
         } finally { this.busy = false; }
     }
@@ -371,25 +348,83 @@ setInterval(() => { IntroSkip.tick().catch(e => Logger.warn('INTRO', `Intro atla
 const ResumeStore = require('./src/ResumeStore');
 const resumeStore = new ResumeStore();
 const { Tmdb } = require('./src/Tmdb');
-const { Recommender, MOODS } = require('./src/Recommender');
+const { Recommender } = require('./src/Recommender');
 const tmdb = new Tmdb({ key: () => ConfigManager.get('tmdbKey') });
 const recommender = new Recommender({ tmdb, resumeStore, folders: () => ConfigManager.get('libraryFolders') });
-const { OpenSubtitles, OsError, langOrder, langOfFile } = require('./src/OpenSubtitles');
+const { OpenSubtitles, langOrder, langOfFile } = require('./src/OpenSubtitles');
 const subs = new OpenSubtitles({ key: () => ConfigManager.get('osKey'), user: () => ConfigManager.get('osUser'), pass: () => ConfigManager.get('osPass') });
 
 /** Oynatılan filmin konumunu "kaldığın yer" olarak kaydeder (canlı yayınlarda değil) */
-function saveResume(pb = AppState.currentPlayback) {
+function saveResume(pb = playbackService.current) {
     if (!pb || !pb.seekable || !pb.resumeKey) return;
     // Başlıksız gönderilen dosyada listede "SunGate Video" yerine dosya adı görünsün
     const title = pb.title && pb.title !== 'SunGate Video' ? pb.title : path.basename(String(pb.resumeKey)).replace(/\.[^.]+$/, '');
-    const pos = playbackPosition(pb);
+    const pos = playbackService.position(pb);
     const r = resumeStore.update(pb.resumeKey, pos, { duration: pb.duration, title });
     if (r === 'finished') Logger.info('RESUME', `🏁 "${pb.title}" bitmiş sayıldı; kaldığın yer silindi.`);
     // Öneriler için izleme günlüğü (10 dk+ izlenen veya biten)
     recommender.noteProgress({ key: pb.resumeKey, title, pos, duration: pb.duration, finished: r === 'finished' });
 }
+// Durdurulunca, duraklatılınca, başka video açılınca, uyku zamanlayıcısı kapatınca
+playbackService.on('ended', (pb) => saveResume(pb));
+playbackService.on('paused', (pb) => saveResume(pb));
+// Yerel dosyanın intro / jenerik bilgisi (yoksa arka planda bulunur)
+playbackService.on('started', (pb) => setImmediate(() => attachIntro(pb)));
 // Çökme / elektrik kesintisinde en fazla 30 sn kaybolsun
-setInterval(() => { if (AppState.currentPlayback && AppState.currentPlayback.isPlaying) saveResume(); }, 30000).unref();
+setInterval(() => { if (playbackService.current && playbackService.current.isPlaying) saveResume(); }, 30000).unref();
+// İzleme istatistikleri: oynatma sürdükçe süre eklenir (stats.json, sadece bu bilgisayarda)
+const { WatchStats } = require('./src/WatchStats');
+const { Epg } = require('./src/Epg');
+const { AppContext } = require('./src/core/AppContext');
+const { XtreamService } = require('./src/services/XtreamService');
+const { StreamProbe } = require('./src/services/StreamProbe');
+const { IptvRoutes } = require('./src/routes/IptvRoutes');
+const { XtreamRoutes } = require('./src/routes/XtreamRoutes');
+const { EpgRoutes } = require('./src/routes/EpgRoutes');
+const { StatsRoutes } = require('./src/routes/StatsRoutes');
+const { SleepService } = require('./src/services/SleepService');
+const { FavoritesRoutes } = require('./src/routes/FavoritesRoutes');
+const { ScheduleRoutes } = require('./src/routes/ScheduleRoutes');
+const { CatalogRoutes } = require('./src/routes/CatalogRoutes');
+const { RecsRoutes } = require('./src/routes/RecsRoutes');
+const { SubsRoutes } = require('./src/routes/SubsRoutes');
+const { TvService } = require('./src/services/TvService');
+const { TvRoutes } = require('./src/routes/TvRoutes');
+const { CastService } = require('./src/services/CastService');
+const { CastRoutes } = require('./src/routes/CastRoutes');
+const { VodService } = require('./src/services/VodService');
+const { VodRoutes } = require('./src/routes/VodRoutes');
+const { MediaSiteSource } = require('./src/services/sources/MediaSiteSource');
+const { PageSource } = require('./src/services/sources/PageSource');
+const { DirectSource } = require('./src/services/sources/DirectSource');
+const { CastPipeline } = require('./src/services/CastPipeline');
+const { SeekService } = require('./src/services/SeekService');
+const { SeekRoutes } = require('./src/routes/SeekRoutes');
+const { AppError } = require('./src/core/AppError');
+const watchStats = new WatchStats();
+
+// ─── Hizmet kabı (src/core/AppContext.js) ───
+// server.js parça parça modüllere ayrılıyor: src/services (iş mantığı, HTTP'den bağımsız) ve
+// src/routes (API uçları, RouteModule'den türer). Yeni modüller hizmetleri global'den değil buradan alır.
+const appContext = new AppContext({ config: ConfigManager, logger: Logger, errors: { sendError, handleError, explainError, contextOf } });
+appContext.register('mediaExtractor', mediaExtractor);
+appContext.register('archive', require('./src/ArchiveCatalog'));
+appContext.register('tmdb', tmdb);
+appContext.register('recommender', recommender);
+appContext.register('subs', subs);
+appContext.register('stats', watchStats);
+appContext.register('playback', playbackService);
+// TV ile konuşmanın tek kapısı (src/services/TvService.js). Taşıyıcı bugün NetworkUtils (UCast UDP).
+const tvService = appContext.register('tv', new TvService({ transport: NetworkUtils, config: ConfigManager, logger: Logger }));
+appContext.register('m3u', M3uParser);
+appContext.register('streamProbe', new StreamProbe());
+const xtreamService = appContext.register('xtream', new XtreamService());
+// Rehber adresi girilmemişse Xtream hesabının kendi rehberi (xmltv.php) kullanılır
+appContext.register('epg', new Epg({ url: () => ConfigManager.get('epgUrl') || xtreamService.xmltvUrl() }));
+setInterval(() => {
+    const pb = playbackService.current;
+    try { watchStats.tick(pb, pb ? playbackService.position(pb) : undefined); } catch (e) { Logger.warn('STATS', e.message); }
+}, 30000).unref();
 
 app.use((req, res, next) => {
     if (!isLanAddress(req.socket.remoteAddress)) {
@@ -412,14 +447,6 @@ app.use((req, res, next) => {
     next();
 });
 
-/**
- * Komutun gideceği TV adresi: istekte verilen → son kullanılan/keşfedilen → ayarlardaki.
- * (Eskiden her uç nokta bunu ayrı ayrı yapıyordu; bazıları ayarlardaki adresi unutuyordu.)
- */
-function resolveTvIp(requested) {
-    const ip = typeof requested === 'string' ? requested.trim() : '';
-    return ip || global.LAST_TV_IP || ConfigManager.get('defaultTvIp') || '';
-}
 
 // Yer imi (bookmarklet) başka sitelerin içinden /api/cast çağırır → sadece orada CORS açık.
 // Diğer API'ler (dosya gezgini, yerel dosya akışı, ayarlar, iç proxy) başka sitelerden çağrılamaz;
@@ -432,7 +459,8 @@ const USERSCRIPT_ALLOWED = new Set(['/api/cast', '/api/remote', '/api/health', '
 app.use((req, res, next) => {
     const origin = req.headers.origin;
     if (!origin || CROSS_ORIGIN_ALLOWED.has(req.path)) return next();
-    if (req.headers['x-sungate-client'] === 'userscript' && req.method !== 'OPTIONS' && USERSCRIPT_ALLOWED.has(req.path)) return next();
+    // Tarayıcı eklentisi (Chrome/Edge) de aynı başlığı 'extension' değeriyle gönderir
+    if ((req.headers['x-sungate-client'] === 'userscript' || req.headers['x-sungate-client'] === 'extension') && req.method !== 'OPTIONS' && USERSCRIPT_ALLOWED.has(req.path)) return next();
     let originHost = null;
     try { originHost = new URL(origin).host; } catch (e) { }
     if (originHost && originHost === req.headers.host) return next();
@@ -472,7 +500,47 @@ app.use('/hls', (req, res, next) => {
     next();
 });
 
-app.use(express.static(path.join(__dirname, 'public')));
+// Panel dosyaları sıkıştırılarak gönderilir (≈380 KB → ≈95 KB; telefonda daha hızlı açılır).
+// Sıkıştırılmış hali dosya değişene kadar bellekte tutulur; tarayıcı değişmediyse 304 alır.
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const GZIP_TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8', '.svg': 'image/svg+xml' };
+const gzipCache = new Map(); // dosya → { key, etag, buf }
+app.use((req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+    if (!/\bgzip\b/.test(req.headers['accept-encoding'] || '')) return next();
+    const rel = req.path === '/' ? '/index.html' : req.path;
+    const type = GZIP_TYPES[path.extname(rel).toLowerCase()];
+    if (!type) return next();
+    let file;
+    try { file = path.join(PUBLIC_DIR, decodeURIComponent(rel)); } catch (e) { return next(); }
+    if (!file.startsWith(PUBLIC_DIR + path.sep)) return next();
+    fs.stat(file, (err, st) => {
+        if (err || !st.isFile() || st.size > 8 * 1048576) return next();
+        const key = `${st.size}-${st.mtimeMs}`;
+        let c = gzipCache.get(file);
+        const send = () => {
+            res.setHeader('Content-Type', type);
+            res.setHeader('Content-Encoding', 'gzip');
+            res.setHeader('Vary', 'Accept-Encoding');
+            res.setHeader('Cache-Control', 'no-cache'); // her açılışta değişti mi diye sorar (değişmediyse 304)
+            res.setHeader('ETag', c.etag);
+            if (req.headers['if-none-match'] === c.etag) return res.status(304).end();
+            res.setHeader('Content-Length', c.buf.length);
+            return req.method === 'HEAD' ? res.end() : res.end(c.buf);
+        };
+        if (c && c.key === key) return send();
+        fs.readFile(file, (rerr, raw) => {
+            if (rerr) return next();
+            zlib.gzip(raw, { level: 9 }, (zerr, buf) => {
+                if (zerr) return next();
+                c = { key, etag: `W/"gz-${key}"`, buf };
+                gzipCache.set(file, c);
+                send();
+            });
+        });
+    });
+});
+app.use(express.static(PUBLIC_DIR));
 
 // ─── Ayarlar (Settings) API ───
 // ── Giriş / panel şifresi ──
@@ -530,7 +598,7 @@ app.post('/api/settings', (req, res) => {
         else if (newSettings.osPass === '' || newSettings.osPass === undefined) delete newSettings.osPass;
         const updated = ConfigManager.update(newSettings);
         // Ayarlardan TV adresi değiştiyse hemen geçerli olsun (eklentiden gelen IP'siz gönderimler de)
-        if (newSettings && typeof newSettings.defaultTvIp === 'string' && updated.defaultTvIp) global.LAST_TV_IP = updated.defaultTvIp;
+        if (newSettings && typeof newSettings.defaultTvIp === 'string' && updated.defaultTvIp) tvService.lastIp = updated.defaultTvIp;
         res.json({ success: true, settings: publicSettings(updated) });
     } catch (err) {
         // Doğrulama hataları (geçersiz port/IP) kullanıcı hatasıdır → 400
@@ -538,41 +606,21 @@ app.post('/api/settings', (req, res) => {
     }
 });
 
-// ─── UCast Cihaz Keşif API ───
-app.get('/api/devices', (req, res) => {
-    const devices = NetworkUtils.getDiscoveredDevices();
-    res.json({ success: true, count: devices.length, devices });
-});
-
-app.post('/api/discover', async (req, res) => {
-    try {
-        const devices = await NetworkUtils.discoverTVs(3000);
-        res.json({ success: true, count: devices.length, devices });
-    } catch (err) {
-        handleError(res, err, contextOf(req));
-    }
-});
+// ─── UCast Cihaz Keşif API: /api/devices, /api/discover → src/routes/TvRoutes.js ───
 
 // ─── Proxy Route Kaydı ───
 proxyManager.registerRoute(app);
 hlsBridge.registerRoutes(app);
 
 // ═══════════════════════════════════════════════
-// API: M3U Ayrıştırma (IPTV & Canlı Yayınlar)
+// API: IPTV — M3U ayrıştırma, kanal kontrolü (src/routes/IptvRoutes.js)
 // ═══════════════════════════════════════════════
-app.post('/api/parse-m3u', async (req, res) => {
-    try {
-        const { m3uUrl } = req.body;
-        if (!m3uUrl) {
-            return sendError(res, 400, 'M3U liste linki girilmedi.', { code: 'MISSING_INPUT', hint: 'http:// veya https:// ile başlayan bir .m3u linki yapıştırın.' });
-        }
+new IptvRoutes(appContext).mount(app);
 
-        const channels = await M3uParser.fetchAndParse(m3uUrl);
-        res.json({ success: true, count: channels.length, channels });
-    } catch (err) {
-        handleError(res, err, contextOf(req));
-    }
-});
+// ═══════════════════════════════════════════════
+// API: Xtream Codes — canlı / film / dizi, geriye dönük izleme (src/routes/XtreamRoutes.js)
+// ═══════════════════════════════════════════════
+new XtreamRoutes(appContext).mount(app);
 
 // ═══════════════════════════════════════════════
 // API: Yerel Dosya Gezgini (Sürücüler ve Dosyalar)
@@ -827,826 +875,88 @@ app.get('/hls/:segment', (req, res) => {
 // ═══════════════════════════════════════════════
 // Film (VOD) yayını: TV'ye baştan tam uzunlukta liste; parçalar istendikçe hazırlanır
 // ═══════════════════════════════════════════════
-/**
- * İnternetteki HLS yayını (IPTV kanalı, film listesi) görüntüsü yeniden kodlanmadan gidebilir mi?
- * Ana listedeki CODECS / RESOLUTION / FRAME-RATE bilgisine bakılır; bilinmiyorsa dönüştürülür.
- * @param {object|null} hlsInfo - HlsTools.resolve sonucu
- * @param {boolean} blocked - yerel dosya veya altyazı yazılacaksa kopyalama yok
- */
-function hlsCopyOk(hlsInfo, blocked) {
-    if (blocked || !hlsInfo || !hlsInfo.chosen) return false;
-    const c = hlsInfo.chosen;
-    const vcodec = (String(c.codecs || '').match(/avc1\.[0-9a-f]{6}/i) || [''])[0];
-    const ok = MediaInfo.remoteCopyOk({ vcodec, height: c.height, fps: c.fps });
-    if (ok) Logger.info('SERVER', `🎞️ Yayın görüntüsü kopyalanacak (${vcodec}, ${c.height}p${c.fps ? ' ' + c.fps + ' kare' : ''}): yeniden kodlama yok, işlemci boşta.`);
-    return ok;
+// Oturum: src/services/VodService.js, uçlar (/vod/:id/…): src/routes/VodRoutes.js
+const vodService = appContext.register('vod', new VodService({
+    Session: VodSession, engine: transcodeEngine, port: PORT, logger: Logger,
+    keyframes: (file) => MediaInfo.keyframes(file),
+    // Yeni film başlarken eski HLS / sürekli akış boşa çalışmasın
+    beforeStart: () => { transcodeEngine.stopHls(); proxyManager.remove('stream.ts'); },
+    // TV kendi kumandasıyla sardı: konum tahmini (kaldığın yer, sonraki bölüm) yeni noktaya taşınsın
+    onSeek: (session, sec) => {
+        const pb = playbackService.current;
+        if (!pb || pb.vodId !== session.id) return;
+        playbackService.setPosition(pb, sec);
+        Logger.info('VOD', `📍 Konum güncellendi: ${fmtClock(sec)}`);
+    }
+}));
+new VodRoutes(appContext).mount(app);
+
+// ═══════════════════════════════════════════════
+// API: Video Gönder (Cast) — POST /api/cast → src/routes/CastRoutes.js, src/services/CastService.js
+// İsteği okuma/doğrulama CastService.normalize'da; gönderme hattı src/services/CastPipeline.js:
+// altyazı → kaynağı çöz (src/services/sources/) → TV'ye gönder → oynatma durumu.
+// Zamanlı yayın, dakikaya git, altyazı hizalama ve sonraki bölüm de castService.cast() çağırır.
+// ═══════════════════════════════════════════════
+/** Beklenmeyen hatayı açıklayıp günlüğe yazar ve AppError'a çevirir (handleError'ın HTTP'siz hali) */
+function explainedError(err, context, logModule = 'SERVER', status = 500) {
+    const info = explainError(err, context);
+    Logger.error(logModule, `${info.message}${info.detail && info.detail !== info.message ? ` (${info.detail.split('\n')[0]})` : ''}`);
+    return new AppError(info.code || 'ERROR', info.message, { status, hint: info.hint, detail: info.detail });
 }
 
-function stopVod() {
-    if (vodSession) { vodSession.stop(); vodSession = null; }
-}
+/** Kaynak türleri (src/services/sources/): ortak bağımlılıklarla bir kez kurulur */
+const castSources = (() => {
+    const env = {
+        mediaExtractor, videoSniffer, transcodeEngine, proxyManager, hlsBridge, vod: vodService, config: ConfigManager, logger: Logger, port: PORT,
+        explainError, explainedError, qualityParams, localFileUrl, fmtClock, isPrivateHost: (h) => VideoSniffer.isPrivateHost(h), HlsTools, MediaInfo
+    };
+    return { media: new MediaSiteSource(env), page: new PageSource(env), direct: new DirectSource(env) };
+})();
 
-/**
- * Filmi VOD olarak hazırlar, ilk parça hazır olunca TV adresini döndürür.
- * @param {object} data - FFmpeg verisi
- * @param {number} duration - toplam süre (sn)
- * @param {number} startTime - başlangıç dakikası (sn)
- * @param {string|null} localPath - yerel dosya (kopyalamada anahtar kareler için)
- * @param {string} localIp
- */
-async function startVod(data, duration, startTime, localPath, localIp) {
-    stopVod();
-    transcodeEngine.stopHls();
-    proxyManager.remove('stream.ts');
-    let keyframes = null;
-    if (data.videoCopy && localPath) {
-        // Dosya seçilirken arka planda başlatılan tarama genelde hazırdır; değilse en fazla 4 sn beklenir
-        keyframes = await Promise.race([MediaInfo.keyframes(localPath).catch(() => null), new Promise(r => setTimeout(() => r(null), 4000))]);
-        if (!keyframes || keyframes.length < 2) Logger.info('VOD', 'Anahtar kare taraması yetişmedi; parçalar yaklaşık sürelerle kesilecek.');
-    }
-    const baseDir = transcodeEngine.getHlsDir();
-    fs.mkdirSync(baseDir, { recursive: true });
-    VodSession.cleanupDirs(baseDir);
-    const s = new VodSession({
-        engine: transcodeEngine, data: { ...data, startTime: 0 }, baseDir, duration, keyframes, startTime,
-        // TV kendi kumandasıyla sardı: konum tahmini (kaldığın yer, sonraki bölüm) yeni noktaya taşınsın
-        onSeek: (sec) => {
-            const pb = AppState.currentPlayback;
-            if (!pb || pb.vodId !== s.id) return;
-            const until = pb.isPlaying ? Date.now() : (pb.pausedAt || Date.now());
-            pb.startOffset = sec - (until - pb.startedAt - (pb.pausedMs || 0)) / 1000;
-            Logger.info('VOD', `📍 Konum güncellendi: ${fmtClock(sec)}`);
-        }
-    });
-    vodSession = s;
-    const first = await s.segment(s.first);
-    if (!first || vodSession !== s) {
-        if (vodSession === s) stopVod();
-        throw new Error('Filmin ilk parçası hazırlanamadı.');
-    }
-    Logger.success('VOD', '✅ Film hazır, TV\'ye gönderiliyor.');
-    return { url: `http://${localIp}:${PORT}/vod/${s.id}/index.m3u8`, session: s };
-}
+// Uzun video adresleri (> 700 karakter): TV adresi /down/<token>'dan okur
+const downCache = new Map();
 
-app.get('/vod/:id/index.m3u8', (req, res) => {
-    const s = vodSession;
-    if (!s || s.id !== req.params.id) return res.status(404).send('Yayın bitti');
-    res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
-    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.send(s.playlist());
+/** Gönderme hattı (src/services/CastPipeline.js) */
+const castPipeline = new CastPipeline({
+    tv: tvService, playback: playbackService, vod: vodService, sources: castSources,
+    mediaExtractor, videoSniffer, config: ConfigManager, logger: Logger, port: PORT, qualityParams, localFileUrl,
+    MediaHeaders, MediaInfo, SubtitlePrep, SubSync, downCache,
+    workDir: __dirname, loadingVideo: path.join(__dirname, 'public', 'loading.mp4'),
+    afterPlay: () => SlideShow.stop() // video açıldıysa slayt gösterisi TV'yi ele geçirmeye devam etmesin
 });
 
-app.get('/vod/:id/:seg', async (req, res) => {
-    const name = String(req.params.seg);
-    // "Dakikaya git": aynı filmin başka parçadan başlayan listesi (adı farklı → TV yeniden açar)
-    const from = /^from(\d+)\.m3u8$/.exec(name);
-    if (from) {
-        const s = vodSession;
-        if (!s || s.id !== req.params.id) return res.status(404).send('Yayın bitti');
-        res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
-        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-        res.setHeader('Access-Control-Allow-Origin', '*');
-        return res.send(s.playlist(Number(from[1])));
-    }
-    const m = /^(\d+)\.ts$/.exec(name);
-    const s = vodSession;
-    if (!m || !s || s.id !== req.params.id) return res.status(404).end();
-    let gone = false;
-    res.on('close', () => { gone = true; });
-    const file = await s.segment(Number(m[1]));
-    if (gone) return;
-    if (!file) return res.status(404).end();
-    res.setHeader('Content-Type', 'video/mp2t');
-    res.setHeader('Cache-Control', 'no-cache');
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('transferMode.dlna.org', 'Streaming');
-    res.sendFile(file, (err) => {
-        if (err && !res.headersSent && err.code !== 'ECONNABORTED') res.status(404).end();
-    });
-});
+const castService = appContext.register('cast', new CastService({
+    deliver: (request) => castPipeline.deliver(request), config: ConfigManager, resume: resumeStore, isWebUrl, logger: Logger,
+    explain: (err, context) => explainedError(err, context)
+}));
+new CastRoutes(appContext).mount(app);
 
 // ═══════════════════════════════════════════════
-// API: Video Gönder (Cast)
+// API: TV — keşif, müzik / resim / M3U, kumanda (src/routes/TvRoutes.js)
 // ═══════════════════════════════════════════════
-app.post('/api/cast', async (req, res) => {
-    try {
-        let { videoUrl, subtitleUrl, subtitleTrack, subSize, subStyle, dialogBoost, audioDelay, audioIndex, subDelay, encoder, startTime, duration, title, tvIp, useFfmpeg, quality, preset = 'superfast', referer, mode, streamType } = req.body;
-        // Eklentinin içeriğe bakarak bildirdiği akış türü (adresten anlaşılamayan durumlar için)
-        if (!['hls', 'dash', 'file', 'page'].includes(streamType)) streamType = undefined;
-
-        // ConfigManager varsayılanları kullan
-        if (useFfmpeg === undefined) useFfmpeg = ConfigManager.get('useFfmpeg');
-        if (!quality) quality = ConfigManager.get('defaultQuality');
-        if (!encoder) encoder = ConfigManager.get('defaultEncoder');
-        if (!mode) mode = ConfigManager.get('defaultMode');
-        // Metin olmayan değerler (sayı, dizi…) aşağıdaki .trim()/.includes() çağrılarını çökertmesin
-        tvIp = typeof tvIp === 'string' ? tvIp.trim() : '';
-        if (videoUrl !== undefined && typeof videoUrl !== 'string') {
-            return sendError(res, 400, 'Video linki metin olmalı.', { code: 'BAD_INPUT' });
-        }
-        if (typeof videoUrl === 'string') videoUrl = videoUrl.trim();
-        if (typeof subtitleUrl !== 'string') subtitleUrl = undefined;
-        // "Şu dakikaya git" yeniden gönderebilsin diye isteğin özgün hali saklanır (aşağıda değişkenler dönüştürülüyor)
-        dialogBoost = dialogBoost === true;
-        // Ses kayması (sn, ±10): ses görüntüden önce/sonra geliyorsa
-        audioDelay = Number(audioDelay);
-        if (!(Number.isFinite(audioDelay) && Math.abs(audioDelay) <= 10)) audioDelay = 0;
-        audioDelay = Math.round(audioDelay * 100) / 100;
-        if (!['outline', 'box', 'yellow'].includes(subStyle)) subStyle = 'outline';
-        const castRequest = { videoUrl, subtitleUrl, subtitleTrack, subSize, subStyle, dialogBoost, audioDelay, audioIndex, subDelay, duration, title, quality, preset, referer, streamType,
-            encoder: req.body.encoder, mode: req.body.mode, useFfmpeg: req.body.useFfmpeg };
-        // Başlangıç saniyesi (videoyu ortasından başlatma). Geçersiz/aşırı değerler yok sayılır.
-        startTime = Number(startTime);
-        if (!(startTime > 0 && startTime < 24 * 3600)) startTime = 0;
-        // "Kaldığın yerden devam": başlangıç verilmediyse kayıtlı konumdan, 5 sn geriden başla
-        let resumedFrom = 0;
-        if (!startTime && req.body.resume === true && typeof videoUrl === 'string') {
-            const r = resumeStore.get(videoUrl);
-            if (r) {
-                startTime = resumedFrom = Math.max(0, r.pos - 5);
-                Logger.info('RESUME', `⏯️ Kaldığın yerden devam: ${fmtClock(startTime)} — ${r.title || videoUrl}`);
-            }
-        }
-        startTime = Math.floor(startTime);
-        let vodStarted = null; // film VOD olarak hazırlandıysa oturumu
-        let seekable = false; // canlı olmayan, FFmpeg ile istenen dakikadan başlatılabilen içerik mi?
-
-        // Eklentiden geliyorsa ve IP yoksa son bilinen IP'yi kullan (Veya ConfigManager defaultTvIp)
-        if (!tvIp) {
-            tvIp = global.LAST_TV_IP || ConfigManager.get('defaultTvIp');
-        } else if (tvIp && tvIp !== '255.255.255.255') {
-            try {
-                // Yeni IP'yi kaydet. Bu bilgisayarın kendi adresi (127.x, deneme) asla TV adresi olarak
-                // kaydedilmez: kaydedilirse sonraki tüm gönderimler TV yerine bilgisayara gider.
-                if (/^127\./.test(tvIp)) Logger.warn('SERVER', `TV adresi ${tvIp} bu bilgisayarın kendisi; ayarlara kaydedilmedi.`);
-                else { ConfigManager.update({ defaultTvIp: tvIp }); global.LAST_TV_IP = tvIp; }
-            } catch (e) {
-                return sendError(res, 400, `Geçersiz TV adresi: ${tvIp}`, { code: 'BAD_TV_IP', hint: 'TV adresi 192.168.1.52 gibi bir IPv4 adresi olmalı.' });
-            }
-        }
-
-        // Eğer IP hala boşsa veya broadcast ise, ağda TV aramayı dene
-        if (!tvIp || tvIp === '255.255.255.255') {
-            Logger.info('SERVER', '🔍 Hedef TV IP belirtilmemiş. Ağda UCast TV aranıyor (UDP 8998)...');
-            let discovered = await NetworkUtils.discoverTVs(2000);
-
-            if (discovered && discovered.length > 0) {
-                const targetDev = discovered[0];
-                tvIp = targetDev.ip || targetDev;
-                global.LAST_TV_IP = tvIp;
-                ConfigManager.update({ defaultTvIp: tvIp });
-                Logger.success('SERVER', `🎯 TV bulundu ve kaydedildi: ${tvIp} (${targetDev.name || 'SunGate'})`);
-            } else {
-                Logger.warn('SERVER', '⚠️ TV bulunamadı! UDP Kör Atış (Sweep) yöntemine dönülüyor...');
-            }
-        }
-
-        if (!videoUrl) {
-            return sendError(res, 400, 'Video linki girilmedi.', { code: 'MISSING_INPUT', hint: 'Bir video linki (http/https) veya yerel dosya seçin.' });
-        }
-
-        // Link değilse (C:\\...\\film.mkv gibi) dosya gerçekten var olmalı
-        if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(videoUrl) && !fs.existsSync(videoUrl)) {
-            return sendError(res, 404, 'Seçilen dosya bulunamadı.', { code: 'FILE_NOT_FOUND', hint: 'Dosya taşınmış veya silinmiş olabilir. Dosyayı yeniden seçin.', detail: videoUrl });
-        }
-
-        // --- Eski temp altyazı dosyalarını temizle (disk şişmesini önle) ---
-        try {
-            const tempFiles = fs.readdirSync(__dirname).filter(f => f.startsWith('temp_subtitle_') || f.startsWith('temp_sub_range_'));
-            for (const tf of tempFiles) {
-                try { fs.unlinkSync(path.join(__dirname, tf)); } catch (e) { }
-            }
-            if (tempFiles.length > 0) Logger.info('SERVER', `🧹 ${tempFiles.length} eski temp altyazı dosyası temizlendi.`);
-        } catch (e) { }
-
-        // --- Altyazı: indir / oku / videonun içinden çıkar, sonra FFmpeg'e uygun hale getir ---
-        // Kodlama (Windows-1254 Türkçe), VTT STYLE blokları, <v>/<c> etiketleri, uzantısı yanlış
-        // dosyalar burada düzeltilir; ayrıntı: src/SubtitlePrep.js
-        let localSubtitlePath = null;
-        let imageSubIndex;                 // resim tabanlı gömülü altyazı (PGS/DVD): görüntüye bindirilir
-        const subtitleWarnings = [];
-        let isLocalFile = !/^[a-z][a-z0-9+.-]*:\/\//i.test(videoUrl);
-        let localInfo = null, localPlan = null; // yerel dosyanın içeriği ve TV'ye gönderme planı
-        const subTrack = subtitleTrack === undefined || subtitleTrack === null || subtitleTrack === '' ? null : Number(subtitleTrack);
-        if (subtitleUrl || subTrack !== null) {
-            try {
-                let buf;
-                if (subTrack !== null) {
-                    if (!isLocalFile || !Number.isInteger(subTrack) || subTrack < 0) throw new Error('Gömülü altyazı sadece bilgisayardaki dosyalarda seçilebilir.');
-                    const info = await MediaInfo.probe(videoUrl);
-                    const track = info.subtitles[subTrack];
-                    if (!track) throw new Error(`Videoda ${subTrack + 1}. altyazı parçası yok.`);
-                    if (track.image) {
-                        imageSubIndex = subTrack;
-                        Logger.info('SERVER', `💬 Gömülü resim altyazı (${track.codec}${track.langName ? ', ' + track.langName : ''}) görüntüye bindirilecek.`);
-                    } else {
-                        Logger.info('SERVER', `💬 Gömülü altyazı çıkarılıyor (${track.codec}${track.langName ? ', ' + track.langName : ''})…`);
-                        buf = await MediaInfo.extractTextSubtitle(videoUrl, subTrack, track.codec);
-                    }
-                } else if (/^https?:/i.test(subtitleUrl)) {
-                    Logger.info('SERVER', `📥 Harici altyazı indiriliyor (Hotlink Bypass)...`);
-                    let origin = '';
-                    try { origin = new URL(referer || subtitleUrl).origin; } catch (e) { }
-                    // Yanıt vermeyen altyazı sunucusu göndermeyi sonsuza kadar bekletmesin
-                    const subRes = await fetch(subtitleUrl, {
-                        headers: {
-                            'Referer': referer || subtitleUrl, 'Origin': origin, 'Accept': '*/*',
-                            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-                        },
-                        signal: AbortSignal.timeout(15000)
-                    });
-                    if (!subRes.ok) throw new Error(`altyazı sunucusu HTTP ${subRes.status} döndürdü`);
-                    // Metin olarak değil bayt olarak al: kodlamayı (UTF-8 / Windows-1254) kendimiz çözüyoruz
-                    buf = Buffer.from(await subRes.arrayBuffer());
-                } else {
-                    if (!fs.existsSync(subtitleUrl)) throw new Error('altyazı dosyası bulunamadı: ' + subtitleUrl);
-                    if (fs.statSync(subtitleUrl).size > 20 * 1048576) throw new Error('altyazı dosyası çok büyük (20 MB üstü).');
-                    buf = fs.readFileSync(subtitleUrl);
-                }
-                if (buf) {
-                    if (buf.length > 30 * 1048576) throw new Error('altyazı çok büyük.');
-                    const prep = SubtitlePrep.prepare(buf, __dirname);
-                    localSubtitlePath = prep.path;
-                    Logger.success('SERVER', `✅ Altyazı hazır: ${prep.cues} satır (${prep.format.toUpperCase()}, ${prep.encoding})`);
-                }
-            } catch (e) {
-                Logger.warn('SERVER', `⚠️ Altyazı eklenemedi, altyazısız devam ediliyor: ${e.message}`);
-                subtitleWarnings.push(`Altyazı eklenemedi: ${e.message}`);
-            }
-        }
-        // Altyazı görüntüye yazılacaksa FFmpeg şart (TV'ye doğrudan verilen videoya altyazı eklenemez)
-        if ((localSubtitlePath || imageSubIndex !== undefined) && !useFfmpeg) useFfmpeg = true;
-        // Altyazı boyutu (TV uzaktan izlendiği için varsayılan biraz büyük)
-        if (!['small', 'normal', 'large', 'xlarge'].includes(subSize)) subSize = ConfigManager.get('subtitleSize') || 'large';
-        subDelay = Math.max(-600, Math.min(600, Number(subDelay) || 0));
-
-        // Çözünürlüğe göre bitrate ayarları
-        let { targetHeight, maxrate, bufsize } = qualityParams(quality);
-
-        Logger.info('SERVER', `🎬 Video bağlantısı alındı: ${videoUrl}`);
-
-        const localIp = NetworkUtils.getLocalIp(tvIp);
-        const STATIC_STREAM_ID = 'stream.ts';
-
-        // TV "localhost" adresine ulaşamaz (o adres TV'nin kendisidir).
-        // Arayüz localhost'tan açıldığında gelen linkleri (örn. torrent akışı) bilgisayarın ağ IP'sine çevir.
-        try {
-            const u = new URL(videoUrl);
-            if (['localhost', '127.0.0.1', '[::1]', '::1'].includes(u.hostname)) {
-                u.hostname = localIp;
-                videoUrl = u.toString();
-                Logger.info('SERVER', `🔁 localhost linki TV için yerel IP'ye çevrildi: ${videoUrl}`);
-            }
-        } catch (e) { /* URL değil (yerel dosya yolu) */ }
-
-        let isMediaSite = mediaExtractor.supports(videoUrl);
-        // Akış türü bilinen (hls/dash/file) linkler bota gönderilmez; "page" ise mutlaka taranır
-        let shouldSniff = streamType === 'page' || (!isMediaSite
-            && !['hls', 'dash', 'file'].includes(streamType)
-            && !videoUrl.includes('/api/torrent/stream/')
-            && await videoSniffer.needsSniffing(videoUrl));
-
-        // ─── PRE-CAST (Bekleme Ekranı) ───
-        // Eğer işlem zaman alacaksa (HLS veya Puppeteer Bot Yakalaması) TV'ye bekleme ekranı at
-        // Canlı görünen uzak yayınlar (m3u8, uzantısız IPTV) anında hazır olur → bekleme ekranı gereksiz.
-        // (Ayrıca bekleme ekranı ile asıl komut üst üste gelince TV ikincisini yok sayıyordu.)
-        const looksLive = /^https?:\/\//i.test(videoUrl) && !/\.(mp4|m4v|mkv|avi|mov|webm|wmv|flv|mpg|mpeg)(\?|$)/i.test(videoUrl);
-        let willWait = (mode === 'hls' && (useFfmpeg || startTime > 0) && !looksLive) || shouldSniff;
-        let loadingSentAt = 0;
-        if (willWait) {
-            const loadingPath = path.join(__dirname, 'public', 'loading.mp4');
-            if (fs.existsSync(loadingPath)) {
-                Logger.info('SERVER', '⏳ TV bekleme ekranına geçiriliyor...');
-                const loadingUrl = localFileUrl(localIp, loadingPath);
-                try {
-                    await NetworkUtils.castToTV(tvIp, loadingUrl, 'SunGate Cast - Yükleniyor...');
-                    loadingSentAt = Date.now();
-                } catch (e) { }
-            }
-        }
-
-        // ── Web sayfası: bota göndermeden önce yt-dlp'ye sor ──
-        // yt-dlp 1800'den fazla siteyi tanır (haber/video siteleri, Vimeo, Dailymotion, Instagram…);
-        // tanırsa birkaç saniyede çözer. Tanımazsa görünmez tarayıcı (bot) devreye girer.
-        // Kayıt için: canlı yayının asıl adresi (TV'ye giden yerel adres değil). Sadece canlıysa dolar.
-        let recordSource = null, recordReferer = referer;
-
-        let preStreams = null;
-        if (shouldSniff && /^https?:\/\//i.test(videoUrl) && fs.existsSync(mediaExtractor.ytDlpPath)) {
-            try {
-                preStreams = await mediaExtractor.resolve(videoUrl, { referer, timeoutMs: 40000, maxHeight: targetHeight });
-                Logger.success('SERVER', '✅ Sayfa yt-dlp ile çözüldü (bot gerekmedi).');
-                isMediaSite = true;
-                shouldSniff = false;
-            } catch (e) {
-                const why = String((e && (e.stderr || e.message)) || '').split('\n').find(l => /ERROR/.test(l)) || 'tanınmadı';
-                Logger.info('SERVER', `yt-dlp bu sayfayı çözemedi (${why.slice(0, 140)}); görünmez tarayıcı deneniyor…`);
-            }
-        }
-
-        // 📺 1) Twitch, YouTube, Twitter vb. (MediaExtractor) 📺
-        if (isMediaSite) {
-            try {
-                const streams = preStreams || await mediaExtractor.resolve(videoUrl, { referer, maxHeight: targetHeight });
-                // Canlı yayın mı (Twitch, YouTube canlı)? Canlıda "dakikadan başlat" olmaz: FFmpeg o kadar süre bekler.
-                let mediaLive = !!streams.isLive;
-                if (!mediaLive && !streams.audio && /\.m3u8(\?|$)/i.test(streams.video)) {
-                    try { mediaLive = (await HlsTools.resolve(streams.video, { maxHeight: 4320, referer })).isLive; } catch (e) { }
-                }
-                if (mediaLive) {
-                    startTime = 0;
-                    // Canlı yayın (X/Twitter, Twitch, YouTube): tek adresli akış kaydedilebilir
-                    if (!streams.audio) { recordSource = streams.video; recordReferer = referer; }
-                    Logger.info('SERVER', `🔴 Canlı yayın${streams.audioOnly ? ' (sadece ses: TV\'de ses dalgası görünecek)' : ''}: kopmalarda kendiliğinden yeniden bağlanılır.`);
-                }
-                seekable = !mediaLive;
-                if (!title) title = streams.title || 'Desteklenen Medya Yayını';
-                if (!(Number(duration) > 0) && streams.duration) duration = streams.duration;
-                const mediaData = {
-                    type: 'youtube',
-                    video: streams.video,
-                    audio: streams.audio,
-                    isLive: mediaLive,
-                    audioOnly: !!streams.audioOnly,
-                    referer: /^https?:\/\//i.test(referer || '') ? referer : undefined,
-                    subtitle: localSubtitlePath, imageSubIndex, subSize, subStyle,
-                    subDelay: subDelay,
-                    encoder: encoder,
-                    dialogBoost,
-                    audioDelay,
-                    startTime: startTime,
-                    height: targetHeight,
-                    preset, maxrate, bufsize,
-                    title
-                };
-                // Kutunun açabildiği H.264 ise görüntü kopyalanır (altyazı yazılmayacaksa)
-                if (!localSubtitlePath && imageSubIndex === undefined && !streams.audioOnly && MediaInfo.remoteCopyOk(streams)) {
-                    mediaData.videoCopy = true;
-                    Logger.info('SERVER', `🎞️ Görüntü kopyalanacak (${streams.vcodec}, ${streams.height}p): yeniden kodlama yok.`);
-                }
-                // Film/kayıtlı video: baştan tam liste (TV kumandasıyla sarılabilir)
-                if (!mediaLive && Number(duration) > 30) {
-                    try {
-                        const v = await startVod({ ...mediaData, isLive: false }, Number(duration), startTime, null, localIp);
-                        vodStarted = v.session;
-                        videoUrl = v.url;
-                        startTime = v.session.startSec;
-                        Logger.success('SERVER', `✅ Film (VOD) linki oluşturuldu: ${videoUrl}`);
-                    } catch (e) {
-                        Logger.warn('VOD', `Film listesi hazırlanamadı (${e.message}); sürekli akışla gönderiliyor.`);
-                    }
-                }
-                if (!vodStarted) {
-                    proxyManager.store(STATIC_STREAM_ID, mediaData);
-                    videoUrl = `http://${localIp}:${PORT}/proxy/${STATIC_STREAM_ID}`;
-                    Logger.success('SERVER', `✅ Medya Proxy linki oluşturuldu: ${videoUrl}`);
-                }
-            } catch (e) {
-                return handleError(res, e, 'ytdlp', 'EXTRACTOR');
-            }
-
-            // ── 2) Web Sitesi (Puppeteer Sniffer) ──
-        } else if (shouldSniff) {
-            Logger.info('SERVER', '🕵️‍♂️ Web sitesi algılandı! Bot tarayıcı (Puppeteer) sayfaya sızıyor...');
-            // Oynatıcı sayfası genelde sadece ana siteden açılınca çalışır → ana sayfayı referer ver
-            const pageUrl = videoUrl;
-            const sniffedUrl = await videoSniffer.sniff(pageUrl, undefined, referer);
-
-            if (sniffedUrl) {
-                if (!title) title = 'SunGate Web Caster';
-                // Bulunan video HTTPS/bağlantı korumalı olabilir; TV doğrudan açamaz → her zaman FFmpeg
-                let source = sniffedUrl, sniffLive = false, sniffDuration = 0;
-                if (/\.m3u8(\?|$)/i.test(sniffedUrl)) {
-                    try {
-                        const info = await HlsTools.resolve(sniffedUrl, { maxHeight: targetHeight, referer: pageUrl });
-                        source = info.variantUrl; sniffLive = info.isLive; sniffDuration = info.duration || 0;
-                    } catch (e) { Logger.warn('SERVER', `Bulunan HLS listesi incelenemedi: ${e.message}`); }
-                }
-                if (sniffLive) { recordSource = sniffedUrl; recordReferer = pageUrl; startTime = 0; }
-                seekable = !sniffLive;
-                Logger.info('SERVER', '🛠️ Bulunan video FFMPEG ile TV\'ye hazırlanıyor...');
-                transcodeEngine.stopHls();
-                stopVod();
-                const sniffData = {
-                    type: 'generic_ffmpeg',
-                    video: source,
-                    isLive: sniffLive,
-                    referer: pageUrl,
-                    subtitle: localSubtitlePath, imageSubIndex, subSize, subStyle,
-                    subDelay: subDelay,
-                    encoder: encoder,
-                    audioIndex: audioIndex,
-                    dialogBoost,
-                    audioDelay,
-                    startTime: startTime,
-                    duration: duration,
-                    height: targetHeight,
-                    preset, maxrate, bufsize,
-                    title: title
-                };
-                const filmLen = Number(duration) > 0 ? Number(duration) : sniffDuration;
-                if (!sniffLive && filmLen > 30) {
-                    try {
-                        const v = await startVod(sniffData, filmLen, startTime, null, localIp);
-                        vodStarted = v.session;
-                        videoUrl = v.url;
-                        startTime = v.session.startSec;
-                        if (!(Number(duration) > 0)) duration = filmLen;
-                        Logger.success('SERVER', `✅ Film (VOD) linki oluşturuldu: ${videoUrl}`);
-                    } catch (e) {
-                        Logger.warn('VOD', `Film listesi hazırlanamadı (${e.message}); sürekli akışla gönderiliyor.`);
-                    }
-                }
-                if (!vodStarted) {
-                    proxyManager.store(STATIC_STREAM_ID, sniffData);
-                    videoUrl = `http://${localIp}:${PORT}/proxy/${STATIC_STREAM_ID}`;
-                }
-            } else {
-                Logger.error('SERVER', '❌ Bot sayfadan video çıkaramadı.');
-                return sendError(res, 422, 'Sayfada oynatılabilir video bulunamadı.', {
-                    code: 'SNIFF_NOT_FOUND',
-                    hint: 'Hem yt-dlp hem görünmez tarayıcı denendi. Video kopya korumalı (DRM) olabilir, oynatmak için giriş/tıklama gerektiriyor olabilir ya da site otomatik erişimi engelliyor olabilir. Videoyu tarayıcıda başlatıp eklentinin bulduğu kaynağı (veya Tanılama\'yı) deneyin.'
-                });
-            }
-
-            // 📺 3) Standart M3U8, MP4 veya Yerel Video (FFMPEG İsteğe Bağlı) 📺
-        } else {
-            // ── HLS (.m3u8) ise: TV'ye uygun tek kaliteyi seç, canlı mı öğren ──
-            const isRemote = /^https?:\/\//i.test(videoUrl);
-            let hlsInfo = null;
-            // (Ev ağındaki yayınlar zaten düz HTTP ve küçük; onlara dokunma)
-            // streamType=hls: eklenti içeriğe bakarak HLS olduğunu anladı (adı .m3u8 ile bitmese de)
-            const looksHls = /\.m3u8(\?|$)/i.test(videoUrl.split('#')[0]) || streamType === 'hls';
-            if (isRemote && looksHls && !VideoSniffer.isPrivateHost(new URL(videoUrl).hostname)) {
-                try {
-                    hlsInfo = await HlsTools.resolve(videoUrl, { maxHeight: targetHeight, referer });
-                    const q = hlsInfo.chosen ? `${hlsInfo.chosen.height || '?'}p (${hlsInfo.variantCount} seçenekten)` : 'tek kalite';
-                    Logger.info('SERVER', `📡 HLS yayını: ${hlsInfo.isLive ? 'CANLI' : 'kayıtlı'}, ${q}, kaynak listede ${hlsInfo.segmentCount} parça`);
-                } catch (e) {
-                    // Kaynağa hiç ulaşılamıyorsa (adres yok, HTTP hata, zaman aşımı) TV'ye boşuna komut gönderme:
-                    // aksi halde arayüz "Gönderildi" der, FFmpeg/TV ise sessizce başarısız olur.
-                    const info = explainError(e, 'cast');
-                    if (info.code !== 'UNKNOWN') {
-                        Logger.error('SERVER', `Yayın kaynağına ulaşılamadı: ${info.message} (${videoUrl})`);
-                        return sendError(res, 502, `Yayın kaynağına ulaşılamadı: ${info.message}`, {
-                            code: info.code,
-                            hint: `${info.hint} Kanalın adresi değişmiş olabilir; güncel bir link deneyin.`,
-                            detail: `${videoUrl}\n${info.detail}`
-                        });
-                    }
-                    Logger.warn('SERVER', `HLS listesi incelenemedi (${e.message}); link olduğu gibi kullanılacak.`);
-                }
-            }
-            // Canlı mı? HLS incelemesi söylüyorsa onu kullan; değilse dosya uzantısı olmayan uzak akışları (IPTV .ts) canlı say
-            const isLive = hlsInfo ? hlsInfo.isLive
-                : streamType === 'file' ? false
-                : isRemote && !/\.(mp4|m4v|mkv|avi|mov|webm|wmv|flv|mpg|mpeg)(\?|$)/i.test(videoUrl);
-            if (isLive && isRemote) recordSource = videoUrl; // henüz TV adresine çevrilmedi: asıl yayın
-            seekable = !isLive;
-            if (startTime > 0 && isLive) {
-                Logger.info('SERVER', 'Canlı yayında başlangıç dakikası yok sayıldı.');
-                startTime = 0;
-            } else if (startTime > 0 && !useFfmpeg) {
-                // TV'ye doğrudan verilen dosyada başlangıç noktası seçilemez; bunu ancak FFmpeg yapabilir
-                useFfmpeg = true;
-                Logger.info('SERVER', `⏩ ${Math.floor(startTime / 60)}. dakikadan başlatmak için FFmpeg kullanılacak.`);
-            }
-            // ── Yerel dosya: içine bakıp TV'ye en ucuz yoldan gönder ──
-            // Doğrudan (dosya olduğu gibi) → kopyalama (görüntü aynen, ses çevrilir) → dönüştürme.
-            // Eskiden ya hep doğrudan gidiyordu (TV'nin açamadığı HEVC/10 bit/4K dosyada siyah ekran,
-            // DTS/E-AC3 seste sessiz film) ya da hep baştan kodlanıyordu (işlemci yükü, kalite kaybı).
-            if (!isRemote && fs.existsSync(videoUrl)) {
-                isLocalFile = true;
-                try { localInfo = await MediaInfo.probe(videoUrl); } catch (e) {
-                    // Yarım inmiş / bozuk dosya TV'de sessizce açılmıyordu: kullanıcıya hemen söyle
-                    if (/yarım indirilmiş|bozuk/.test(e.message)) {
-                        return sendError(res, 422, e.message, { code: 'FILE_BROKEN', hint: 'Bu dosya TV\'de de açılmaz. İndirme tamamlanmamış olabilir; dosyanın boyutunu kontrol edip yeniden indirin.' });
-                    }
-                    Logger.warn('SERVER', `Dosya incelenemedi (${e.message}); varsayılan yolla gönderiliyor.`);
-                }
-                if (localInfo && !(Number(duration) > 0)) duration = localInfo.duration;
-                localPlan = MediaInfo.planLocal(localInfo, {
-                    ext: path.extname(videoUrl),
-                    burnSubtitle: !!(localSubtitlePath || imageSubIndex !== undefined),
-                    audioIndex: audioIndex === undefined || audioIndex === null || audioIndex === '' ? undefined : Number(audioIndex),
-                    startTime,
-                    // Ayarlar › Bilgisayardaki dosyalar: doğrudan / parça parça / her zaman dönüştür
-                    // (Konuşma netleştirme sesi işlemeyi gerektirir → doğrudan değil, kopyalama)
-                    forceFfmpeg: ConfigManager.localMode() !== 'direct' || dialogBoost || !!audioDelay,
-                    forceTranscode: ConfigManager.localMode() === 'transcode'
-                });
-                // Dosyalar için ayrı kalite (yerel ağda bant genişliği derdi yok; kutu 1080p açar)
-                if (ConfigManager.get('localQuality')) ({ targetHeight, maxrate, bufsize } = qualityParams(ConfigManager.get('localQuality')));
-                useFfmpeg = localPlan.mode !== 'direct';
-                Logger.info('SERVER', `🎞️ Yerel dosya: ${{ direct: 'doğrudan akış', remux: 'kopyalama (remux)', transcode: 'dönüştürme' }[localPlan.mode]} — ${localPlan.reason}`);
-            }
-            if (startTime > 0 && Number(duration) > 0 && startTime >= Number(duration) - 5) {
-                return sendError(res, 400, 'Başlangıç dakikası videonun süresinden uzun.', {
-                    code: 'BAD_INPUT', hint: `Video ${fmtClock(Number(duration))} uzunluğunda. Daha küçük bir dakika yazın.`
-                });
-            }
-            // DASH (.mpd) yayınları TV doğrudan açamaz → her zaman FFmpeg ile dönüştür
-            if ((streamType === 'dash' || /\.mpd(\?|$)/i.test(videoUrl)) && !useFfmpeg) {
-                useFfmpeg = true;
-                Logger.info('SERVER', 'DASH (.mpd) yayını: TV doğrudan açamadığı için FFmpeg ile dönüştürülecek.');
-            }
-
-            if (useFfmpeg) {
-                const proxyData = {
-                    type: 'generic_ffmpeg',
-                    // Ana liste yerine seçilen tek kaliteyi ver: FFmpeg aksi halde TÜM kaliteleri birden indirir
-                    video: hlsInfo ? hlsInfo.variantUrl : videoUrl,
-                    isLive,
-                    subtitle: localSubtitlePath, imageSubIndex, subSize, subStyle,
-                    // Yerel dosya: görüntü kopyalanacak mı, kaynak kare hızı (filmler 24 kare; 30'a zorlanmasın)
-                    videoCopy: !!(localPlan && localPlan.mode === 'remux') || hlsCopyOk(hlsInfo, localPlan || localSubtitlePath || imageSubIndex !== undefined),
-                    isFile: !!localPlan,
-                    sourceFps: (localInfo && localInfo.video && localInfo.video.fps) || 0,
-                    dialogBoost,
-                    audioDelay,
-                    // Seçilen ses parçasının kanal sayısı (5.1'de konuşma orta kanaldan alınır)
-                    audioChannels: (() => {
-                        const a = localInfo && localInfo.audio;
-                        if (!a || !a.length) return 0;
-                        const i = audioIndex === undefined || audioIndex === null || audioIndex === '' ? a.findIndex(x => x.default) : Number(audioIndex);
-                        return (a[i] || a[0]).channels || 0;
-                    })(),
-                    subDelay: subDelay,
-                    encoder: encoder,
-                    audioIndex: audioIndex,
-                    startTime: startTime,
-                    duration: duration,
-                    height: targetHeight,
-                    preset, maxrate, bufsize,
-                    referer,
-                    title: title || 'SunGate Video'
-                };
-
-                // ── Film (canlı değil, süresi belli): baştan tam liste, her yere sarılabilir ──
-                // Pipe modunda film sarılamıyordu; eski HLS modunda liste büyüdükçe TV başa sarıyordu.
-                const vodDuration = Number(duration) > 0 ? Number(duration) : ((hlsInfo && hlsInfo.duration) || 0);
-                if (!isLive && vodDuration > 30) {
-                    try {
-                        const v = await startVod(proxyData, vodDuration, startTime, isLocalFile ? videoUrl : null, localIp);
-                        vodStarted = v.session;
-                        videoUrl = v.url;
-                        startTime = v.session.startSec; // parça başına yuvarlandı: konum tahmini doğru başlasın
-                        if (!(Number(duration) > 0)) duration = vodDuration;
-                    } catch (e) {
-                        Logger.warn('VOD', `Film listesi hazırlanamadı (${e.message}); eski yöntemle gönderiliyor.`);
-                    }
-                }
-                // Canlı yayında HLS çıktısı TV'de başa sarmaya yol açıyor; sürekli akış (pipe) kullan.
-                // HLS sadece kayıtlı videolarda (ileri/geri sarma işe yarar) kullanılır.
-                if (vodStarted) {
-                    Logger.success('SERVER', `✅ Film (VOD) linki oluşturuldu: ${videoUrl}`);
-                } else if (mode === 'hls' && isLive) {
-                    Logger.info('SERVER', 'ℹ️ Canlı yayın: HLS yerine sürekli akış (pipe) kullanılıyor (TV başa sarmasın diye).');
-                }
-                if (vodStarted) {
-                    // yukarıda hazırlandı
-                } else if (mode === 'hls' && !isLive) {
-                    Logger.info('SERVER', '🛠️ FFMPEG HLS motoruna devrediliyor (Kumanda Destekli)...');
-                    // HLS moduna geçerken eski Pipe proxy'yi temizle
-                    // (TV eski stream.ts'e istek atarsa boşa FFMPEG başlatılmasın)
-                    proxyManager.remove(STATIC_STREAM_ID);
-                    try {
-                        await transcodeEngine.startHls(proxyData);
-                        videoUrl = `http://${localIp}:${PORT}/hls/playlist.m3u8`;
-                        Logger.success('SERVER', `✅ HLS Proxy linki oluşturuldu: ${videoUrl}`);
-                    } catch (e) {
-                        return handleError(res, e, 'cast', 'FFMPEG');
-                    }
-                } else {
-                    Logger.info('SERVER', '🛠️ FFMPEG Pipe motoruna devrediliyor (Düşük Gecikme)...');
-                    // Mevcut HLS varsa durdur ki sistem yorulmasın
-                    transcodeEngine.stopHls();
-                    proxyManager.store(STATIC_STREAM_ID, proxyData);
-                    videoUrl = `http://${localIp}:${PORT}/proxy/${STATIC_STREAM_ID}`;
-                    Logger.success('SERVER', `✅ FFMPEG Pipe linki oluşturuldu: ${videoUrl}`);
-                }
-            } else {
-                // FFMPEG kullanılmıyorsa ve yerel dosyaysa Direct Stream URL oluştur
-                if (fs.existsSync(videoUrl)) {
-                    Logger.info('SERVER', '⚡ Doğrudan akış (Direct Stream) kullanılıyor...');
-                    videoUrl = localFileUrl(localIp, videoUrl);
-                    Logger.success('SERVER', `✅ Doğrudan Akış linki oluşturuldu: ${videoUrl}`);
-                } else if (hlsInfo) {
-                    // FFmpeg'siz HLS: TV'ye küçük, düz HTTP bir liste ver (köprü)
-                    const id = hlsBridge.create({ variantUrl: hlsInfo.variantUrl, referer, isLive: hlsInfo.isLive, title: title || 'Yayın' });
-                    // Canlı → kesintisiz TS akışı (TV'nin canlı liste takibi bozuk, başa sarıyor)
-                    // Kayıtlı → küçük HTTP liste (sarılabilsin)
-                    const useRelay = hlsInfo.isLive && hlsInfo.canRelay;
-                    videoUrl = `http://${localIp}:${PORT}/live/${id}/${useRelay ? 'stream.ts' : 'index.m3u8'}`;
-                    Logger.success('SERVER', `✅ ${useRelay ? 'Sürekli canlı akış' : 'HLS köprüsü'} hazır (FFmpeg'siz): ${videoUrl}`);
-                } else {
-                    Logger.info('SERVER', '⚡ Harici URL, doğrudan gönderiliyor...');
-                }
-            }
-        }
-
-        Logger.info('SERVER', `📺 Hedef TV IP: ${tvIp || 'Otomatik Yayın (Broadcast)'}`);
-
-        let downUrl = null;
-        if (videoUrl.length > 700) {
-            const crypto = require('crypto');
-            const token = crypto.createHash('md5').update(videoUrl).digest('hex');
-            downCache.set(token, JSON.stringify({ url: videoUrl }));
-            // Önbellek sınırsız büyümesin: en fazla 50 kayıt tut
-            while (downCache.size > 50) downCache.delete(downCache.keys().next().value);
-            downUrl = `http://${localIp}:${PORT}/down/${token}`;
-            Logger.info('SERVER', `🔗 Video URL'si 700 karakteri aşıyor (${videoUrl.length} bayt). UCast /down/ yönlendirmesi devrede: ${downUrl}`);
-        }
-
-        // Bekleme ekranı az önce gönderildiyse TV onu açmakla meşgul; asıl komutu yok saymasın diye bekle
-        const sinceLoading = loadingSentAt ? Date.now() - loadingSentAt : Infinity;
-        if (sinceLoading < 4000) {
-            await new Promise(r => setTimeout(r, 4000 - sinceLoading));
-        }
-
-        // Film VOD olarak gitmiyorsa önceki filmin kodlayıcısı boşa çalışmasın
-        if (!vodStarted) stopVod();
-
-        // Dinamik şifreleme ile videoyu TV'ye fırlat (UDP 9098)
-        await NetworkUtils.castToTV(tvIp, videoUrl, title || 'SunGate Video', null, downUrl);
-        Logger.success('SERVER', '✅ Video başarıyla TV\'ye gönderildi!');
-
-        const warnings = [...subtitleWarnings];
-        if (!tvIp || tvIp === '255.255.255.255') {
-            warnings.push('TV adresi bilinmediği için komut ağdaki tüm cihazlara gönderildi. Ayarlar\'dan TV IP adresini kaydedin.');
-        }
-
-        // Önceki filmin konumunu sakla (başka bir şey açılınca kaldığı yer kaybolmasın)
-        saveResume();
-        SlideShow.stop(); // video açıldıysa slayt gösterisi TV'yi ele geçirmeye devam etmesin
-
-        // Oynatma durumunu güncelle
-        setImmediate(() => attachIntro(AppState.currentPlayback));
-        AppState.currentPlayback = {
-            videoUrl,
-            // "Kaldığın yer" anahtarı: gönderilen özgün adres / dosya yolu (TV adresi değil)
-            resumeKey: seekable && typeof castRequest.videoUrl === 'string' ? castRequest.videoUrl : null,
-            // Gönderilen özgün adres (canlı yayınlarda da): YouTube yansıtma "bu benim videom mu" diye bakar
-            sourceUrl: typeof castRequest.videoUrl === 'string' ? castRequest.videoUrl : null,
-            resumedFrom,
-            title: title || 'SunGate Video',
-            tvIp: tvIp || '255.255.255.255',
-            startedAt: Date.now(),
-            isPlaying: true,
-            // Canlı yayınsa kaydedilebilir (arayüz "Kaydet" düğmesini gösterir)
-            recordable: !!recordSource,
-            // Canlı değilse istenen dakikaya atlanabilir (arayüz "Dakikaya git" kutusunu gösterir)
-            seekable,
-            // Yerel dosya nasıl gönderildi (doğrudan / kopyalama / dönüştürme) ve neden
-            delivery: localPlan || undefined,
-            startOffset: startTime,           // videonun kaçıncı saniyesinden başlatıldı
-            duration: Number(duration) > 0 ? Math.floor(Number(duration)) : 0, // biliniyorsa toplam süre (sn)
-            pausedAt: 0, pausedMs: 0,         // konum tahmini için duraklatma takibi
-            vodId: vodStarted ? vodStarted.id : undefined, // TV kendi kumandasıyla sararsa konum düzeltilir
-            // Seçili ses dili / altyazı (kumandadaki "Ses / altyazı değiştir" mevcut seçimi göstersin)
-            tracks: {
-                audioIndex: castRequest.audioIndex === undefined || castRequest.audioIndex === '' ? null : Number(castRequest.audioIndex),
-                subtitleUrl: typeof castRequest.subtitleUrl === 'string' && castRequest.subtitleUrl ? castRequest.subtitleUrl : null,
-                subtitleTrack: castRequest.subtitleTrack === undefined || castRequest.subtitleTrack === null || castRequest.subtitleTrack === '' ? null : Number(castRequest.subtitleTrack)
-            }
-        };
-        AppState.lastCast = seekable ? { ...castRequest, tvIp } : null;
-        AppState.recordSource = recordSource ? { url: recordSource, referer: recordReferer, title: title || 'Kayıt' } : null;
-
-        res.json({
-            success: true,
-            message: 'Video TV\'ye gönderildi ve oynatılıyor!',
-            videoUrl,
-            device: tvIp === '255.255.255.255' ? 'Ağdaki Tüm TV\'ler (Broadcast)' : tvIp,
-            playback: playbackView(),
-            warnings,
-            // UDP tek yönlüdür: TV'nin komutu aldığını doğrulayamayız
-            note: 'Komut TV\'ye iletildi. 15 saniye içinde TV\'de görüntü gelmezse Günlük\'e bakın.'
-        });
-    } catch (err) {
-        handleError(res, err, contextOf(req));
-    }
-});
-
-// ═══════════════════════════════════════════════
-// API: Diğer Medya Tipleri (Müzik, Resim, M3U)
-// ═══════════════════════════════════════════════
-app.post('/api/cast/music', async (req, res) => {
-    try {
-        let { url, title, tvIp } = req.body;
-        if (!url) return sendError(res, 400, 'Medya linki girilmedi.', { code: 'MISSING_INPUT' });
-        const targetIp = resolveTvIp(tvIp);
-        if (!targetIp) return sendError(res, 400, 'TV adresi bilinmiyor.', { code: 'TV_IP_MISSING', hint: "Ayarlar'dan TV IP adresini girin veya \"TV'yi Bul\" düğmesine basın. TV açık ve bilgisayarla aynı ağda olmalı." });
-        await NetworkUtils.castMusicToTV(targetIp, url, title);
-        res.json({ success: true, message: 'Müzik TV\'ye gönderildi.' });
-    } catch (err) {
-        handleError(res, err, contextOf(req));
-    }
-});
-
-app.post('/api/cast/image', async (req, res) => {
-    try {
-        let { url, title, tvIp } = req.body;
-        if (!url) return sendError(res, 400, 'Medya linki girilmedi.', { code: 'MISSING_INPUT' });
-        const targetIp = resolveTvIp(tvIp);
-        if (!targetIp) return sendError(res, 400, 'TV adresi bilinmiyor.', { code: 'TV_IP_MISSING', hint: "Ayarlar'dan TV IP adresini girin veya \"TV'yi Bul\" düğmesine basın. TV açık ve bilgisayarla aynı ağda olmalı." });
-        await NetworkUtils.castImageToTV(targetIp, url, title);
-        res.json({ success: true, message: 'Resim TV\'ye gönderildi.' });
-    } catch (err) {
-        handleError(res, err, contextOf(req));
-    }
-});
-
-app.post('/api/cast/m3u', async (req, res) => {
-    try {
-        let { url, title, tvIp } = req.body;
-        if (!url) return sendError(res, 400, 'Medya linki girilmedi.', { code: 'MISSING_INPUT' });
-        const targetIp = resolveTvIp(tvIp);
-        if (!targetIp) return sendError(res, 400, 'TV adresi bilinmiyor.', { code: 'TV_IP_MISSING', hint: "Ayarlar'dan TV IP adresini girin veya \"TV'yi Bul\" düğmesine basın. TV açık ve bilgisayarla aynı ağda olmalı." });
-        await NetworkUtils.castM3uToTV(targetIp, url, title);
-        res.json({ success: true, message: 'IPTV (M3U) listesi TV\'ye gönderildi.' });
-    } catch (err) {
-        handleError(res, err, contextOf(req));
-    }
-});
-
-
-// ═══════════════════════════════════════════════
-// API: TV Kumanda Kontrolü (IR Komutları)
-// ═══════════════════════════════════════════════
-app.post('/api/remote', async (req, res) => {
-    try {
-        const { command, tvIp } = req.body;
-
-        // Eğer STOP komutu geldiyse arka plandaki HLS'i de durdur (kaynak tasarrucu)
-        if (command === 'stop') {
-            transcodeEngine.stopHls();
-            stopVod();
-        }
-
-        if (!command) {
-            return sendError(res, 400, 'Kumanda komutu belirtilmedi.', { code: 'MISSING_INPUT' });
-        }
-        if (!NetworkUtils.IR_COMMANDS[command]) {
-            return sendError(res, 400, `Bilinmeyen kumanda komutu: ${String(command).slice(0, 40)}`, { code: 'UNKNOWN_COMMAND', hint: 'Geçerli komutların listesi: /api/remote/commands' });
-        }
-
-        // TV IP'yi belirle: istek gövdesinden, mevcut oynatmadan veya broadcast
-        const targetIp = tvIp
-            || (AppState.currentPlayback && AppState.currentPlayback.tvIp)
-            || global.LAST_TV_IP
-            || ConfigManager.get('defaultTvIp')
-            || '255.255.255.255';
-            
-        await NetworkUtils.sendKeyToTV(targetIp, command);
-
-        // Oynatma durumunu güncelle
-        const pb = AppState.currentPlayback;
-        if (pb && (command === 'stop' || command === 'pause')) saveResume(pb);
+// Kumanda tuşunun bilgisayardaki yan etkileri (oynatma durumunu PlaybackService.applyKey günceller)
+appContext.register('remoteHooks', {
+    // Durdurunca arka plandaki dönüştürme de dursun (kaynak tasarrufu)
+    beforeKey(command) {
+        if (command === 'stop') { transcodeEngine.stopHls(); vodService.stop(); }
+    },
+    afterKey(command) {
         if (command === 'stop') SlideShow.stop();
-        if (pb && command === 'stop') {
-            // Durdurulan yayın bitmiştir: diğer cihazlardaki kumandalar da "oynatılmıyor" göstersin
-            // (eskiden "duraklatıldı" diye kalıyordu)
-            AppState.currentPlayback = null;
-            AppState.lastCast = null;
-        } else if (pb) {
-            if (command === 'pause' && pb.isPlaying) {
-                pb.isPlaying = false;
-                pb.pausedAt = Date.now(); // konum sayacı dursun
-            } else if (command === 'play' && !pb.isPlaying) {
-                pb.isPlaying = true;
-                if (pb.pausedAt) pb.pausedMs = (pb.pausedMs || 0) + (Date.now() - pb.pausedAt);
-                pb.pausedAt = 0;
-            }
-        }
-
-        Logger.success('REMOTE', `✅ Kumanda komutu başarıyla gönderildi: ${command}`);
-        res.json({
-            success: true,
-            command,
-            device: targetIp,
-            playback: playbackView()
-        });
-    } catch (err) {
-        Logger.error('REMOTE', `❌ Kumanda hatası: ${err.message}`);
-        handleError(res, err, contextOf(req));
     }
 });
-
-// Kullanılabilir kumanda komutlarını listele
-app.get('/api/remote/commands', (req, res) => {
-    res.json({
-        success: true,
-        commands: Object.keys(NetworkUtils.IR_COMMANDS)
-    });
-});
+new TvRoutes(appContext).mount(app);
 
 // Şu anki oynatma durumunu döndür
+// ═══════════════════════════════════════════════
+// TV rehberi (src/routes/EpgRoutes.js) ve izleme istatistikleri (src/routes/StatsRoutes.js)
+// ═══════════════════════════════════════════════
+new EpgRoutes(appContext).mount(app);
+new StatsRoutes(appContext).mount(app);
+
 app.get('/api/playback', (req, res) => {
     res.json({
         success: true,
-        playback: playbackView()
+        playback: playbackService.view()
     });
 });
 
@@ -1655,7 +965,7 @@ app.get('/api/playback', (req, res) => {
 // Yazdığın dakikada hangi sahnenin olduğunu görmeden atlamayasın diye.
 // ═══════════════════════════════════════════════
 app.get('/api/seek/preview', async (req, res) => {
-    const pb = AppState.currentPlayback;
+    const pb = playbackService.current;
     const file = pb && pb.seekable && pb.resumeKey;
     const t = Math.max(0, Math.floor(Number(req.query.t) || 0));
     if (!file || /^[a-z][a-z0-9+.-]*:\/\//i.test(file) || !fs.existsSync(file)) return res.status(404).end();
@@ -1692,13 +1002,13 @@ app.get('/api/scenes', async (req, res) => {
             subtitleTrack: tr === undefined || tr === '' ? null : Number(tr) };
         offsetSec = Number(req.query.subDelay) || 0;
     } else {
-        const pb = AppState.currentPlayback;
+        const pb = playbackService.current;
         file = pb && pb.resumeKey;
         if (!file || /^[a-z][a-z0-9+.-]*:\/\//i.test(file)) {
             return sendError(res, 409, 'Replik arama bilgisayardaki filmlerde çalışır.', { code: 'SCENES_UNSUPPORTED', hint: 'Bilgisayardan bir film açın; arama altyazısının metninde yapılır.' });
         }
         pick = pb.tracks || {};
-        offsetSec = Number(AppState.lastCast && AppState.lastCast.subDelay) || 0;
+        offsetSec = Number(playbackService.lastCast && playbackService.lastCast.subDelay) || 0;
     }
     if (!fs.existsSync(file)) return sendError(res, 404, 'Dosya bulunamadı.', { code: 'FILE_NOT_FOUND' });
     try {
@@ -1718,7 +1028,7 @@ app.get('/api/scenes', async (req, res) => {
 // Telefonda altyazı / "Ne dedi?": oynatılan filmin altyazı satırlarının tamamı (sıkıştırılmış:
 // [başlangıç sn, bitiş sn, metin]). Kumanda konumu bilerek o anki satırı kendisi gösterir.
 app.get('/api/transcript', async (req, res) => {
-    const pb = AppState.currentPlayback;
+    const pb = playbackService.current;
     const file = pb && pb.resumeKey;
     if (!file || /^[a-z][a-z0-9+.-]*:\/\//i.test(file) || !fs.existsSync(file)) {
         return sendError(res, 409, 'Telefonda altyazı bilgisayardaki filmlerde çalışır.', { code: 'TRANSCRIPT_UNSUPPORTED' });
@@ -1730,8 +1040,9 @@ app.get('/api/transcript', async (req, res) => {
                 code: 'NO_SUBTITLE', hint: 'Videoyla aynı adlı bir .srt dosyası koyun ya da altyazılı bir dosya seçin.'
             });
         }
-        const off = Number(AppState.lastCast && AppState.lastCast.subDelay) || 0;
-        const r1 = (ms) => Math.round((ms / 1000 + off) * 100) / 100;
+        const off = Number(playbackService.lastCast && playbackService.lastCast.subDelay) || 0;
+        const rate = Number(playbackService.lastCast && playbackService.lastCast.subRate) || 1;
+        const r1 = (ms) => Math.round((ms / 1000 * rate + off) * 100) / 100;
         res.set('Cache-Control', 'no-store').json({
             success: true, key: `${file}|${pb.startedAt}`, source: src.source,
             cues: src.cues.map(c => [r1(c.start), r1(c.end), c.text])
@@ -1743,12 +1054,12 @@ app.get('/api/transcript', async (req, res) => {
 
 // Kumandadaki "Intro'yu atla" düğmesi
 app.post('/api/intro/skip', async (req, res) => {
-    const pb = AppState.currentPlayback;
+    const pb = playbackService.current;
     if (!pb || !pb.intro) return sendError(res, 409, 'Şu an atlanacak bir intro yok.', { code: 'NO_INTRO' });
     try {
         pb.introDone = true;
         const data = await IntroSkip.skip(pb, 'düğme');
-        res.json({ success: true, playback: data.playback || playbackView() });
+        res.json({ success: true, playback: data.playback || playbackService.view() });
     } catch (err) {
         handleError(res, err, contextOf(req));
     }
@@ -1756,12 +1067,12 @@ app.post('/api/intro/skip', async (req, res) => {
 
 // "Bu kareyi kaydet": oynatılan filmin o anki karesi tam boy JPEG olarak indirilir
 app.get('/api/snapshot', async (req, res) => {
-    const pb = AppState.currentPlayback;
+    const pb = playbackService.current;
     const file = pb && pb.seekable && pb.resumeKey;
     if (!file || /^[a-z][a-z0-9+.-]*:\/\//i.test(file) || !fs.existsSync(file)) {
         return sendError(res, 409, 'Kare kaydetme bilgisayardaki filmlerde çalışır.', { code: 'SNAPSHOT_UNSUPPORTED' });
     }
-    let t = req.query.t !== undefined ? Number(req.query.t) : playbackPosition(pb);
+    let t = req.query.t !== undefined ? Number(req.query.t) : playbackService.position(pb);
     if (!Number.isFinite(t) || t < 0) t = 0;
     if (pb.duration) t = Math.min(t, Math.max(0, pb.duration - 1));
     try {
@@ -1785,75 +1096,61 @@ app.post('/api/autonext/cancel', (req, res) => res.json({ success: true, cancell
 //   { seconds: 2700 }  → 45. dakikaya git
 //   { delta: -600 }    → bulunulan yerden 10 dk geri
 // ═══════════════════════════════════════════════
-app.post('/api/seek', async (req, res) => {
-    const last = AppState.lastCast;
-    const pb = AppState.currentPlayback;
-    if (!last || !pb || !pb.seekable) {
-        return sendError(res, 409, 'Şu an istenen dakikaya atlanabilecek bir video oynatılmıyor.', {
-            code: 'SEEK_UNSUPPORTED',
-            hint: 'Dakikaya gitme sadece filmler ve kayıtlı videolarda çalışır; canlı yayınlarda çalışmaz. Önce videoyu TV\'de açın.'
+const seekService = appContext.register('seek', new SeekService({
+    playback: playbackService, vod: vodService, tv: tvService, cast: castService, saveResume, logger: Logger
+}));
+new SeekRoutes(appContext).mount(app);
+
+// ═══════════════════════════════════════════════
+// API: Otomatik altyazı senkronu — oynayan filmin sesini altyazı satırlarıyla eşleştirir,
+// kaymayı (ve kare hızı farkını) bulur, film bulunduğu dakikadan düzeltilmiş altyazıyla sürer.
+// ═══════════════════════════════════════════════
+let subSyncBusy = false;
+app.post('/api/subsync', async (req, res) => {
+    const pb = playbackService.current, last = playbackService.lastCast, ss = playbackService.subSync;
+    if (!pb || !last || !ss || ss.startedAt !== pb.startedAt || !fs.existsSync(ss.subtitle)) {
+        return sendError(res, 409, 'Şu an altyazıyla oynatılan bir film yok.', {
+            code: 'SUBSYNC_UNSUPPORTED', hint: 'Otomatik hizalama, yazı altyazısıyla açılmış bir film/dizi oynarken çalışır (canlı yayında çalışmaz).'
         });
     }
-    const body = req.body || {};
-    // Ses dili / altyazı değiştirme: aynı film, aynı dakikadan, yeni seçimle (kodlama değiştiği için
-    // hazır parçalar kullanılamaz; film o noktadan yeniden hazırlanır)
-    let trackOverride = null;
-    if (body.tracks && typeof body.tracks === 'object') {
-        const t = body.tracks;
-        const idx = (v) => v === null || v === undefined || v === '' ? undefined : (Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) < 100 ? Number(v) : NaN);
-        trackOverride = { audioIndex: idx(t.audioIndex), subtitleTrack: idx(t.subtitleTrack), subtitleUrl: typeof t.subtitleUrl === 'string' && t.subtitleUrl ? t.subtitleUrl : undefined };
-        if (Number.isNaN(trackOverride.audioIndex) || Number.isNaN(trackOverride.subtitleTrack)) {
-            return sendError(res, 400, 'Ses/altyazı seçimi anlaşılamadı.', { code: 'BAD_INPUT' });
-        }
-        if (trackOverride.subtitleUrl && trackOverride.subtitleTrack !== undefined) trackOverride.subtitleTrack = undefined;
-    }
-    let target = body.delta !== undefined ? playbackPosition(pb) + Number(body.delta) : Number(body.seconds);
-    if (!Number.isFinite(target)) return sendError(res, 400, 'Gidilecek süre anlaşılamadı.', { code: 'BAD_INPUT', hint: 'Dakika olarak (45) veya saat:dakika (1:20) biçiminde yazın.' });
-    target = Math.max(0, Math.floor(target));
-    if (pb.duration && target >= pb.duration - 5) {
-        return sendError(res, 400, 'Bu süre videonun sonundan ileride.', { code: 'BAD_INPUT', hint: `Video ${fmtClock(pb.duration)} uzunluğunda.` });
-    }
-    if (target >= 24 * 3600) return sendError(res, 400, 'Süre çok büyük.', { code: 'BAD_INPUT' });
-    // ── Hızlı yol: film VOD olarak gidiyorsa yeniden hazırlamaya gerek yok ──
-    // Hazır parçalar kullanılır, gerekirse kodlayıcı o parçadan başlar; TV'ye aynı filmin o
-    // noktadan başlayan listesi gönderilir (eskiden film baştan yeniden hazırlanıyordu: 5–20 sn).
-    const vs = vodSession;
-    if (vs && pb.vodId === vs.id && !vs.closed && !trackOverride) {
-        try {
-            const i = vs.segmentAt(target);
-            Logger.info('VOD', `⏩ ${fmtClock(vs.starts[i])} konumuna gidiliyor (hazır film): ${pb.title}`);
-            saveResume(pb);
-            const ready = await vs.segment(i);
-            if (!ready) throw new Error('O noktanın parçası hazırlanamadı.');
-            if (vodSession !== vs) throw new Error('Bu sırada başka bir video açıldı.');
-            const localIp = NetworkUtils.getLocalIp(pb.tvIp);
-            const url = `http://${localIp}:${PORT}/vod/${vs.id}/from${i}.m3u8`;
-            await NetworkUtils.castToTV(pb.tvIp, url, pb.title, null, null);
-            Object.assign(pb, {
-                videoUrl: url, startOffset: vs.starts[i], startedAt: Date.now(),
-                isPlaying: true, pausedAt: 0, pausedMs: 0
-            });
-            return res.json({ success: true, positionSec: vs.starts[i], fast: true, playback: playbackView() });
-        } catch (e) {
-            Logger.warn('VOD', `Hızlı gitme olmadı (${e.message}); film yeniden hazırlanıyor.`);
-        }
-    }
+    if (subSyncBusy) return sendError(res, 429, 'Hizalama zaten sürüyor.', { code: 'SUBSYNC_BUSY' });
+    subSyncBusy = true;
+    const t0 = Date.now();
     try {
-        Logger.info('SERVER', `⏩ ${Math.floor(target / 3600)}:${String(Math.floor(target / 60) % 60).padStart(2, '0')}:${String(target % 60).padStart(2, '0')} konumuna gidiliyor: ${pb.title}`);
-        // Elle göndermeyle birebir aynı yol (zamanlı yayın da böyle yapar)
-        const r = await fetch(`http://127.0.0.1:${PORT}/api/cast`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ...last, ...(trackOverride || {}), ...(trackOverride ? { useFfmpeg: true } : {}), startTime: target }),
-            signal: AbortSignal.timeout(180000)
-        });
-        const data = await r.json().catch(() => ({}));
-        if (!r.ok || !data.success) {
-            return sendError(res, r.status >= 400 ? r.status : 502, data.error || 'Video yeniden başlatılamadı.', { code: data.code || 'SEEK_FAILED', hint: data.hint, detail: data.detail });
+        Logger.info('SUBSYNC', `🎯 Altyazı filmin sesine hizalanıyor: ${pb.title}`);
+        const r = await SubSync.analyze(ss, ss.subtitle, { duration: ss.duration || pb.duration || 0 });
+        // Dosya önceki hız oranıyla zaten çarpılmıştı: toplam oran = yeni × önceki; kayma doğrudan geçerli
+        const rate = Math.round(r.rate * (ss.rate || 1) * 1e6) / 1e6;
+        const offset = Math.round(r.offset * 100) / 100;
+        const secs = ((Date.now() - t0) / 1000).toFixed(1);
+        const rateText = Math.abs(rate - 1) > 1e-4 ? `, hız ×${rate.toFixed(4)}` : '';
+        if (r.confidence < SubSync.MIN_CONFIDENCE) {
+            Logger.warn('SUBSYNC', `Eşleşme güvenilir değil (güven ${r.confidence.toFixed(1)}, aday kayma ${offset} sn${rateText}; ${secs} sn).`);
+            return sendError(res, 422, 'Altyazı filmin sesine güvenilir biçimde eşleştirilemedi.', {
+                code: 'SUBSYNC_UNSURE',
+                hint: 'Altyazı bu sürüme ait olmayabilir (farklı kesim, dublaj ya da reklam araları). Başka bir altyazı seçin veya gecikmeyi elle ayarlayın.'
+            });
         }
-        res.json({ success: true, positionSec: target, playback: playbackView() });
+        Logger.success('SUBSYNC', `✅ Bulundu: kayma ${offset > 0 ? '+' : ''}${offset} sn${rateText} (güven ${r.confidence.toFixed(1)}, ${Math.round(r.coverage / 60)} dk ses, ${secs} sn).`);
+        const prevDelay = Number(last.subDelay) || 0, prevRate = Number(last.subRate) || 1;
+        if (Math.abs(offset - prevDelay) < 0.2 && Math.abs(rate - prevRate) < 1e-4) {
+            return res.json({ success: true, changed: false, offset, rate, confidence: r.confidence, playback: playbackService.view() });
+        }
+        // Film bulunduğu dakikadan (birkaç sn geriden) düzeltilmiş altyazıyla sürer
+        const at = Math.max(0, Math.floor(playbackService.position(pb)) - 3);
+        try {
+            await castService.cast({ ...last, subDelay: offset, subRate: rate !== 1 ? rate : undefined, useFfmpeg: true, startTime: at });
+        } catch (e) {
+            if (!AppError.is(e)) throw e;
+            return sendError(res, e.status, e.message || 'Film düzeltilmiş altyazıyla yeniden başlatılamadı.', { code: e.code || 'SUBSYNC_RECAST_FAILED', hint: e.hint });
+        }
+        res.json({ success: true, changed: true, offset, rate, confidence: r.confidence, positionSec: at, playback: playbackService.view() });
     } catch (err) {
-        handleError(res, err, 'cast');
+        Logger.warn('SUBSYNC', `Hizalama yapılamadı: ${err.message}`);
+        if (/^SUBSYNC_/.test(String(err.code))) return sendError(res, 422, err.message, { code: err.code, hint: 'Başka bir altyazı seçin veya gecikmeyi elle ayarlayın.' });
+        handleError(res, err, contextOf(req));
+    } finally {
+        subSyncBusy = false;
     }
 });
 
@@ -1861,8 +1158,6 @@ app.post('/api/seek', async (req, res) => {
 // API: UCast Uzun URL (> 700 Karakter) Downloader
 // (WebPlayActivity.java: use: "down" ve GET /down/<token>)
 // ═══════════════════════════════════════════════
-const downCache = new Map();
-
 app.get('/down/:token', (req, res) => {
     const token = req.params.token;
     const jsonStr = downCache.get(token);
@@ -1882,14 +1177,14 @@ app.get('/down/:token', (req, res) => {
 
 // Frontend'in TV'den kanal listesi istemesini tetikleyen uç nokta
 app.get('/api/dvb/fetch_channels', (req, res) => {
-    const targetIp = resolveTvIp(req.query.tvIp);
+    const targetIp = tvService.resolveIp(req.query.tvIp);
     
     if (!targetIp) {
         return sendError(res, 400, 'TV adresi bilinmiyor.', { code: 'TV_IP_MISSING', hint: "Ayarlar'dan TV IP adresini girin veya \"TV'yi Bul\" düğmesine basın. TV açık ve bilgisayarla aynı ağda olmalı." });
     }
 
     // Orijinal UCast bu özelliği sadece TV sinyalinde "dvb_s_port" varsa açar
-    const dev = NetworkUtils.discoveredDevices.get(targetIp);
+    const dev = tvService.device(targetIp);
     if (dev && !dev.dvb_s_port && req.query.force !== '1') {
         return sendError(res, 422, 'Bu cihaz uydu kanal listesini ağ üzerinden paylaşmıyor.', {
             code: 'DVB_UNSUPPORTED',
@@ -1966,7 +1261,7 @@ app.get('/api/dvb/fetch_channels', (req, res) => {
         const msg3 = Buffer.from(encrypted3);
         
         // Cihaz uydu portunu bildiriyorsa önce oraya gönder (orijinal uygulamanın yaptığı gibi)
-        let uniquePorts = [dev && dev.dvb_s_port, NetworkUtils.resolveTvPort(targetIp), 9098, 9203, 9028, 8080, 8090, 8888, 9998, 9891, 9898].filter(Boolean);
+        let uniquePorts = [dev && dev.dvb_s_port, tvService.portOf(targetIp), 9098, 9203, 9028, 8080, 8090, 8888, 9998, 9891, 9898].filter(Boolean);
         uniquePorts = [...new Set(uniquePorts)];
         
         let delayMs = 0;
@@ -2032,8 +1327,8 @@ app.post(['/dvb/channel_list', '/dvb/:token'], express.text({ type: '*/*', limit
         
         Logger.debug('SERVER', 'DVB Çözülen Yanıt: ' + decrypted.substring(0, 300) + '...');
         
-        const targetTvIp = global.LAST_TV_IP || ConfigManager.get('defaultTvIp') || '192.168.1.52';
-        const myIp = NetworkUtils.getLocalIp(targetTvIp);
+        const targetTvIp = tvService.resolveIp('', { fallback: '192.168.1.52' });
+        const myIp = tvService.localIpFor(targetTvIp);
         const myPort = PORT;
 
         // UCast çoklu liste ayracı kontrolü (==UCAST_NEXT_LIST==)
@@ -2102,10 +1397,10 @@ app.get('/api/dvb/get_channels', (req, res) => {
 app.post('/api/dvb/tune', async (req, res) => {
     try {
         const { channelId, handle, tp, name, tvIp } = req.body;
-        const targetIp = resolveTvIp(tvIp);
+        const targetIp = tvService.resolveIp(tvIp);
         if (!targetIp) return sendError(res, 400, 'TV adresi bilinmiyor.', { code: 'TV_IP_MISSING', hint: "Ayarlar'dan TV IP adresini girin veya \"TV'yi Bul\" düğmesine basın. TV açık ve bilgisayarla aynı ağda olmalı." });
 
-        const myIp = NetworkUtils.getLocalIp(targetIp);
+        const myIp = tvService.localIpFor(targetIp);
         const myPort = PORT;
         const callbackUrl = `http://${myIp}:${myPort}/dvb/tune_${Date.now()}`;
 
@@ -2132,12 +1427,12 @@ app.post('/api/dvb/tune', async (req, res) => {
         const encSwitch = Crypto.encrypt(switchPayload);
         const encLock = Crypto.encrypt(lockPayload);
         // Kanal değiştirme komutları uydu portuna gider (biliniyorsa)
-        const dvbDev = NetworkUtils.discoveredDevices.get(targetIp);
-        const targetPort = (dvbDev && dvbDev.dvb_s_port) || NetworkUtils.resolveTvPort(targetIp);
+        const dvbDev = tvService.device(targetIp);
+        const targetPort = (dvbDev && dvbDev.dvb_s_port) || tvService.portOf(targetIp);
 
-        await NetworkUtils.sendRawPayload(targetIp, encSwitch, targetPort);
+        await tvService.sendRaw(targetIp, encSwitch, targetPort);
         await new Promise(r => setTimeout(r, 200));
-        await NetworkUtils.sendRawPayload(targetIp, encLock, targetPort);
+        await tvService.sendRaw(targetIp, encLock, targetPort);
 
         const directStreamUrl = `http://${targetIp}:9891/live/${channelId}`;
         const proxyStreamUrl = `http://${myIp}:${myPort}/api/dvb/stream/${channelId}`;
@@ -2157,7 +1452,7 @@ app.post('/api/dvb/tune', async (req, res) => {
 
 // ─── DVB M3U Playlist Dışa Aktarma (VLC / IPTV Oynatıcılar İçin) ───
 app.get('/api/dvb/playlist.m3u', (req, res) => {
-    const targetIp = req.query.tvIp || global.LAST_TV_IP || ConfigManager.get('defaultTvIp') || '192.168.1.52';
+    const targetIp = tvService.resolveIp(req.query.tvIp, { fallback: '192.168.1.52' });
     
     if (!latestDvbChannels || !latestDvbChannels.channels || latestDvbChannels.channels.length === 0) {
         return res.status(404).send('#EXTM3U\n# Henüz TV\'den kanal listesi çekilmedi.');
@@ -2180,7 +1475,7 @@ app.get('/api/dvb/playlist.m3u', (req, res) => {
 // ─── DVB Canlı Akış Proxy (PC Tarayıcısı ve VLC İçin) ───
 app.get('/api/dvb/stream/:chId', async (req, res) => {
     const chId = req.params.chId;
-    const targetIp = req.query.tvIp || global.LAST_TV_IP || ConfigManager.get('defaultTvIp') || '192.168.1.52';
+    const targetIp = tvService.resolveIp(req.query.tvIp, { fallback: '192.168.1.52' });
     if (!VideoSniffer.isPrivateHost(String(targetIp)) || !/^[\w-]+$/.test(chId)) {
         return res.status(400).send('Geçersiz TV IP veya kanal');
     }
@@ -2318,7 +1613,8 @@ app.post('/api/upload', (req, res) => {
         bytes += chunk.length;
         if (bytes > UPLOAD_MAX_BYTES) { fail(413, 'Dosya çok büyük (en fazla 4 GB).', { code: 'TOO_LARGE' }); req.destroy(); }
     });
-    req.on('aborted', () => { Logger.warn('UPLOAD', `Yükleme yarıda kesildi: ${original}`); fail(400, 'Yükleme yarıda kesildi.', { code: 'UPLOAD_ABORTED' }); });
+    // ('aborted' olayı Node'da kullanımdan kalktı: bağlantı, istek tamamlanmadan kapandıysa yarıda kesilmiştir)
+    req.on('close', () => { if (!req.complete) { Logger.warn('UPLOAD', `Yükleme yarıda kesildi: ${original}`); fail(400, 'Yükleme yarıda kesildi.', { code: 'UPLOAD_ABORTED' }); } });
     out.on('error', (e) => fail(500, `Dosya kaydedilemedi: ${e.message}`, { code: 'DISK_ERROR', hint: 'Diskte yer kalmamış olabilir.' }));
     out.on('finish', () => {
         if (failed) return;
@@ -2368,8 +1664,8 @@ const SlideShow = {
         if (!it) return;
         this.index = i;
         try {
-            const url = `http://${NetworkUtils.getLocalIp(this.tvIp)}:${PORT}/media/${encodeURIComponent(it.fileName)}`;
-            await NetworkUtils.castImageToTV(this.tvIp, url, it.title);
+            const url = `http://${tvService.localIpFor(this.tvIp)}:${PORT}/media/${encodeURIComponent(it.fileName)}`;
+            await tvService.showImage(this.tvIp, url, it.title);
             Logger.info('SLIDESHOW', `🖼️ ${i + 1}/${this.items.length}: ${it.title}`);
         } catch (e) {
             Logger.warn('SLIDESHOW', `Fotoğraf gönderilemedi (${it.title}): ${e.message}`);
@@ -2420,7 +1716,7 @@ const SlideShow = {
 };
 
 app.post('/api/slideshow', async (req, res) => {
-    const targetIp = resolveTvIp(req.body && req.body.tvIp);
+    const targetIp = tvService.resolveIp(req.body && req.body.tvIp);
     if (!targetIp) return sendError(res, 400, 'TV adresi bilinmiyor.', { code: 'TV_IP_MISSING', hint: "Ayarlar'dan TV IP adresini girin veya \"TV'yi Bul\" düğmesine basın." });
     try {
         await SlideShow.start({ ...req.body, tvIp: targetIp });
@@ -2442,8 +1738,8 @@ app.get('/api/slideshow', (req, res) => res.json({ success: true, slideshow: Sli
 app.get('/api/upload/url', (req, res) => {
     const fileName = path.basename(String(req.query.file || ''));
     if (!fs.existsSync(path.join(UPLOAD_DIR, fileName))) return sendError(res, 404, 'Yüklenen dosya bulunamadı.', { code: 'FILE_NOT_FOUND' });
-    const tvIp = global.LAST_TV_IP || ConfigManager.get('defaultTvIp') || null;
-    res.json({ success: true, url: `http://${NetworkUtils.getLocalIp(tvIp)}:${PORT}/media/${encodeURIComponent(fileName)}` });
+    const tvIp = tvService.resolveIp('') || null;
+    res.json({ success: true, url: `http://${tvService.localIpFor(tvIp)}:${PORT}/media/${encodeURIComponent(fileName)}` });
 });
 
 // ═══════════════════════════════════════════════
@@ -2513,11 +1809,11 @@ const recorder = new Recorder({ maxBytes: () => (Number(ConfigManager.get('recor
 const qualityHeight = () => ({ '1080p': 1080, '720p': 720, '480p': 480 })[ConfigManager.get('defaultQuality')] || 720;
 
 app.get('/api/record', (req, res) => {
-    res.json({ success: true, status: recorder.status(), recordings: recorder.list(), recordable: !!AppState.recordSource });
+    res.json({ success: true, status: recorder.status(), recordings: recorder.list(), recordable: !!playbackService.recordSource });
 });
 
 app.post('/api/record/start', async (req, res) => {
-    const src = AppState.recordSource;
+    const src = playbackService.recordSource;
     if (!src) {
         return sendError(res, 400, 'Şu an kaydedilebilecek bir canlı yayın açık değil.', {
             code: 'RECORD_UNSUPPORTED',
@@ -2587,376 +1883,53 @@ const scheduler = new Scheduler(async (s) => {
         await recorder.start({ url: s.url, title: s.title, maxMinutes: s.durationMin, maxHeight: qualityHeight() });
         return;
     }
-    const ip = global.LAST_TV_IP || ConfigManager.get('defaultTvIp') || '255.255.255.255';
+    const ip = tvService.resolveIp('', { fallback: TvService.BROADCAST });
     if (s.powerOn) {
         // Bekleme modundaki kutuyu açmayı dene, açılması için bekle
-        await NetworkUtils.sendKeyToTV(ip, 'power');
+        await tvService.sendKey(ip, 'power');
         Logger.info('SCHEDULE', 'TV\'ye güç tuşu gönderildi, açılması için 20 sn bekleniyor…');
         await new Promise(r => setTimeout(r, 20000));
     }
     // Elle göndermeyle birebir aynı yol: kalite seçimi, sürekli akış, hata kontrolleri
-    const r = await fetch(`http://127.0.0.1:${PORT}/api/cast`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ videoUrl: s.url, title: s.title, useFfmpeg: s.useFfmpeg }),
-        signal: AbortSignal.timeout(180000)
-    });
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok || !data.success) throw new Error(data.error || `HTTP ${r.status}`);
+    await castService.cast({ videoUrl: s.url, title: s.title, useFfmpeg: s.useFfmpeg });
 });
 scheduler.start();
 
 // ═══════════════════════════════════════════════
-// API: Favori kanallar (tüm cihazlarda ortak)
+// API: Favori kanallar (tüm cihazlarda ortak) — src/routes/FavoritesRoutes.js
 // ═══════════════════════════════════════════════
 const FavoritesStore = require('./src/FavoritesStore');
-const favorites = new FavoritesStore();
-
-app.get('/api/favorites', (req, res) => res.json({ success: true, ...favorites.get() }));
-
-app.put('/api/favorites', (req, res) => {
-    const body = req.body || {};
-    // Başka cihaz arada değiştirdiyse üzerine yazma; arayüz güncel listeyi çekip tekrar dener
-    if (body.baseVersion !== undefined && Number(body.baseVersion) !== favorites.version) {
-        return sendError(res, 409, 'Favoriler başka bir cihazda değişti.', { code: 'FAVORITES_CONFLICT', hint: 'Liste yenilendi, tekrar deneyin.' });
-    }
-    try {
-        res.json({ success: true, ...favorites.set(body.items) });
-    } catch (e) {
-        if (/liste olmalı/.test(e.message)) return sendError(res, 400, e.message, { code: 'BAD_REQUEST' });
-        handleError(res, e, 'config', 'FAVORITES');
-    }
-});
-
-app.get('/api/schedules', (req, res) => res.json({ success: true, schedules: scheduler.list() }));
-
-app.post('/api/schedules', (req, res) => {
-    try {
-        const item = scheduler.upsert(req.body || {});
-        res.json({ success: true, schedule: item, schedules: scheduler.list() });
-    } catch (e) {
-        sendError(res, 400, e.message, { code: 'BAD_SCHEDULE' });
-    }
-});
-
-app.delete('/api/schedules/:id', (req, res) => {
-    if (!scheduler.remove(req.params.id)) return sendError(res, 404, 'Program bulunamadı.', { code: 'NOT_FOUND' });
-    res.json({ success: true, schedules: scheduler.list() });
-});
-
-// Programı şimdi dene (saatini beklemeden)
-app.post('/api/schedules/:id/run', async (req, res) => {
-    const s = scheduler.items.find(x => x.id === req.params.id);
-    if (!s) return sendError(res, 404, 'Program bulunamadı.', { code: 'NOT_FOUND' });
-    try {
-        await scheduler.runner({ ...s, powerOn: false });
-        res.json({ success: true });
-    } catch (e) {
-        handleError(res, e, 'cast');
-    }
-});
+const favorites = appContext.register('favorites', new FavoritesStore());
+appContext.register('scheduler', scheduler);
+new FavoritesRoutes(appContext).mount(app);
 
 // ═══════════════════════════════════════════════
-// API: Uyku zamanlayıcısı (sunucuda çalışır; tarayıcı kapansa da işler)
+// Uyku zamanlayıcısı (src/services/SleepService.js) + zamanlı yayın uçları (src/routes/ScheduleRoutes.js)
 // ═══════════════════════════════════════════════
-// untilEnd: "Bu bölüm bitince" — süre değil, oynatılan videonun sonu (jenerik biliniyorsa jenerik başı)
-const SleepTimer = { timer: null, endsAt: 0, powerOff: false, minutes: 0, untilEnd: null };
-
-/** "Bu bölüm bitince" için durma noktası (sn) ve kalan süre; video değiştiyse null */
-function sleepEndInfo() {
-    const pb = AppState.currentPlayback, u = SleepTimer.untilEnd;
-    if (!u || !pb || pb.resumeKey !== u.key || !pb.duration) return null;
-    const at = pb.credits && pb.credits > pb.duration * 0.6 ? pb.credits : pb.duration;
-    return { at, credits: at !== pb.duration, remainingSec: Math.max(0, at - playbackPosition(pb)), title: pb.title };
-}
-
-function sleepState() {
-    const active = !!SleepTimer.timer;
-    const end = active && SleepTimer.untilEnd ? sleepEndInfo() : null;
-    return {
-        active,
-        minutes: active ? SleepTimer.minutes : 0,
-        untilEnd: !!(active && SleepTimer.untilEnd),
-        atCredits: !!(end && end.credits),
-        endsAt: active ? (end ? Date.now() + end.remainingSec * 1000 : SleepTimer.endsAt) : 0,
-        remainingSec: active ? Math.round(end ? end.remainingSec : Math.max(0, (SleepTimer.endsAt - Date.now()) / 1000)) : 0,
-        powerOff: active && SleepTimer.powerOff
-    };
-}
-
-/** "Bu bölüm bitince": oynatma takip edilir (duraklatınca süre de durur) */
-function checkSleepAtEnd() {
-    const end = sleepEndInfo();
-    if (!end) {
-        // Başka bir video açıldı ya da yayın durdu: "bu bölüm" artık yok
-        clearInterval(SleepTimer.timer);
-        SleepTimer.timer = null; SleepTimer.untilEnd = null;
-        Logger.info('SLEEP', 'Bölüm sonunda kapatma iptal edildi (oynatılan video değişti).');
-        return;
-    }
-    if (end.remainingSec <= 0) {
-        clearInterval(SleepTimer.timer);
-        SleepTimer.untilEnd = null;
-        fireSleepTimer();
-    }
-}
-
-async function fireSleepTimer() {
-    SleepTimer.timer = null;
-    const ip = (AppState.currentPlayback && AppState.currentPlayback.tvIp) || global.LAST_TV_IP || ConfigManager.get('defaultTvIp') || '255.255.255.255';
-    Logger.info('SLEEP', `⏰ Uyku zamanlayıcısı doldu: yayın durduruluyor${SleepTimer.powerOff ? ' ve TV kapatılıyor' : ''}.`);
-    // Bilgisayardaki işleri durdur (FFmpeg, HLS, torrent)
-    transcodeEngine.stopHls();
-    stopVod();
-    proxyManager.remove('stream.ts');
-    torrentEngine.stop();
-    saveResume(); // uyuyakalınan filmin kaldığı yer
-    AppState.currentPlayback = null;
-    AppState.lastCast = null;
-    try {
-        await NetworkUtils.sendKeyToTV(ip, 'stop');
-        if (SleepTimer.powerOff) {
-            await new Promise(r => setTimeout(r, 1500));
-            await NetworkUtils.sendKeyToTV(ip, 'power');
-        }
-        Logger.success('SLEEP', 'Uyku zamanlayıcısı tamamlandı. İyi geceler! 🌙');
-    } catch (e) {
-        Logger.error('SLEEP', `Uyku zamanlayıcısı TV'ye komut gönderemedi: ${e.message}`);
-    }
-}
-
-app.get('/api/sleep', (req, res) => res.json({ success: true, sleep: sleepState() }));
-
-app.post('/api/sleep', (req, res) => {
-    const untilEnd = !!(req.body && req.body.untilEnd);
-    const minutes = untilEnd ? 0 : Number(req.body && req.body.minutes);
-    if (!Number.isFinite(minutes) || minutes < 0 || minutes > 600) {
-        return sendError(res, 400, 'Süre 0 ile 600 dakika arasında olmalı.', { code: 'BAD_INPUT' });
-    }
-    clearTimeout(SleepTimer.timer);
-    clearInterval(SleepTimer.timer);
-    SleepTimer.timer = null;
-    SleepTimer.untilEnd = null;
-    if (untilEnd) {
-        const pb = AppState.currentPlayback;
-        if (!pb || !pb.seekable || !pb.duration || !pb.resumeKey) {
-            return sendError(res, 409, 'Şu an sonu belli bir video oynatılmıyor.', { code: 'SLEEP_NO_END', hint: '"Bu bölüm bitince" film, dizi bölümü veya YouTube videosu oynarken çalışır; canlı yayında dakika seçin.' });
-        }
-        SleepTimer.untilEnd = { key: pb.resumeKey };
-        SleepTimer.minutes = 0;
-        SleepTimer.powerOff = !!req.body.powerOff;
-        SleepTimer.timer = setInterval(checkSleepAtEnd, 2000);
-        const end = sleepEndInfo();
-        Logger.info('SLEEP', `🌙 "${pb.title}" ${end.credits ? 'kapanış jeneriği başlayınca' : 'bitince'} (≈ ${fmtClock(end.remainingSec)} sonra) ${SleepTimer.powerOff ? 'yayın durdurulup TV kapatılacak' : 'yayın durdurulacak'}.`);
-        return res.json({ success: true, sleep: sleepState() });
-    }
-    if (minutes === 0) {
-        Logger.info('SLEEP', 'Uyku zamanlayıcısı iptal edildi.');
-        return res.json({ success: true, sleep: sleepState() });
-    }
-    SleepTimer.minutes = minutes;
-    SleepTimer.powerOff = !!req.body.powerOff;
-    SleepTimer.endsAt = Date.now() + minutes * 60000;
-    SleepTimer.timer = setTimeout(fireSleepTimer, minutes * 60000);
-    Logger.info('SLEEP', `🌙 Uyku zamanlayıcısı kuruldu: ${minutes} dk sonra ${SleepTimer.powerOff ? 'yayın durdurulup TV kapatılacak' : 'yayın durdurulacak'}.`);
-    res.json({ success: true, sleep: sleepState() });
-});
+const sleepService = appContext.register('sleep', new SleepService({
+    playback: () => playbackService.current,
+    position: (pb) => playbackService.position(pb),
+    tvIp: () => tvService.resolveIp(playbackService.current && playbackService.current.tvIp, { fallback: TvService.BROADCAST }),
+    // Bilgisayardaki işleri durdur (FFmpeg, HLS, torrent); uyuyakalınan filmin kaldığı yeri kaydet
+    stopPlayback: () => {
+        transcodeEngine.stopHls();
+        vodService.stop();
+        proxyManager.remove('stream.ts');
+        torrentEngine.stop();
+        playbackService.stop('sleep'); // kaldığın yer 'ended' olayıyla kaydedilir
+    },
+    sendKey: (ip, key) => tvService.sendKey(ip, key),
+    logger: Logger
+}));
+new ScheduleRoutes(appContext).mount(app);
 
 // ═══════════════════════════════════════════════
-// API: IPTV kanal kontrolü (hangi kanallar çalışıyor?)
+// API: Film katalogları (Yeşilçam, Internet Archive), öneriler (TMDB), internetten altyazı
+//   src/routes/CatalogRoutes.js, RecsRoutes.js, SubsRoutes.js
 // ═══════════════════════════════════════════════
-/** Tek bir yayın adresini yoklar: sadece başlıklara bakar, gövdeyi indirmez */
-async function probeStream(url, timeoutMs = 6000) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-        const r = await fetch(url, {
-            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36', 'Range': 'bytes=0-2047' },
-            redirect: 'follow',
-            signal: controller.signal
-        });
-        const type = (r.headers.get('content-type') || '').toLowerCase();
-        controller.abort(); // canlı yayınsa sonsuza kadar inmesin
-        if (r.status >= 400) return { ok: false, reason: `HTTP ${r.status}` };
-        if (type.includes('text/html')) return { ok: false, reason: 'web sayfası döndü' };
-        return { ok: true };
-    } catch (e) {
-        const code = e.cause && e.cause.code;
-        return { ok: false, reason: e.name === 'AbortError' ? 'zaman aşımı' : code === 'ENOTFOUND' ? 'adres yok' : code || 'bağlanamadı' };
-    } finally {
-        clearTimeout(timer);
-    }
-}
-
-app.post('/api/iptv/check', async (req, res) => {
-    const urls = Array.isArray(req.body && req.body.urls) ? req.body.urls.filter(u => /^https?:\/\//i.test(String(u))).slice(0, 300) : [];
-    if (!urls.length) return sendError(res, 400, 'Kontrol edilecek kanal yok.', { code: 'MISSING_INPUT' });
-    const results = {};
-    let index = 0;
-    // Aynı anda en fazla 16 kanal yoklanır (ağı boğmamak için)
-    const worker = async () => {
-        while (index < urls.length) {
-            const u = urls[index++];
-            results[u] = await probeStream(u);
-        }
-    };
-    await Promise.all(Array.from({ length: Math.min(16, urls.length) }, worker));
-    const dead = Object.values(results).filter(r => !r.ok).length;
-    Logger.info('IPTV', `📶 ${urls.length} kanal kontrol edildi: ${urls.length - dead} çalışıyor, ${dead} çalışmıyor.`);
-    res.json({ success: true, results });
-});
-
-// ═══════════════════════════════════════════════
-// API: Yeşilçam / Türk filmi arama (YouTube, yt-dlp ile)
-// ═══════════════════════════════════════════════
-app.get('/api/films/search', async (req, res) => {
-    const q = String(req.query.q || '').trim().slice(0, 120);
-    if (!q) return sendError(res, 400, 'Arama metni girilmedi.', { code: 'MISSING_INPUT' });
-    try {
-        // "türk filmi" eki sonuçları tam filmlere yöneltir (fragman, sahne, röportaj yerine)
-        const query = /film/i.test(q) ? q : `${q} türk filmi full`;
-        const items = await mediaExtractor.search(query, { limit: 30, minMinutes: 55 });
-        res.json({ success: true, query, count: items.length, items });
-    } catch (err) {
-        handleError(res, err, 'ytdlp', 'EXTRACTOR');
-    }
-});
-
-// ═══════════════════════════════════════════════
-// API: Ücretsiz ve yasal klasikler (Internet Archive, 1930 ve öncesi kamu malı filmler)
-// ═══════════════════════════════════════════════
-const ArchiveCatalog = require('./src/ArchiveCatalog');
-const archiveError = (res, err) => {
-    if (err.code === 'BAD_INPUT' || err.code === 'ARCHIVE_NOT_ALLOWED') return sendError(res, 400, err.message, { code: err.code });
-    if (err.code === 'ARCHIVE_NO_VIDEO') return sendError(res, 404, err.message, { code: err.code, hint: 'Listeden başka bir film deneyin.' });
-    const info = explainError(err, 'cast');
-    Logger.warn('ARCHIVE', `Internet Archive'a ulaşılamadı: ${info.detail || err.message}`);
-    return sendError(res, 502, 'Internet Archive (archive.org) şu an yanıt vermiyor.', {
-        code: 'ARCHIVE_UNREACHABLE', hint: 'Biraz sonra yeniden deneyin. Site internet sağlayıcınızda yavaş veya erişilemez olabilir.', detail: info.detail || err.message
-    });
-};
-
-// ═══════════════════════════════════════════════
-// API: Öneriler (TMDB) — "Ne izlesem?"
-// ═══════════════════════════════════════════════
-const recsError = (res, err) => {
-    const map = {
-        TMDB_NO_KEY: [409, 'TMDB API anahtarı girilmemiş.', 'Öneriler sekmesindeki adımlarla ücretsiz anahtar alıp kaydedin.'],
-        TMDB_BAD_KEY: [401, 'TMDB API anahtarı geçersiz.', 'themoviedb.org → Ayarlar → API sayfasındaki "API Anahtarı"nı (veya "API Okuma Erişim Jetonu"nu) eksiksiz kopyalayın.'],
-        TMDB_UNREACHABLE: [502, 'TMDB\'ye (themoviedb.org) ulaşılamadı.', 'İnternet bağlantınızı kontrol edin. TMDB bazı internet sağlayıcılarında yavaş açılabiliyor; biraz sonra yeniden deneyin.'],
-        TMDB_NOT_FOUND: [404, 'Bu film TMDB\'de bulunamadı.', ''],
-        BAD_INPUT: [400, err.message, '']
-    };
-    const m = map[err.code];
-    if (m) return sendError(res, m[0], m[1], { code: err.code, hint: m[2] || undefined });
-    Logger.warn('RECS', `Öneri hatası: ${err.message}`);
-    return sendError(res, 502, 'Öneriler alınamadı.', { code: 'RECS_FAILED', detail: err.message, hint: 'Biraz sonra yeniden deneyin.' });
-};
-const recsType = (t) => (t === 'tv' ? 'tv' : 'movie');
-
-app.get('/api/recs/status', async (req, res) => {
-    const out = { success: true, configured: tmdb.configured(), folders: recommender.folders(), customFolders: (ConfigManager.get('libraryFolders') || []).length > 0, moods: Object.fromEntries(Object.entries(MOODS).map(([k, v]) => [k, v.label])), watchedCount: recommender.watched.size };
-    if (req.query.check && out.configured) {
-        try { await tmdb.check(); out.keyOk = true; } catch (err) { return recsError(res, err); }
-    }
-    res.json(out);
-});
-app.get('/api/recs/library', async (req, res) => {
-    try { res.json({ success: true, ...(await recommender.library({ refresh: req.query.refresh === '1' })) }); } catch (err) { recsError(res, err); }
-});
-app.get('/api/recs/foryou', async (req, res) => {
-    try { res.json({ success: true, ...(await recommender.forYou()) }); } catch (err) { recsError(res, err); }
-});
-app.get('/api/recs/tonight', async (req, res) => {
-    try {
-        res.json({ success: true, ...(await recommender.tonight({
-            mood: String(req.query.mood || ''), max: Number(req.query.max) || 0, turkish: req.query.tr === '1',
-            onlyLocal: req.query.local === '1', page: Math.max(1, Math.min(20, Number(req.query.page) || 1))
-        })) });
-    } catch (err) { recsError(res, err); }
-});
-app.get('/api/recs/title', async (req, res) => {
-    try { res.json({ success: true, item: await recommender.title(recsType(req.query.type), req.query.id) }); } catch (err) { recsError(res, err); }
-});
-app.get('/api/recs/similar', async (req, res) => {
-    try { res.json({ success: true, ...(await recommender.similar(recsType(req.query.type), req.query.id)) }); } catch (err) { recsError(res, err); }
-});
-app.post('/api/recs/forget', async (req, res) => {
-    try { res.json({ success: true, removed: await recommender.forget(String((req.body && req.body.key) || '')) }); } catch (err) { recsError(res, err); }
-});
-
-// ═══════════════════════════════════════════════
-// API: İnternetten altyazı (OpenSubtitles.com)
-// ═══════════════════════════════════════════════
-const subsError = (res, err) => {
-    const map = {
-        OS_NO_KEY: [409, 'OpenSubtitles API anahtarı girilmemiş.', 'Ayarlar › İnternetten altyazı bölümündeki adımlarla ücretsiz anahtar alıp girin.'],
-        OS_BAD_KEY: [401, 'OpenSubtitles API anahtarı geçersiz.', 'opensubtitles.com → API Consumers sayfasındaki "API Key"i eksiksiz kopyalayın.'],
-        OS_BAD_LOGIN: [401, 'OpenSubtitles kullanıcı adı veya şifresi yanlış.', 'Ayarlar\'da düzeltin ya da boş bırakın (oturumsuz da indirilebilir, günlük hak daha az olur).'],
-        OS_QUOTA: [429, err.message, 'Ayarlar\'a OpenSubtitles kullanıcı adı ve şifreni girersen günlük hak artar.'],
-        OS_UNREACHABLE: [502, 'OpenSubtitles\'a ulaşılamadı.', 'İnternet bağlantınızı kontrol edip biraz sonra yeniden deneyin.'],
-        FILE_NOT_FOUND: [404, 'Video bulunamadı.', ''],
-        BAD_INPUT: [400, err.message, '']
-    };
-    const m = map[err.code];
-    if (m) return sendError(res, m[0], m[1], { code: err.code, hint: m[2] || undefined });
-    Logger.warn('SUBS', `Altyazı hatası: ${err.message}`);
-    return sendError(res, 502, 'Altyazı alınamadı.', { code: 'SUBS_FAILED', detail: err.message, hint: 'Biraz sonra yeniden deneyin.' });
-};
-const subsLang = (l) => (l === 'en' ? 'en' : l === 'tr' ? 'tr' : null);
-const subsFile = (p) => {
-    const f = String(p || '');
-    if (!f || !path.isAbsolute(f) || !fs.existsSync(f)) throw new OsError('FILE_NOT_FOUND', 'Video bulunamadı.');
-    return f;
-};
-
-app.get('/api/subs/status', async (req, res) => {
-    const out = {
-        success: true, configured: subs.configured(), login: !!ConfigManager.get('osUser'),
-        langs: langOrder(ConfigManager.get('subtitleLang')), auto: ConfigManager.get('subtitleAutoFind') !== false, quota: subs.quota
-    };
-    if (req.query.check && out.configured) {
-        try { Object.assign(out, await subs.check(), { keyOk: true }); } catch (err) { return subsError(res, err); }
-    }
-    res.json(out);
-});
-app.get('/api/subs/search', async (req, res) => {
-    try {
-        const lang = subsLang(req.query.lang);
-        if (!lang) throw new OsError('BAD_INPUT', 'Dil tr veya en olmalı.');
-        res.json({ success: true, lang, ...(await subs.search({ file: subsFile(req.query.path), lang })), quota: subs.quota });
-    } catch (err) { subsError(res, err); }
-});
-app.post('/api/subs/download', async (req, res) => {
-    try {
-        const b = req.body || {};
-        const lang = subsLang(b.lang);
-        if (!lang) throw new OsError('BAD_INPUT', 'Dil tr veya en olmalı.');
-        res.json({ success: true, lang, ...(await subs.download({ fileId: b.fileId, file: subsFile(b.path), lang })) });
-    } catch (err) { subsError(res, err); }
-});
-// Kendiliğinden bul: ayardaki dil sırasıyla (ya da verilen tek dille) arar, en iyisini indirir
-app.post('/api/subs/auto', async (req, res) => {
-    try {
-        const b = req.body || {};
-        const one = subsLang(b.lang);
-        const got = await subs.autoFind(subsFile(b.path), one ? [one] : langOrder(ConfigManager.get('subtitleLang')));
-        res.json({ success: true, found: !!got, ...(got || {}) });
-    } catch (err) { subsError(res, err); }
-});
-
-app.get('/api/archive/search', async (req, res) => {
-    try {
-        const items = await ArchiveCatalog.search(String(req.query.q || ''));
-        res.json({ success: true, count: items.length, maxYear: ArchiveCatalog.MAX_YEAR, items });
-    } catch (err) { archiveError(res, err); }
-});
-
-app.get('/api/archive/resolve', async (req, res) => {
-    try {
-        res.json({ success: true, film: await ArchiveCatalog.resolve(String(req.query.id || '')) });
-    } catch (err) { archiveError(res, err); }
-});
+new CatalogRoutes(appContext).mount(app);
+new RecsRoutes(appContext).mount(app);
+new SubsRoutes(appContext).mount(app);
 
 // ═══════════════════════════════════════════════
 // API: Sunucu Günlüğü (Arayüzdeki "Günlük" çekmecesi için)
@@ -2970,17 +1943,25 @@ app.get('/api/logs', (req, res) => {
 // ═══════════════════════════════════════════════
 // API: Sistem Durumu (FFmpeg, yt-dlp, encoder, TV)
 // ═══════════════════════════════════════════════
+// Chrome/Edge eklentisinin klasörü ("Paketlenmemiş öğe yükle" ile seçilir)
+app.get('/api/extension/info', (req, res) => {
+    const dir = path.join(__dirname, 'tarayici-eklentisi');
+    let version = '';
+    try { version = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')).version; } catch (e) { }
+    res.json({ success: true, dir, version });
+});
+
 app.get('/api/health', (req, res) => {
     // Şifre açıkken girişsiz cihaz sadece "SunGate burada" bilgisini alır (telefon uygulaması bilgisayarı böyle bulur)
     if (Auth.enabled && !Auth.ok(req)) return res.json({ success: true, app: 'sungate', auth: 'required' });
-    const tvIp = global.LAST_TV_IP || ConfigManager.get('defaultTvIp') || '';
-    const devices = NetworkUtils.getDiscoveredDevices();
+    const tvIp = tvService.resolveIp('');
+    const devices = tvService.devices();
     const now = Date.now();
     const tvDevice = devices.find(d => d.ip === tvIp) || devices[0] || null;
     res.json({
         success: true,
         server: {
-            localIp: NetworkUtils.getLocalIp(tvIp || null),
+            localIp: tvService.localIpFor(tvIp || null),
             port: Number(PORT),
             node: process.version,
             uptimeSec: Math.round(process.uptime())
@@ -3003,11 +1984,11 @@ app.get('/api/health', (req, res) => {
         },
         hls: { running: transcodeEngine.isHlsRunning() },
         torrent: { active: !!torrentEngine.getStatus() },
-        playback: playbackView(),
+        playback: playbackService.view(),
         recording: recorder.status(),
         slideshow: SlideShow.status(),
         favoritesVersion: favorites.version,
-        sleep: sleepState()
+        sleep: sleepService.state()
     });
 });
 
@@ -3023,8 +2004,9 @@ const ytCast = new YouTubeCast({
     port: PORT,
     dialPort: Number(process.env.SUNGATE_DIAL_PORT) || 8009,
     name: 'SunGate',
-    getPlayback: () => AppState.currentPlayback,
-    positionOf: (pb) => playbackPosition(pb)
+    getPlayback: () => playbackService.current,
+    positionOf: (pb) => playbackService.position(pb),
+    handlers: { '/api/cast': (body) => castService.cast(body), '/api/seek': (body) => seekService.seek(body) }
 });
 async function applyYtCast() {
     const want = ConfigManager.get('youtubeCast') !== false && !process.env.SUNGATE_NO_YTCAST;
@@ -3076,6 +2058,8 @@ app.use((err, req, res, next) => {
 const server = app.listen(PORT, () => {
     // Şifreleme motorunu doğrula
     const cryptoOk = Crypto.selfTest();
+    // FFmpeg özelliklerini arka planda öğren (ilk yayında takılmasın)
+    TranscodeEngine.warmUp().catch(() => { });
 
     Logger.success('SERVER', `
   ╔═══════════════════════════════════════════════╗
@@ -3085,11 +2069,11 @@ const server = app.listen(PORT, () => {
   ║   🌐  http://localhost:${PORT}                  ║
   ║   📺  Hedef: Sungate VIP Star Plus HD         ║
   ║   🔌  Mod: TELEFON BAĞLANTISIZ (Dinamik XOR)  ║
-  ║   🎮  Kumanda: ${Object.keys(NetworkUtils.IR_COMMANDS).length} IR komutu hazır              ║
+  ║   🎮  Kumanda: ${tvService.commands().length} IR komutu hazır              ║
   ║   🔐  Crypto: ${cryptoOk ? '✅ Sağlıklı' : '❌ HATALI!'}                        ║
   ║                                               ║
   ╚═══════════════════════════════════════════════╝
-  📱  Telefondan açmak için: http://${NetworkUtils.getLocalIp(ConfigManager.get('defaultTvIp') || null)}:${PORT}
+  📱  Telefondan açmak için: http://${tvService.localIpFor(ConfigManager.get('defaultTvIp') || null)}:${PORT}
   `);
     applyYtCast().catch(e => Logger.warn('YTCAST', `YouTube yansıtma başlatılamadı: ${e.message}`));
 });
@@ -3108,14 +2092,18 @@ server.on('error', (err) => {
 });
 
 // ─── Graceful Shutdown (Temiz Kapanış) ───
-process.on('SIGINT', () => {
-    Logger.warn('SERVER', '🛑 Kapatılma sinyali alındı (CTRL+C). Açık bağlantılar koparılıyor...');
-    try { saveResume(); resumeStore.saveNow(); } catch (e) { }
-    // server.close() açık kalan video stream bağlantılarının bitmesini bekler.
-    // Video uzun bir dosya olduğu için bu işlem sonsuza kadar sürebilir.
-    // Bu yüzden direkt force exit atıyoruz:
-    process.exit(0);
-});
+// CTRL+C, pencere kapatma (SIGHUP) ve sistem kapanışı (SIGTERM): önce kayıtlar yazılır, sonra çıkılır.
+// (FFmpeg'leri TranscodeEngine kendi dinleyicisinde kapatır; çıkışı burası yapar.)
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+    process.on(sig, () => {
+        Logger.warn('SERVER', `🛑 Kapatılma sinyali alındı (${sig === 'SIGINT' ? 'CTRL+C' : sig}). Açık bağlantılar koparılıyor...`);
+        try { saveResume(); } catch (e) { }
+        try { resumeStore.saveNow(); } catch (e) { }
+        try { watchStats.saveNow(); } catch (e) { }
+        // server.close() açık kalan video bağlantılarının bitmesini bekler (film boyunca sürebilir): doğrudan çık
+        process.exit(0);
+    });
+}
 
 // ─── Yakalanamayan Hata Güvenlik Ağı ───
 process.on('uncaughtException', (err) => {

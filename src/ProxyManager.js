@@ -10,6 +10,7 @@
 const https = require('https');
 const http = require('http');
 const Logger = require('./Logger');
+const MediaHeaders = require('./MediaHeaders');
 
 class ProxyManager {
     /**
@@ -112,9 +113,10 @@ class ProxyManager {
      */
     _pipeStream(targetUrl, req, res) {
         const options = {
-            headers: {
+            // Tarayıcı eklentisinin bildirdiği gerçek başlıklar (oturum çerezi vb.) varsa eklenir
+            headers: MediaHeaders.merge({
                 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-            }
+            }, targetUrl)
         };
 
         // TV ileri/geri sarma isteyebilir (Range header)

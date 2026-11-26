@@ -128,4 +128,22 @@ function isLoopback(addr) {
     return ip === '127.0.0.1' || ip === '::1';
 }
 
-module.exports = { isPrivateHost, isLanAddress, isTrustedHost, signPath, verifyPath, hashPin, checkPin, sessionToken, LoginLimiter, isLoopback };
+/**
+ * İstek SunGate panelinin kendisinden değil, başka bir siteden (yer imi, herhangi bir sayfa) ya da
+ * tarayıcı eklentisinden mi geliyor? Böyle istekler sadece internet linki gönderebilir; bilgisayardaki
+ * dosyaları açtıramaz, kayıtlı TV adresini değiştiremez.
+ * Origin başlığı yoksa tarayıcı dışı bir istemcidir (telefon uygulaması, curl) → yabancı sayılmaz.
+ */
+function isForeignRequest(req) {
+    const h = (req && req.headers) || {};
+    if (h['x-sungate-client'] === 'userscript' || h['x-sungate-client'] === 'extension') return true;
+    if (!h.origin) return false;
+    try { return new URL(h.origin).host !== h.host; } catch (e) { return true; }
+}
+
+/** http:// veya https:// ile başlayan link mi (yerel dosya yolu, file://, data: değil) */
+function isWebUrl(u) {
+    return typeof u === 'string' && /^https?:\/\/\S/i.test(u.trim());
+}
+
+module.exports = { isForeignRequest, isWebUrl, isPrivateHost, isLanAddress, isTrustedHost, signPath, verifyPath, hashPin, checkPin, sessionToken, LoginLimiter, isLoopback };

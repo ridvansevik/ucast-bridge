@@ -1,5 +1,7 @@
 /**
- * VideoSniffer — Puppeteer Bot ile Web Sitelerinden Video Yakalama
+ * VideoSniffer — Görünmez tarayıcıyla (Puppeteer) web sitelerinden video yakalama.
+ * Yedek yoldur: en iyi sonuç tarayıcı eklentisiyle alınır (tarayici-eklentisi/), çünkü video
+ * orada gerçek tarayıcıda, gerçek tıklamayla oynar.
  * 
  * Verilen bir web sitesine görünmez (headless) tarayıcıyla girer,
  * ağ trafiğini dinler ve .m3u8 / .mp4 gibi video akışlarını yakalar.
@@ -9,7 +11,12 @@ const puppeteer = require('puppeteer-extra');
 const StealthPlugin = require('puppeteer-extra-plugin-stealth');
 puppeteer.use(StealthPlugin());
 
+const fs = require('fs');
+const path = require('path');
 const Logger = require('./Logger');
+const MediaHeaders = require('./MediaHeaders');
+// Adres tanıma ve puanlama kuralları tarayıcı eklentisiyle ortak
+const Detect = require('../tarayici-eklentisi/detect.js');
 
 class VideoSniffer {
     /**
@@ -102,146 +109,170 @@ class VideoSniffer {
     }
 
     /**
+     * Bilgisayarda yüklü Chrome/Edge (varsa). Puppeteer'ın kendi Chromium'u bazı video
+     * biçimlerini (H.264/AAC) oynatamaz ve sitelerce daha kolay bot olarak tanınır.
+     * @returns {string|null}
+     */
+    static findBrowser() {
+        const la = process.env.LOCALAPPDATA || '';
+        const list = [
+            process.env.SUNGATE_BROWSER,
+            'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+            'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+            la && path.join(la, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+            'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+            'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+            '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+            '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/microsoft-edge'
+        ];
+        return list.find(p => p && fs.existsSync(p)) || null;
+    }
+
+    /**
      * Web sitesine görünmez tarayıcıyla girer ve video akışını yakalar.
-     * 
+     * Sayfanın, gömülü oynatıcıların (iframe) ve Web Worker'ların ağ trafiğini dinler; bulunan
+     * adayları puanlar (yayın listesi > dosya, reklam/önizleme elenir) ve en olasısını döndürür.
+     * Bulunan videonun alan adı için tarayıcının çerezleri MediaHeaders'a yazılır (sunucu da kullanır).
+     *
      * @param {string} url - Ziyaret edilecek web sitesi
      * @param {number} [timeout] - Maksimum bekleme süresi (ms)
      * @param {string} [referer] - Sayfa gömülü bir oynatıcıysa ana sayfanın adresi
-     * @returns {Promise<string|null>} Bulunan video URL'si veya null
+     * @returns {Promise<{url: string, referer: string, kind: string}|null>}
      */
     async sniff(url, timeout, referer) {
         const timeoutMs = timeout || this.timeout;
-        Logger.info('SNIFFER', `🤖 Puppeteer Bot Başlatılıyor: Hedef -> ${url}`);
+        const exe = VideoSniffer.findBrowser();
+        Logger.info('SNIFFER', `🤖 Görünmez tarayıcı başlatılıyor (${exe ? path.basename(exe) : 'dahili Chromium'}): ${url}`);
+        const args = [
+            '--no-sandbox', '--disable-setuid-sandbox',
+            '--disable-web-security', '--disable-features=IsolateOrigins,site-per-process',
+            '--autoplay-policy=no-user-gesture-required', '--mute-audio'
+        ];
+        let browser;
+        try {
+            browser = await puppeteer.launch({ headless: true, executablePath: exe || undefined, args });
+        } catch (e) {
+            if (!exe) throw e;
+            Logger.warn('SNIFFER', `Yüklü tarayıcı açılamadı (${e.message}); dahili Chromium deneniyor.`);
+            browser = await puppeteer.launch({ headless: true, args });
+        }
 
-        const browser = await puppeteer.launch({
-            headless: true,
-            args: [
-                '--no-sandbox',
-                '--disable-setuid-sandbox',
-                '--disable-web-security',
-                '--disable-features=IsolateOrigins,site-per-process'
-            ]
-        });
+        /** @type {{url: string, kind: string, size: number, referer: string, at: number}[]} */
+        const found = [];
+        let firstAt = 0;
+        const add = (u, kind, info = {}) => {
+            if (!kind || kind === 'seg' || kind === 'sub') return;
+            const old = found.find(f => f.url === u);
+            if (old) { if (info.size) old.size = info.size; return; }
+            found.push({ url: u, kind, size: info.size || 0, referer: info.referer || '', at: Date.now() });
+            Logger.info('SNIFFER', `🎯 Aday (${kind}${info.size ? `, ${Math.round(info.size / 1048576)} MB` : ''}): ${u.slice(0, 160)}`);
+            if (!firstAt) firstAt = Date.now();
+        };
+        const best = () => Detect.rank(found).find(f => Detect.score(f) > 5) || null;
+        const frameUrl = (req) => { try { const f = req.frame(); return f ? f.url() : ''; } catch (e) { return ''; } };
 
-        return new Promise(async (resolve) => {
-            try {
-                const page = await browser.newPage();
-                await page.setUserAgent(this.userAgent);
-                await page.setRequestInterception(true);
-
-                let videoFound = false;
-
-                // Ağ trafiği dinleyicisi
-                // Tarayıcı kapandıktan sonra gelen isteklerde continue() hata fırlatır; yut
-                const safeContinue = (request) => { try { request.continue().catch(() => {}); } catch (e) { } };
-                // Sadece adresin YOL kısmının uzantısına bak (sorgu parametreleri ve alan adı değil):
-                // eskiden ".ts" araması "tsyndicate.com" gibi reklam alan adlarını da yakalıyordu.
-                const isVideoRequest = (rawUrl) => {
-                    try {
-                        const u = new URL(rawUrl);
-                        if (!/^https?:$/.test(u.protocol)) return false;
-                        const p = u.pathname.toLowerCase();
-                        if (/\.(m3u8|mp4|mkv|webm)$/.test(p)) return true;
-                        // .ts parçaları tek başına yakalanmaz (liste değil); sadece m3u8 yoksa son çare
-                        return false;
-                    } catch (e) { return false; }
-                };
-
-                page.on('request', request => {
-                    if (videoFound) { safeContinue(request); return; }
-
-                    const reqUrl = request.url();
-                    if (isVideoRequest(reqUrl) && !/google-analytics|doubleclick|googlesyndication|\/ads?\//i.test(reqUrl)) {
-                        Logger.success('SNIFFER', `🎯 Sayfada video bulundu: ${reqUrl.slice(0, 160)}`);
-                        videoFound = true;
-                        browser.close().catch(() => {});
-                        resolve(reqUrl);
-                    }
-
-                    safeContinue(request);
-                });
-
-                // İçeriğe göre tanıma: adı .m3u8/.mp4 ile bitmeyen listeler (ör. /stream/abc?token=…)
-                // içerik tipinden (mpegurl/dash) veya içeriğin "#EXTM3U" ile başlamasından anlaşılır.
-                const found = (u, why) => {
-                    if (videoFound) return;
-                    Logger.success('SNIFFER', `🎯 Sayfada video bulundu (${why}): ${u.slice(0, 160)}`);
-                    videoFound = true;
-                    browser.close().catch(() => {});
-                    resolve(u);
-                };
-                page.on('response', async (response) => {
-                    if (videoFound) return;
-                    try {
-                        const u = response.url();
-                        if (!/^https?:/i.test(u) || /google-analytics|doubleclick|googlesyndication|\/ads?\//i.test(u)) return;
-                        if (/\.(js|mjs|css|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|html?)(\?|$)/i.test(u)) return;
-                        const ct = (response.headers()['content-type'] || '').toLowerCase();
-                        if (/mpegurl|dash\+xml/.test(ct)) return found(u, 'içerik tipi');
-                        const len = Number(response.headers()['content-length'] || 0);
-                        if ((!ct || /text\/plain|octet-stream|application\/json/.test(ct)) && (!len || len < 3e6) && response.status() < 300) {
-                            const text = await response.text().catch(() => '');
-                            if (/^\s*#EXTM3U/.test(text.slice(0, 200))) found(u, 'içerik');
-                        }
-                    } catch (e) { /* tarayıcı kapanmış olabilir */ }
-                });
-
-                // Zaman aşımı
-                setTimeout(async () => {
-                    if (!videoFound) {
-                        Logger.warn('SNIFFER', `⏱️ Bot zaman aşımına uğradı (${timeoutMs / 1000}s). Video bulunamadı.`);
-                        await browser.close().catch(() => {});
-                        resolve(null);
-                    }
-                }, timeoutMs);
-
-                // Sayfaya git
-                Logger.info('SNIFFER', '🌐 Sayfa yükleniyor... Ağ dinleniyor...');
-                const gotoOpts = { waitUntil: 'domcontentloaded', timeout: timeoutMs };
-                if (referer && /^https?:\/\//i.test(referer)) gotoOpts.referer = referer;
-                await page.goto(url, gotoOpts).catch(() => {});
-
-                // Popup engelleyici: Yeni açılan sekmeleri anında kapat
-                browser.on('targetcreated', async (target) => {
-                    if (target.type() === 'page') {
-                        const newPage = await target.page();
-                        if (newPage && newPage !== page) {
-                            Logger.info('SNIFFER', '🚫 Reklam/Popup sekmesi engellendi.');
-                            await newPage.close();
-                        }
-                    }
-                });
-
-                // Video oynatma hilesi: Iframeler dahil tüm video etiketlerini bul ve oynat
+        try {
+            const page = await browser.newPage();
+            // Reklam sekmeleri: açılır açılmaz kapat (sayfaya gitmeden önce kurulmalı)
+            browser.on('targetcreated', async (target) => {
                 try {
-                    // Sayfanın ortasına birkaç kez tıkla (Play butonuna basmak ve popupları tetikleyip kapatmak için)
-                    const { width, height } = await page.viewport();
-                    for(let i=0; i<3; i++) {
-                        await page.mouse.click(width / 2, height / 2);
-                        await new Promise(r => setTimeout(r, 1000));
-                    }
+                    if (target.type() !== 'page') return;
+                    const p = await target.page();
+                    if (p && p !== page) { Logger.info('SNIFFER', '🚫 Reklam/açılır sekme kapatıldı.'); await p.close(); }
+                } catch (e) { /* zaten kapanmış */ }
+            });
 
-                    // Tüm iframe'ler içinde gez
-                    for (const frame of page.frames()) {
-                        await frame.evaluate(() => {
-                            const vids = document.querySelectorAll('video');
-                            vids.forEach(v => {
-                                v.muted = true;
-                                v.play().catch(() => {});
-                            });
-                            // Oynat tuşuna basmayı dene
-                            const playBtns = document.querySelectorAll('.play-btn, .vjs-big-play-button, .jw-display-icon-display, button');
-                            playBtns.forEach(b => b.click());
-                        }).catch(() => {});
+            page.on('request', (req) => {
+                const u = req.url();
+                const k = Detect.classifyUrl(u);
+                if (k) add(u, k, { referer: req.headers().referer || frameUrl(req) });
+            });
+            page.on('response', async (res) => {
+                try {
+                    const u = res.url();
+                    if (!/^https?:/i.test(u)) return;
+                    const h = res.headers();
+                    const ct = (h['content-type'] || '').toLowerCase();
+                    let len = Number(h['content-length'] || 0);
+                    const cr = /\/(\d+)\s*$/.exec(h['content-range'] || '');
+                    if (cr) len = Number(cr[1]);
+                    const req = res.request();
+                    const ref = req.headers().referer || frameUrl(req);
+                    const k = Detect.classifyUrl(u) || Detect.classifyType(u, ct);
+                    if (k) { add(u, k, { size: k === 'file' ? len : 0, referer: ref }); return; }
+                    // Adı .m3u8 olmayan listeler (ör. /stream/abc?token=…): içerik "#EXTM3U" ile başlar
+                    if (/\.(js|mjs|css|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|html?)(\?|$)/i.test(u) || /googlesyndication|doubleclick/i.test(u)) return;
+                    if ((!ct || /text\/plain|octet-stream|application\/json/.test(ct)) && (!len || len < 3e6) && res.status() < 300) {
+                        const text = await res.text().catch(() => '');
+                        if (/^\s*#EXTM3U/.test(text.slice(0, 200))) add(u, 'hls', { referer: ref });
                     }
-                } catch (e) {}
+                } catch (e) { /* tarayıcı kapanmış olabilir */ }
+            });
+            // Web Worker içinden yapılan istekler (bazı oynatıcılar listeyi orada indirir)
+            page.on('workercreated', (w) => {
+                try {
+                    const c = w.client;
+                    c.on('Network.responseReceived', (e) => {
+                        const r = e.response || {};
+                        const k = Detect.classifyUrl(r.url) || Detect.classifyType(r.url, r.mimeType);
+                        if (k) add(r.url, k, { size: k === 'file' ? Number((r.headers || {})['content-length']) || 0 : 0, referer: w.url() });
+                    });
+                    c.send('Network.enable').catch(() => { });
+                } catch (e) { /* bu sürümde worker ağı izlenemiyor */ }
+            });
 
-            } catch (error) {
-                Logger.error('SNIFFER', '❌ Bot hatası:', error);
-                await browser.close().catch(() => {});
-                resolve(null);
+            const gotoOpts = { waitUntil: 'domcontentloaded', timeout: timeoutMs };
+            if (referer && /^https?:\/\//i.test(referer)) gotoOpts.referer = referer;
+            const deadline = Date.now() + timeoutMs;
+            await page.goto(url, gotoOpts).catch(() => { });
+
+            // Oynatıcıyı başlatmayı dene: videolar sessizde oynatılır, bilinen "oynat" düğmelerine basılır.
+            // (Eskiden sayfadaki TÜM düğmelere basılıyordu: çerez/abonelik/çıkış düğmeleri de dahil.)
+            const nudge = async () => {
+                try {
+                    const vp = page.viewport() || { width: 800, height: 600 };
+                    await page.mouse.click(vp.width / 2, vp.height / 2).catch(() => { });
+                } catch (e) { /* sayfa kapandı */ }
+                for (const frame of page.frames()) {
+                    await frame.evaluate(() => {
+                        document.querySelectorAll('video').forEach(v => { v.muted = true; v.play().catch(() => { }); });
+                        const sel = '.vjs-big-play-button, .jw-display-icon-display, .jw-icon-display, .plyr__control--overlaid, .fp-play, .play-button, .play-btn, .btn-play, .playbtn, #play, .mejs__overlay-button, [aria-label="Play"], [aria-label="Oynat"], [title="Play"]';
+                        document.querySelectorAll(sel).forEach(b => { try { b.click(); } catch (e) { } });
+                    }).catch(() => { });
+                }
+            };
+
+            let tries = 0, nextNudge = Date.now();
+            while (Date.now() < deadline) {
+                const b = best();
+                // Yayın listesi bulunduysa hemen; sadece dosya bulunduysa liste için 3 sn daha bekle
+                if (b && (b.kind !== 'file' || Date.now() - firstAt > 3000)) break;
+                if (!b && tries < 5 && Date.now() >= nextNudge) { tries++; nextNudge = Date.now() + 2500; await nudge(); }
+                await new Promise(r => setTimeout(r, 250));
             }
-        });
+
+            const pick = best();
+            if (!pick) {
+                Logger.warn('SNIFFER', `⏱️ ${Math.round(timeoutMs / 1000)} sn içinde video bulunamadı${found.length ? ` (${found.length} aday reklam/önizleme sayıldı)` : ''}.`);
+                return null;
+            }
+            Logger.success('SNIFFER', `🎯 Seçilen video (${pick.kind}): ${pick.url.slice(0, 160)}`);
+            // Sunucu bu adrese giderken tarayıcının çerezini ve kimliğini kullansın
+            try {
+                const cookies = await page.cookies(pick.url);
+                const ua = await page.evaluate(() => navigator.userAgent).catch(() => '');
+                const h = { 'user-agent': String(ua).replace('HeadlessChrome', 'Chrome') };
+                if (cookies.length) h.cookie = cookies.map(c => `${c.name}=${c.value}`).join('; ');
+                if (pick.referer) h.referer = pick.referer;
+                MediaHeaders.set({ [new URL(pick.url).hostname]: h });
+            } catch (e) { /* çerez alınamadı: sorun değil */ }
+            return { url: pick.url, kind: pick.kind, referer: pick.referer || url };
+        } catch (error) {
+            Logger.error('SNIFFER', '❌ Bot hatası:', error);
+            return null;
+        } finally {
+            await browser.close().catch(() => { });
+        }
     }
 }
 

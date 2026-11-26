@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <title>SunGate Cast</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="head">
+    <img src="icon.png" alt="" class="logo">
+    <b>SunGate <span>Cast</span></b>
+    <span class="srv" id="srv" title="Sunucu durumu"><i></i><span id="srv-text">bağlanıyor…</span></span>
+  </header>
+
+  <main>
+    <label class="field">
+      <span>TV'de görünecek ad</span>
+      <input id="title" type="text" maxlength="150" spellcheck="false">
+    </label>
+
+    <p class="warn" id="drm" hidden>Bu sayfadaki video kopya korumalı (DRM). Korumalı videolar teknik olarak TV'ye aktarılamaz.</p>
+
+    <section class="list" id="list-box">
+      <div class="list__head"><span>Sayfada bulunan videolar</span><button id="clear" type="button" class="link" title="Listeyi temizle">temizle</button></div>
+      <div id="list"></div>
+      <p class="empty" id="empty">Henüz video bulunamadı. Sayfadaki videoyu <b>oynatmaya başlatın</b>; oynayınca burada görünür.</p>
+    </section>
+
+    <div class="opts">
+      <label class="field field--half"><span>Kalite</span>
+        <select id="quality">
+          <option value="">Otomatik</option>
+          <option value="1080p">1080p</option>
+          <option value="720p">720p</option>
+          <option value="480p">480p</option>
+        </select>
+      </label>
+      <label class="field field--half" id="audio-wrap" hidden><span>Ses</span>
+        <select id="audio"></select>
+      </label>
+      <label class="field field--half" id="sub-wrap" hidden><span>Altyazı</span>
+        <select id="sub"><option value="">Yok</option></select>
+      </label>
+    </div>
+    <p class="hint" id="sub-partial" hidden>Bulunan altyazı sadece ekrandaki yazıların çevirisi (konuşmalar yok). Sitedeki oynatıcıda başka bir Türkçe altyazı seçeneği varsa onu açın.</p>
+    <p class="hint" id="sub-hint" hidden>Altyazı bulunamadı. Sitedeki oynatıcıda istediğiniz altyazıyı bir kez açın; eklenti yakalar ve burada listeler.</p>
+    <label class="check" id="resume-wrap" hidden><input type="checkbox" id="resume" checked> <span id="resume-text">Sayfadaki dakikadan devam et</span></label>
+
+    <button class="btn btn--primary" id="go" type="button" disabled>TV'de aç</button>
+    <button class="btn btn--ghost" id="go-page" type="button" title="Sunucu sayfayı kendisi çözer (önce yt-dlp, olmazsa görünmez tarayıcı)">Sayfa linkini gönder</button>
+    <p class="status" id="status" hidden></p>
+
+    <div class="remote" aria-label="TV kumandası">
+      <button type="button" data-cmd="pause" title="Duraklat / devam">⏯</button>
+      <button type="button" data-cmd="stop" title="Durdur">⏹</button>
+      <button type="button" data-cmd="volume_down" title="Ses −">🔉</button>
+      <button type="button" data-cmd="volume_up" title="Ses +">🔊</button>
+    </div>
+
+    <details class="settings">
+      <summary>Ayarlar</summary>
+      <label class="field"><span>SunGate sunucu adresi</span>
+        <input id="server" type="url" placeholder="http://localhost:3000" spellcheck="false"></label>
+      <label class="field"><span>Panel şifresi (açıksa)</span>
+        <input id="pin" type="password" autocomplete="off" placeholder="SunGate panelindeki şifre"></label>
+      <p class="hint">SunGate bu bilgisayarda çalışıyorsa varsayılan doğrudur. Başka bilgisayardaysa onun adresini yazın (ör. http://192.168.1.20:3000).</p>
+    </details>
+  </main>
+  <script src="detect.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

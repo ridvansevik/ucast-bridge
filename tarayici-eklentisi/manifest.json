@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "SunGate Cast",
+  "version": "1.0.0",
+  "description": "İzlediğin sayfadaki videoyu bulur ve SunGate ile TV'de açar. Sekmenin tüm ağ trafiğini (gömülü oynatıcılar dahil) izler.",
+  "permissions": ["webRequest", "tabs", "storage"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js" },
+  "action": {
+    "default_title": "SunGate Cast: videoyu TV'de aç",
+    "default_popup": "popup.html",
+    "default_icon": { "16": "icon.png", "32": "icon.png", "48": "icon.png", "128": "icon.png" }
+  },
+  "icons": { "16": "icon.png", "48": "icon.png", "128": "icon.png" },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["page-hook.js"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_about_blank": true,
+      "world": "MAIN"
+    },
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_about_blank": true
+    }
+  ]
+}

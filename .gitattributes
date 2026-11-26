@@ -1,0 +1,14 @@
+# Metin dosyaları depoda LF tutulur; Windows betikleri her yerde CRLF olmalı
+# (GitHub "Download ZIP" ile indirilen .bat dosyaları LF olursa goto/etiketler bozulur)
+* text=auto
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.vbs text eol=crlf
+
+# İkili dosyalar
+*.apk binary
+*.mp4 binary
+*.png binary
+*.jpg binary
+*.ico binary
+*.exe binary

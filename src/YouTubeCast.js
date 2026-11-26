@@ -38,7 +38,9 @@ function volumeSteps(from, to) {
 class YouTubeCast {
     /**
      * @param {{ port: number, dialPort?: number, name?: string,
-     *           getPlayback: () => object|null, positionOf: (pb: object) => number }} opts
+     *           getPlayback: () => object|null, positionOf: (pb: object) => number,
+     *           handlers?: Record<string, (body: object) => Promise<object>> }} opts
+     *   handlers: uç yerine doğrudan çağrılacak hizmetler ('/api/cast', '/api/seek'); verilmeyen uçlar HTTP ile çağrılır
      */
     constructor(opts) {
         this.opts = opts;
@@ -50,6 +52,8 @@ class YouTubeCast {
     }
 
     async api(pathname, body) {
+        const direct = this.opts.handlers && this.opts.handlers[pathname];
+        if (direct) return direct(body || {});
         const r = await fetch(`http://127.0.0.1:${this.opts.port}${pathname}`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body || {}), signal: AbortSignal.timeout(180000)

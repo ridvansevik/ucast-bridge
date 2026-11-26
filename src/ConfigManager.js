@@ -34,7 +34,9 @@ class ConfigManager {
         osUser: '',              // isteğe bağlı: kullanıcı adı / şifre (günlük indirme hakkı artar)
         osPass: '',
         subtitleLang: 'tr',      // 'tr' | 'en' | 'tr,en' (Türkçe yoksa İngilizce) | 'en,tr'
-        subtitleAutoFind: true   // yanında altyazı olmayan filmde internetten kendiliğinden bul
+        subtitleAutoFind: true,  // yanında altyazı olmayan filmde internetten kendiliğinden bul
+        // ── TV rehberi (XMLTV) ── '' = kapalı. Varsayılan: epgshare01 Türkiye rehberi (günde bir güncellenir)
+        epgUrl: 'https://epgshare01.online/epgshare01/epg_ripper_TR1.xml.gz'
     };
 
     /** Bilgisayardaki dosyanın gönderim yöntemi (boşsa FFmpeg ayarından türetilir) */
@@ -84,7 +86,7 @@ class ConfigManager {
         const pending = {};
         const VALID_KEYS = ['serverPort', 'defaultTvIp', 'defaultQuality', 'defaultEncoder', 'defaultMode', 'useFfmpeg', 'normalizeAudio', 'autoUpdateYtdlp', 'recordMaxGb', 'autoNextEpisode', 'youtubeCast',
             'localMode', 'localQuality', 'preferAudio', 'autoSubtitle', 'autoResume', 'autoSkipIntro', 'tmdbKey', 'libraryFolders',
-            'osKey', 'osUser', 'osPass', 'subtitleLang', 'subtitleAutoFind'];
+            'osKey', 'osUser', 'osPass', 'subtitleLang', 'subtitleAutoFind', 'epgUrl'];
         
         for (const [key, value] of Object.entries(newConfig)) {
             if (!VALID_KEYS.includes(key)) continue; // Bilinmeyen anahtarları yok say
@@ -125,6 +127,10 @@ class ConfigManager {
             if (key === 'osPass') {
                 finalValue = String(value || '');
                 if (finalValue.length > 200) throw new Error('OpenSubtitles şifresi çok uzun.');
+            }
+            if (key === 'epgUrl') {
+                finalValue = String(value || '').trim();
+                if (finalValue && (!/^https?:\/\/\S+$/i.test(finalValue) || finalValue.length > 500)) throw new Error('TV rehberi adresi http:// veya https:// ile başlamalı.');
             }
             if (key === 'subtitleLang' && !['tr', 'en', 'tr,en', 'en,tr'].includes(value)) throw new Error(`Geçersiz altyazı dili: ${value}`);
             if (key === 'libraryFolders') {

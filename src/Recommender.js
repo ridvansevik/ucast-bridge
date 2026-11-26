@@ -215,7 +215,7 @@ class Recommender {
     _libItem(g, resumeMap) {
         const t = g.tmdb;
         const watchedOf = (p) => this.watched.get(p);
-        let play = g.files[0], resume = null, watchedCount = 0;
+        let play = g.files[0], resume = null, watchedCount = 0, activeAt = 0;
         if (g.kind === 'tv') {
             // Yarım kalan en son bölüm; yoksa izlenen son bölümden sonraki; yoksa ilk bölüm
             let lastResume = null, lastDone = -1;
@@ -224,6 +224,7 @@ class Recommender {
                 if (r && (!lastResume || r.updatedAt > lastResume.r.updatedAt)) lastResume = { f, r };
                 const w = watchedOf(f.path);
                 if (w && w.done) { watchedCount++; lastDone = Math.max(lastDone, i); }
+                activeAt = Math.max(activeAt, (r && r.updatedAt) || 0, (w && w.at) || 0);
             });
             if (lastResume) { play = lastResume.f; resume = { pos: lastResume.r.pos, duration: lastResume.r.duration }; }
             else if (lastDone >= 0) play = g.files[Math.min(lastDone + 1, g.files.length - 1)];
@@ -250,6 +251,9 @@ class Recommender {
             play: { path: play.path, label: g.kind === 'tv' ? epLabel(play) : '' },
             episodes: g.kind === 'tv' ? g.files.length : 0,
             resume, watched,
+            // Ana sayfa "Sıradaki bölümler": başlanmış dizi ve en son ne zaman izlendiği
+            started: g.kind === 'tv' ? watchedCount > 0 || !!resume : false,
+            activeAt,
             addedAt: g.addedAt
         };
     }
@@ -368,7 +372,7 @@ class Recommender {
     async title(type, id) {
         const d = await this.tmdb.details(type, id);
         const local = await this._localIndex();
-        const { recs, ...rest } = d;
+        const { recs: _recs, ...rest } = d; // öneriler ayrıntı penceresinde gönderilmez
         return this._withLocal(rest, local, { watched: this._doneSet().has(tkey(d)) });
     }
 

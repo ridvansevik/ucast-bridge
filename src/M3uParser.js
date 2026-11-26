@@ -50,6 +50,7 @@ class M3uParser {
             const channels = parsed.items.map(item => ({
                 name: item.name || 'İsimsiz Kanal',
                 logo: item.tvg?.logo || null,
+                tvgId: item.tvg?.id || undefined,
                 group: item.group?.title || 'Diğer',
                 url: item.url
             }));

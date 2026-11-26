@@ -14,6 +14,7 @@ const { spawn, spawnSync } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const Logger = require('./Logger');
+const MediaHeaders = require('./MediaHeaders');
 const ConfigManager = require('./ConfigManager');
 
 /**
@@ -37,39 +38,6 @@ function killTree(proc, sync = false) {
     } else {
         try { proc.kill('SIGKILL'); } catch (e) { }
     }
-}
-
-// ─── Altyazı Zaman Kaydırma Yardımcısı ───
-function _shiftSubtitleTimestamps(text, shiftSeconds) {
-    const shiftMs = shiftSeconds * 1000;
-    const timestampRegex = /(\d{1,2}:)?(\d{2}):(\d{2})[.,](\d{3})/g;
-    
-    function parseTimestamp(match, hours, minutes, seconds, millis) {
-        const h = hours ? parseInt(hours.replace(':', '')) : 0;
-        const m = parseInt(minutes);
-        const s = parseInt(seconds);
-        const ms = parseInt(millis);
-        return h * 3600000 + m * 60000 + s * 1000 + ms;
-    }
-    
-    function formatTimestamp(totalMs, useDot) {
-        if (totalMs < 0) totalMs = 0;
-        const h = Math.floor(totalMs / 3600000);
-        totalMs %= 3600000;
-        const m = Math.floor(totalMs / 60000);
-        totalMs %= 60000;
-        const s = Math.floor(totalMs / 1000);
-        const ms = totalMs % 1000;
-        const sep = useDot ? '.' : ',';
-        return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}${sep}${String(ms).padStart(3, '0')}`;
-    }
-    
-    const isVTT = text.includes('WEBVTT') || text.includes('-->') && text.includes('.');
-    return text.replace(timestampRegex, (match, hours, minutes, seconds, millis) => {
-        const originalMs = parseTimestamp(match, hours, minutes, seconds, millis);
-        const shiftedMs = originalMs + shiftMs;
-        return formatTimestamp(shiftedMs, isVTT);
-    });
 }
 
 class TranscodeEngine {
@@ -205,6 +173,24 @@ class TranscodeEngine {
         return TranscodeEngine._encoderSupport;
     }
 
+    /**
+     * supportsReadRate cevabını sunucu açılırken arka planda öğrenir; böylece ilk yayında
+     * FFmpeg'e sorulurken sunucu (10 sn'ye kadar) takılmaz.
+     */
+    static warmUp() {
+        if (TranscodeEngine._readRate !== undefined) return Promise.resolve(TranscodeEngine._readRate);
+        return new Promise((resolve) => {
+            let out = '';
+            let p;
+            const done = (v) => { if (TranscodeEngine._readRate === undefined) TranscodeEngine._readRate = v; resolve(TranscodeEngine._readRate); };
+            try { p = spawn('ffmpeg', ['-hide_banner', '-h', 'full'], { windowsHide: true }); } catch (e) { return resolve(undefined); }
+            const timer = setTimeout(() => { try { p.kill(); } catch (e) { } resolve(undefined); }, 15000);
+            p.stdout.on('data', (d) => { if (out.length < 16 * 1048576) out += d; });
+            p.on('error', () => { clearTimeout(timer); resolve(undefined); }); // FFmpeg yoksa ilk yayında yine sorulur
+            p.on('close', () => { clearTimeout(timer); if (out) done(/readrate_initial_burst/.test(out)); else resolve(undefined); });
+        });
+    }
+
     /** FFmpeg -readrate_initial_burst (6.1+) destekliyor mu? (bir kez sorulur) */
     static supportsReadRate() {
         if (TranscodeEngine._readRate === undefined) {
@@ -243,9 +229,11 @@ class TranscodeEngine {
 
         process.on('exit', cleanup);
         // Windows'ta konsol penceresi X ile kapatılınca SIGHUP gelir; ffmpeg'ler yetim kalmasın
-        process.on('SIGHUP', () => { cleanup(); process.exit(0); });
-        process.on('SIGINT', () => { cleanup(); process.exit(0); });
-        process.on('SIGTERM', () => { cleanup(); process.exit(0); });
+        // Başka bir dinleyici (sunucunun kapanış kaydı: izleme geçmişi, istatistik) varsa çıkışı o yapar;
+        // burada hemen çıkılırsa o kayıtlar yazılmadan süreç kapanıyordu.
+        for (const sig of ['SIGHUP', 'SIGINT', 'SIGTERM']) {
+            process.on(sig, () => { cleanup(); if (process.listenerCount(sig) <= 1) process.exit(0); });
+        }
     }
 
     /**
@@ -254,7 +242,7 @@ class TranscodeEngine {
      * @param {number} [options.height=720] - Hedef çözünürlük (piksel)
      * @param {number} [options.fps=30] - Hedef kare hızı
      * @param {string} [options.maxrate='2000k'] - Maksimum veri hızı (Kasıntıyı önler)
-     * @param {string} [options.audioBitrate='128k'] - Ses veri hızı
+     * @param {string} [options.audioBitrate='192k'] - Ses veri hızı (FFmpeg'in AAC kodlayıcısı 128k'da tizleri yer yer kaybediyor)
      */
     constructor(options = {}) {
         TranscodeEngine._registerExitHooks();
@@ -262,7 +250,7 @@ class TranscodeEngine {
         this.height = options.height || 720;
         this.fps = options.fps || 30;
         this.maxrate = options.maxrate || '2000k';
-        this.audioBitrate = options.audioBitrate || '128k';
+        this.audioBitrate = options.audioBitrate || '192k';
         this.bufsize = options.bufsize || '4000k';
 
         // HLS oturum bilgileri
@@ -326,21 +314,19 @@ class TranscodeEngine {
         const isHttp = (url) => url && (url.startsWith('http://') || url.startsWith('https://'));
 
         // Gerçek bir tarayıcı gibi davranmak için tam HTTP başlıkları
-        let browserHeaders = 
-            'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36\r\n' +
-            'Accept: */*\r\n' +
-            'Accept-Language: en-US,en;q=0.9,tr;q=0.8\r\n' +
-            'Connection: keep-alive\r\n';
-
+        const hdr = {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'Accept': '*/*',
+            'Accept-Language': 'en-US,en;q=0.9,tr;q=0.8',
+            'Connection': 'keep-alive'
+        };
         // Dizipal vb. sitelerde hotlink korumasını (404/403 hatası) aşmak için referer şarttır.
         if (data.referer) {
-            try {
-                const origin = new URL(data.referer).origin;
-                browserHeaders += `Referer: ${data.referer}\r\nOrigin: ${origin}\r\n`;
-            } catch (e) {
-                browserHeaders += `Referer: ${data.referer}\r\n`;
-            }
+            hdr.Referer = String(data.referer).replace(/[\r\n]/g, '');
+            try { hdr.Origin = new URL(data.referer).origin; } catch (e) { }
         }
+        // Tarayıcı eklentisinin bildirdiği gerçek başlıklar (oturum çerezi vb.) varsayılanların yerine geçer
+        const browserHeaders = MediaHeaders.toFfmpeg(isHttp(data.video) ? MediaHeaders.merge(hdr, data.video) : hdr);
 
         // Eğer video bir ağ akışı ise kopmaları önlemek için reconnect ekle ve HTTP başlıklarını bas
         if (isHttp(data.video)) {
@@ -351,9 +337,11 @@ class TranscodeEngine {
                 '-reconnect_streamed', '1', 
                 '-reconnect_delay_max', '5'
             );
-            if (data.video.includes('.m3u8') || data.video.includes('m3u8')) {
+            if (data.isHls || data.video.includes('m3u8')) {
                 args.push('-extension_picky', '0', '-http_persistent', '0');
             }
+            // Adı .m3u8 olmayan, içerik tipi de belirsiz liste (ör. /stream?id=7): FFmpeg kendisi tanımaz
+            if (data.isHls && !data.video.includes('m3u8')) args.push('-f', 'hls');
         }
         
         // Kaldığın yerden devam etme (Fast seek)
@@ -369,15 +357,21 @@ class TranscodeEngine {
                 args.push('-ss', String(data.startTime));
             }
             if (isHttp(data.audio)) {
+                // Ses başka bir sunucudaysa o adrese ait çerez/Referer kullanılır
                 args.push(
-                    '-headers', browserHeaders,
+                    '-headers', MediaHeaders.toFfmpeg(MediaHeaders.merge(hdr, data.audio)),
                     '-rw_timeout', '15000000', // 15 saniye zaman aşımı
                     '-reconnect', '1', 
                     '-reconnect_streamed', '1', 
                     '-reconnect_delay_max', '5'
                 );
             }
-            args.push('-i', data.audio, '-map', '0:v', '-map', '1:a');
+            // Sitenin ayrı ses listesi (çok dilli filmlerde seçilen dil): adı .m3u8 olmasa da HLS
+            if (isHttp(data.audio) && (data.audioIsHls || data.audio.includes('m3u8'))) {
+                args.push('-extension_picky', '0', '-http_persistent', '0');
+                if (!data.audio.includes('m3u8')) args.push('-f', 'hls');
+            }
+            args.push('-i', data.audio, '-map', '0:v:0', '-map', '1:a:0');
         } else {
             // Ses ve görüntü tek dosyada.
             if (data.audioIndex !== undefined && data.audioIndex !== '') {
@@ -645,12 +639,14 @@ class TranscodeEngine {
         let lastDataAt = Date.now();
         let startedAt = Date.now();
         let restartTimer = null;
+        let waitingDrain = false;    // TV okumayı yavaşlattı (duraklatıldı/arabellek dolu): bu donma sayılmaz
 
         // Boş TS paketleri SADECE hiçbir FFmpeg çıktı yazmıyorken gönderilir
         // (ilk açılışta veya iki FFmpeg arasında). Akışın ortasına eklenirse 188 baytlık
         // paket hizası bozulur ve TV görüntüyü kaybeder.
         const keepAlive = setInterval(() => {
-            if (!closed && !currentHasOutput) res.write(nullPacket);
+            // TV okumuyorsa (arabelleği dolu) üst üste yazılıp bellek şişmesin
+            if (!closed && !currentHasOutput && !res.writableNeedDrain) res.write(nullPacket);
         }, 1000);
 
         const cleanupSubtitle = () => {
@@ -695,7 +691,8 @@ class TranscodeEngine {
                 // TV yavaş okuyorsa FFmpeg'i beklet (bellek şişmesin)
                 if (!res.write(chunk)) {
                     proc.stdout.pause();
-                    res.once('drain', () => proc.stdout.resume());
+                    waitingDrain = true;
+                    res.once('drain', () => { waitingDrain = false; lastDataAt = Date.now(); proc.stdout.resume(); });
                 }
             });
 
@@ -722,7 +719,8 @@ class TranscodeEngine {
 
         // Donma bekçisi: canlı yayında FFmpeg çalıştığı halde uzun süre veri üretmiyorsa yeniden başlat
         const watchdog = setInterval(() => {
-            if (closed || !isLive || !current) return;
+            // TV duraklatıldığında/arabelleği dolduğunda FFmpeg bilerek bekletilir: yeniden başlatılmaz
+            if (closed || !isLive || !current || waitingDrain) return;
             if (Date.now() - lastDataAt > STALL_MS && Date.now() - startedAt > STALL_MS) {
                 Logger.warn('FFMPEG', `Yayın ${Math.round(STALL_MS / 1000)} sn'dir veri üretmiyor (dondu). FFmpeg yeniden başlatılıyor…`);
                 killTree(current); // 'close' olayı yeniden başlatmayı yapar

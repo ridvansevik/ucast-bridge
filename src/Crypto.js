@@ -33,6 +33,7 @@
  * ═══════════════════════════════════════════════════════════════════
  */
 
+const nodeCrypto = require('crypto');
 class Crypto {
     static CHARSET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 
@@ -44,7 +45,7 @@ class Crypto {
         let key = '';
         const len = Crypto.CHARSET.length;
         for (let i = 0; i < 11; i++) {
-            key += Crypto.CHARSET.charAt(Math.floor(Math.random() * len));
+            key += Crypto.CHARSET.charAt(nodeCrypto.randomInt(len));
         }
         return key;
     }

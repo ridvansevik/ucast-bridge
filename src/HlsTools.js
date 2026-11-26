@@ -18,21 +18,23 @@
 const crypto = require('crypto');
 const { Readable } = require('stream');
 const Logger = require('./Logger');
+const MediaHeaders = require('./MediaHeaders');
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 const LIVE_WINDOW = 6; // TV'ye verilen canlı listede kaç parça olsun (~36 sn)
 
-function headersFor(referer) {
+function headersFor(referer, url) {
     const h = { 'User-Agent': UA, 'Accept': '*/*' };
     if (referer) {
         h['Referer'] = referer;
         try { h['Origin'] = new URL(referer).origin; } catch (e) { }
     }
-    return h;
+    // Tarayıcı eklentisinin bildirdiği gerçek başlıklar (çerez vb.) varsayılanların yerine geçer
+    return url ? MediaHeaders.merge(h, url) : h;
 }
 
 async function fetchText(url, referer, timeoutMs = 10000) {
-    const res = await fetch(url, { headers: headersFor(referer), redirect: 'follow', signal: AbortSignal.timeout(timeoutMs) });
+    const res = await fetch(url, { headers: headersFor(referer, url), redirect: 'follow', signal: AbortSignal.timeout(timeoutMs) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return { text: await res.text(), finalUrl: res.url || url };
 }
@@ -71,6 +73,51 @@ function parseVariants(text, baseUrl) {
     return variants;
 }
 
+/**
+ * Ana listedeki ayrı ses ve altyazı seçenekleri (#EXT-X-MEDIA).
+ * @returns {{ type: 'audio'|'subtitles', name: string, lang: string, url: string, isDefault: boolean, group: string }[]}
+ */
+function parseRenditions(text, baseUrl) {
+    const out = [];
+    for (const line of text.split(/\r?\n/)) {
+        if (!line.startsWith('#EXT-X-MEDIA:')) continue;
+        const a = parseAttrs(line);
+        const type = String(a.TYPE || '').toUpperCase();
+        if ((type !== 'AUDIO' && type !== 'SUBTITLES') || !a.URI) continue;
+        let url;
+        try { url = new URL(a.URI, baseUrl).href; } catch (e) { continue; }
+        out.push({
+            type: type === 'AUDIO' ? 'audio' : 'subtitles',
+            name: String(a.NAME || a.LANGUAGE || '').slice(0, 60),
+            lang: String(a.LANGUAGE || '').toLowerCase().slice(0, 12),
+            url,
+            isDefault: String(a.DEFAULT || '').toUpperCase() === 'YES',
+            group: String(a['GROUP-ID'] || '')
+        });
+    }
+    return out;
+}
+
+/** Dil kodu eşleşmesi: "en" = "en-US" = "eng" */
+function sameLang(a, b) {
+    const n = (x) => String(x || '').toLowerCase().split(/[-_]/)[0];
+    const A = n(a), B = n(b);
+    if (!A || !B) return false;
+    const alias = { eng: 'en', tur: 'tr', ger: 'de', deu: 'de', fre: 'fr', fra: 'fr', spa: 'es', ara: 'ar', rus: 'ru', jpn: 'ja', kor: 'ko' };
+    return (alias[A] || A) === (alias[B] || B);
+}
+
+/**
+ * Ses seçeneklerinden birini seçer: istenen dil → varsayılan → ilk.
+ * "orig" istenirse Türkçe olmayan ilk ses (dublajlı sitelerde orijinal dil) seçilir.
+ */
+function pickAudio(audios, want) {
+    if (!audios.length) return null;
+    if (want === 'orig') return audios.find(a => !sameLang(a.lang, 'tr') && !/t[uü]rk|dublaj/i.test(a.name)) || audios[0];
+    if (want) { const m = audios.find(a => sameLang(a.lang, want) || a.name.toLowerCase() === String(want).toLowerCase()); if (m) return m; }
+    return audios.find(a => a.isDefault) || audios[0];
+}
+
 /** TV'nin kaldırabileceği en iyi kaliteyi seçer */
 function pickVariant(variants, maxHeight) {
     // HEVC/AV1 eski kutularda çözülemez; sadece H.264 (avc1) veya codec belirtilmemiş olanlar
@@ -88,7 +135,7 @@ function pickVariant(variants, maxHeight) {
  * @param {{ maxHeight?: number, referer?: string }} [opts]
  * @returns {Promise<{ variantUrl: string, isLive: boolean, isMaster: boolean, chosen: object|null, variantCount: number, segmentCount: number }>}
  */
-async function resolve(url, { maxHeight = 720, referer = '' } = {}) {
+async function resolve(url, { maxHeight = 720, referer = '', audioLang = '' } = {}) {
     const top = await fetchText(url, referer);
     if (!/#EXTM3U/.test(top.text)) throw new Error('Link bir HLS listesi değil');
 
@@ -96,6 +143,10 @@ async function resolve(url, { maxHeight = 720, referer = '' } = {}) {
     let mediaText = top.text;
     let chosen = null;
     const variants = parseVariants(top.text, top.finalUrl);
+    const renditions = parseRenditions(top.text, top.finalUrl);
+    const audios = renditions.filter(r => r.type === 'audio');
+    // Ses ayrı listedeyse görüntü listesinde ses yoktur: seçilen dili ayrıca vermek gerekir
+    const audio = pickAudio(audios, audioLang);
 
     if (variants.length) {
         chosen = pickVariant(variants, maxHeight);
@@ -112,7 +163,11 @@ async function resolve(url, { maxHeight = 720, referer = '' } = {}) {
     // liste verilebilsin, filmin her yerine sarılabilsin diye
     const duration = isLive ? 0 : Math.floor((mediaText.match(/^#EXTINF:\s*([\d.]+)/gm) || [])
         .reduce((sum, l) => sum + (parseFloat(l.slice(8)) || 0), 0));
-    return { variantUrl, isLive, isMaster: variants.length > 0, chosen, variantCount: variants.length, segmentCount, duration, canRelay: !encrypted && !fmp4 };
+    return {
+        variantUrl, isLive, isMaster: variants.length > 0, chosen, variantCount: variants.length, segmentCount, duration, canRelay: !encrypted && !fmp4,
+        audios, audioUrl: audio ? audio.url : null, audioName: audio ? audio.name : '',
+        subtitles: renditions.filter(r => r.type === 'subtitles')
+    };
 }
 
 /**
@@ -266,7 +321,7 @@ class Bridge {
                 controller.signal.addEventListener('abort', onClose, { once: true });
                 const segTimer = setTimeout(() => segAbort.abort(new Error('zaman aşımı')), SEGMENT_TIMEOUT_MS);
                 try {
-                    const up = await fetch(seg.url, { headers: headersFor(s.referer), signal: segAbort.signal });
+                    const up = await fetch(seg.url, { headers: headersFor(s.referer, seg.url), signal: segAbort.signal });
                     if (!up.ok) throw new Error(`HTTP ${up.status}`);
                     for await (const chunk of up.body) {
                         if (closed) break;
@@ -326,7 +381,7 @@ class Bridge {
             const controller = new AbortController();
             req.on('close', () => controller.abort());
             try {
-                const upstream = await fetch(u, { headers: headersFor(s.referer), signal: controller.signal });
+                const upstream = await fetch(u, { headers: headersFor(s.referer, u), signal: controller.signal });
                 if (!upstream.ok) {
                     Logger.warn('BRIDGE', `Parça alınamadı (HTTP ${upstream.status}): ${u.split('?')[0].slice(-60)}`);
                     return res.status(upstream.status).end();
@@ -344,4 +399,4 @@ class Bridge {
     }
 }
 
-module.exports = { resolve, rewriteMediaPlaylist, Bridge, parseVariants, pickVariant };
+module.exports = { resolve, rewriteMediaPlaylist, Bridge, parseVariants, pickVariant, parseRenditions, pickAudio, sameLang };

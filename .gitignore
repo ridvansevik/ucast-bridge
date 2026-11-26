@@ -32,6 +32,12 @@ watched.json.tmp
 tmdb-cache.json
 tmdb-cache.json.tmp
 intro.json
+stats.json
+stats.json.tmp
+epg-cache.json
+epg-cache.json.tmp
+xtream-account.json
+xtream-account.json.tmp
 cookies.txt
 
 # YouTube yansıtma bileşeni (YouTube_Yansitma_Kur.bat kurar) ve kimlik dosyası

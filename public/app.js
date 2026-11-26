@@ -399,18 +399,39 @@
   // ════════════════════════════════════════════════════════════
   // 5. Gezinme, pencereler, kumanda çekmecesi
   // ════════════════════════════════════════════════════════════
-  const VIEWS = ['send', 'recs', 'satellite', 'iptv', 'local', 'torrent', 'history', 'extension'];
+  // Menü 4 bölüm; her bölümün altında eski sekmeler küçük alt sekme olarak durur
+  const GROUPS = {
+    home: { label: 'Ana sayfa', views: [['home', 'Ana sayfa']] },
+    watch: { label: 'Film & Dizi', views: [['local', 'Dosyalar'], ['recs', 'Ne izlesem?'], ['torrent', 'Torrent']] },
+    live: { label: 'Canlı TV', views: [['satellite', 'Uydu & ulusal'], ['iptv', 'IPTV']] },
+    more: { label: 'Daha fazla', views: [['send', 'Link aç'], ['history', 'Geçmiş'], ['stats', 'İstatistik'], ['extension', 'Eklenti']] }
+  };
+  const VIEWS = Object.values(GROUPS).flatMap(g => g.views.map(v => v[0]));
+  const groupOf = (view) => Object.keys(GROUPS).find(k => GROUPS[k].views.some(v => v[0] === view)) || 'home';
+  function renderSubnav(group, view) {
+    const sub = $('#subnav');
+    const views = GROUPS[group].views;
+    sub.hidden = views.length < 2;
+    sub.innerHTML = views.map(([v, label]) => `<button class="subnav__item" role="tab" type="button" data-view="${v}" aria-selected="${v === view}">${escapeHtml(label)}</button>`).join('');
+  }
   function showView(name, { push = true } = {}) {
     // Telefonda ana ekran kısayolu: /#kumanda → son bölümü göster ve kumandayı aç
     if (name === 'kumanda') {
       setTimeout(() => RemoteSheet.open(), 0);
-      name = store.get('sungate_view', 'send');
+      name = store.get('sungate_view', 'home');
     }
-    if (!VIEWS.includes(name)) name = 'send';
+    // Bölüm adıyla gelindiyse (menü): o bölümde en son açık olan alt sekme
+    if (GROUPS[name]) name = store.get('sungate_group_' + name, GROUPS[name].views[0][0]);
+    if (!VIEWS.includes(name)) name = 'home';
+    const group = groupOf(name);
     $$('.view').forEach(v => { v.hidden = v.dataset.view !== name; });
-    $$('.nav__item').forEach(b => b.setAttribute('aria-selected', String(b.dataset.view === name)));
+    $$('.nav__item').forEach(b => b.setAttribute('aria-selected', String(b.dataset.group === group)));
+    renderSubnav(group, name);
     store.set('sungate_view', name);
+    store.set('sungate_group_' + group, name);
     if (push && location.hash !== `#${name}`) history.replaceState(null, '', `#${name}`);
+    if (name === 'home' && typeof Home !== 'undefined') Home.show();
+    if (name === 'stats' && typeof Stats !== 'undefined') Stats.load();
     if (name === 'history') History.render();
     if (name === 'recs' && typeof Recs !== 'undefined') Recs.show();
     if (name === 'iptv') showIptvPane(store.get('sungate_iptv_pane', 'lists'));
@@ -420,7 +441,16 @@
     $('#main').scrollTop = 0;
     window.scrollTo({ top: 0 });
   }
-  $('#nav').addEventListener('click', (e) => { const b = e.target.closest('.nav__item'); if (b) showView(b.dataset.view); });
+  $('#nav').addEventListener('click', (e) => {
+    const b = e.target.closest('.nav__item'); if (!b) return;
+    // Açık bölümün düğmesine tekrar basınca bölümün ilk sekmesine dön (Ana sayfa'da yukarı kaydır)
+    const g = b.dataset.group;
+    if (b.getAttribute('aria-selected') === 'true') showView(GROUPS[g].views[0][0]);
+    else showView(g);
+  });
+  $('#subnav').addEventListener('click', (e) => { const b = e.target.closest('[data-view]'); if (b) showView(b.dataset.view); });
+  // Sayfa içindeki "Tüm kanallar ›" gibi bağlantılar
+  document.addEventListener('click', (e) => { const g = e.target.closest('[data-goto]'); if (g) showView(g.dataset.goto); });
   window.addEventListener('hashchange', () => showView(location.hash.slice(1), { push: false }));
 
   const Modal = {
@@ -747,16 +777,19 @@
       const shown = q ? this.channels.filter(c => String(c.name).toLocaleLowerCase('tr').includes(q)) : this.channels;
       $('#dvb-count').textContent = q ? `${shown.length} / ${this.channels.length}` : `${this.channels.length} kanal`;
       const list = $('#dvb-channel-list');
-      list.innerHTML = shown.slice(0, 1000).map((c, i) => `
-        <li class="list__item" data-i="${this.channels.indexOf(c)}">
+      const pos = new Map(this.channels.map((c, i) => [c, i])); // indexOf her satırda tüm listeyi tarıyordu
+      list.innerHTML = shown.slice(0, 1000).map((c) => `
+        <li class="list__item" data-i="${pos.get(c)}">
           <span class="list__num">${escapeHtml(c.id)}</span>
-          <span class="list__name">${escapeHtml(c.name)}</span>
+          <span class="list__name">${escapeHtml(c.name)}${epgSlot(c.name)}</span>
           ${c.encrypt ? `<span title="Şifreli kanal">${icon('lock', 'list__lock')}</span>` : ''}
           <span class="list__actions">
+            ${guideBtn(c.name)}
             <button class="btn btn--secondary btn--sm" data-act="tune" type="button">${icon('tv')}TV'de aç</button>
             <button class="icon-btn icon-btn--sm" data-act="copy" type="button" title="Yayın linkini kopyala (VLC için)">${icon('copy')}</button>
           </span>
         </li>`).join('') || '<li class="list__item muted">Eşleşen kanal yok.</li>';
+      EpgUI.fill(list);
       list.onclick = async (e) => {
         const btn = e.target.closest('[data-act]');
         if (!btn) return;
@@ -785,12 +818,15 @@
           <div class="tile__top">
             <span class="tile__logo">${escapeHtml(c.name.replace(/[^A-ZÇĞİÖŞÜ0-9]/g, '').slice(0, 3) || c.name.slice(0, 2))}</span>
             <div><div class="tile__name">${escapeHtml(c.name)}</div><div class="tile__cat">${escapeHtml(c.category)}</div></div>
+            ${guideBtn(c.name, null, 'icon-btn icon-btn--sm tile__guide')}
           </div>
+          ${epgSlot(c.name)}
           <div class="tile__actions">
             <button class="btn btn--primary" data-act="tv" type="button"><span class="btn__label">TV'de aç</span></button>
             <button class="btn btn--ghost" data-act="pc" type="button" title="Bilgisayarda yeni sekmede açar">İzle</button>
           </div>
         </div>`).join('');
+      EpgUI.fill(grid);
       grid.addEventListener('click', (e) => {
         const btn = e.target.closest('[data-act]');
         if (!btn) return;
@@ -819,13 +855,17 @@
         ${logo ? `<img class="channel__logo" src="${escapeHtml(logo)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="channel__fallback">${letter}</span>`}
         <span class="channel__name">${escapeHtml(c.name)}</span>
         <span class="channel__group">${escapeHtml(c.group || '')}</span>
+        ${epgSlot(c.name, c.tvgId)}
       </button>
+      ${c.catchupDays ? `<span class="channel__arch" title="Geriye dönük izleme: son ${Number(c.catchupDays)} gün (TV rehberinden)">⏪ ${Number(c.catchupDays)} g</span>` : ''}
+      ${guideBtn(c.name, c.tvgId, 'icon-btn icon-btn--sm channel__guide')}
       <button class="channel__fav" type="button" data-act="fav" aria-pressed="${fav}" title="${fav ? 'Favorilerden çıkar' : 'Favorilere ekle'}">${icon('star')}</button>
     </div>`;
   }
 
   /** Kırık logoları baş harfe çevirir */
   function bindLogoFallbacks(root) {
+    EpgUI.fill(root); // kartlardaki "şu an / sırada" satırları
     $$('img.channel__logo:not([data-bound])', root).forEach(img => {
       img.dataset.bound = '1';
       img.addEventListener('error', () => {
@@ -1200,14 +1240,418 @@
     }
   };
 
-  // ── IPTV alt sekmeleri: M3U listeleri / Yeşilçam filmleri ──
+  // ════════════════════════════════════════════════════════════
+  // 9a. Xtream Codes: sunucu + kullanıcı + şifre ile canlı / film / dizi
+  // ════════════════════════════════════════════════════════════
+  const Xtream = {
+    account: null, type: 'live', items: [], total: 0, PAGE: 120, loaded: false, token: null, cats: {}, series: null,
+    init() {
+      $('#xt-form').addEventListener('submit', (e) => { e.preventDefault(); this.save(); });
+      $('#btn-xt-cancel').addEventListener('click', () => this.showLogin(false));
+      $('#btn-xt-edit').addEventListener('click', () => this.showLogin(true));
+      $('#btn-xt-logout').addEventListener('click', () => this.logout());
+      $('#xt-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-type]'); if (b) this.setType(b.dataset.type); });
+      $('#xt-search').addEventListener('input', debounce(() => this.load(), 300));
+      $('#xt-cat').addEventListener('change', () => this.load());
+      $('#xt-sort').addEventListener('change', () => this.load());
+      $('#btn-xt-more').addEventListener('click', () => this.load(true));
+      $('#btn-xt-grid').addEventListener('click', () => this.openGrid());
+      $('#xt-grid').addEventListener('click', (e) => this.onGridClick(e));
+      $('#xts-seasons').addEventListener('click', (e) => { const c = e.target.closest('[data-season]'); if (c) this.renderSeason(Number(c.dataset.season)); });
+      $('#xts-eps').addEventListener('click', (e) => { const b = e.target.closest('[data-ep]'); if (b) this.playEpisode(b); });
+    },
+    ensureLoaded() { if (this.loaded) return; this.loaded = true; this.refresh(); },
+    async refresh() {
+      try {
+        const d = await api('/api/xtream', { timeout: 30000, label: 'Xtream hesabı' });
+        this.renderAccount(d);
+        if (d.account) this.setType(this.type);
+      } catch (err) { this.loaded = false; showError($('#xt-login-status'), err, 'Hesap bilgisi alınamadı'); }
+    },
+    renderAccount(d) {
+      this.account = d.account || null;
+      const acc = this.account;
+      $('#xt-login').hidden = !!acc;
+      $('#xt-account').hidden = !acc;
+      $('#xt-browser').hidden = !acc;
+      $('#btn-xt-cancel').hidden = true;
+      if (!acc) return;
+      const i = d.info || {};
+      const parts = [`${acc.username} @ ${acc.host.replace(/^https?:\/\//, '')}`];
+      if (d.error) parts.push(`⚠ ${d.error.message}`);
+      if (i.expiresAt) {
+        const days = Math.ceil((i.expiresAt - Date.now()) / 86400000);
+        parts.push(`abonelik ${new Date(i.expiresAt).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' })} tarihinde bitiyor${days >= 0 && days <= 14 ? ` (${days} gün kaldı)` : ''}`);
+      } else if (d.info) parts.push('süresiz abonelik');
+      if (i.maxConnections) parts.push(`${i.activeConnections || 0}/${i.maxConnections} bağlantı kullanımda`);
+      if (i.trial) parts.push('deneme hesabı');
+      $('#xt-summary').textContent = parts.join(' · ');
+    },
+    showLogin(edit) {
+      if (edit && this.account) {
+        $('#xt-host').value = this.account.host;
+        $('#xt-user').value = this.account.username;
+        $('#xt-format').value = this.account.liveFormat || 'ts';
+        $('#xt-pass').value = '';
+        $('#xt-pass').placeholder = 'Değiştirmeyecekseniz boş bırakın';
+      }
+      $('#xt-login').hidden = !edit && !!this.account;
+      $('#xt-account').hidden = !!edit || !this.account;
+      $('#btn-xt-cancel').hidden = !edit || !this.account;
+      setStatus($('#xt-login-status'), null);
+      if (edit) $('#xt-host').focus();
+    },
+    async save() {
+      const body = { host: $('#xt-host').value.trim(), username: $('#xt-user').value.trim(), password: $('#xt-pass').value, liveFormat: $('#xt-format').value };
+      if (!body.host) { $('#xt-host').focus(); return; }
+      const restore = busy($('#btn-xt-save'), 'Bağlanıyor…');
+      setStatus($('#xt-login-status'), 'loading', { title: 'Sunucuya bağlanılıyor', startedAt: Date.now() });
+      try {
+        const d = await api('/api/xtream', { method: 'POST', body, timeout: 40000, label: 'Xtream girişi' });
+        $('#xt-pass').value = '';
+        setStatus($('#xt-login-status'), null);
+        this.cats = {};
+        this.renderAccount(d);
+        toast('success', 'Xtream hesabı bağlandı', { text: 'Canlı kanallar, filmler ve diziler yükleniyor. TV rehberi de bu hesaptan alınacak (Ayarlar\'da başka adres girilmediyse).' });
+        EpgUI.reset();
+        this.setType('live');
+      } catch (err) {
+        showError($('#xt-login-status'), err, 'Bağlanılamadı');
+      } finally { restore(); }
+    },
+    async logout() {
+      if (!confirm('Xtream hesabı bu bilgisayardan kaldırılsın mı? (Sağlayıcıdaki aboneliğiniz etkilenmez.)')) return;
+      try {
+        await api('/api/xtream', { method: 'DELETE', label: 'Xtream hesabını kaldırma' });
+        this.cats = {}; this.items = [];
+        $('#xt-grid').innerHTML = '';
+        $('#xt-host').value = ''; $('#xt-user').value = ''; $('#xt-pass').value = ''; $('#xt-pass').placeholder = '';
+        this.renderAccount({ account: null });
+        EpgUI.reset();
+        toast('info', 'Xtream hesabı kaldırıldı');
+      } catch (err) { toast('error', 'Kaldırılamadı', { text: err.message }); }
+    },
+    async setType(type) {
+      this.type = type;
+      $$('#xt-tabs [role="radio"]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.type === type)));
+      $('#xt-sort').hidden = type === 'live';
+      $('#btn-xt-grid').hidden = type !== 'live';
+      $('#xt-grid').className = type === 'live' ? 'channels' : 'films';
+      $('#xt-search').placeholder = type === 'live' ? 'Kanal ara (tüm kategorilerde)…' : type === 'vod' ? 'Film ara (tüm kategorilerde)…' : 'Dizi ara (tüm kategorilerde)…';
+      const sel = $('#xt-cat');
+      sel.innerHTML = '<option value="">Tüm kategoriler</option>';
+      try {
+        if (!this.cats[type]) this.cats[type] = (await api(`/api/xtream/categories?type=${type}`, { timeout: 30000, quiet: true, label: 'Xtream kategorileri' })).items;
+        if (this.type !== type) return;
+        sel.innerHTML = `<option value="">Tüm kategoriler (${this.cats[type].length})</option>` + this.cats[type].map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('');
+      } catch { /* kategoriler olmadan da liste gelir */ }
+      this.load();
+    },
+    params(extra = {}) {
+      const p = new URLSearchParams({ type: this.type, cat: $('#xt-cat').value, q: $('#xt-search').value.trim(), ...extra });
+      if (this.type !== 'live' && $('#xt-sort').value) p.set('sort', $('#xt-sort').value);
+      return p;
+    },
+    async load(more = false) {
+      const grid = $('#xt-grid');
+      const token = this.token = {};
+      if (!more) {
+        this.items = [];
+        grid.innerHTML = '<p class="files__msg">Yükleniyor… (büyük listeler ilk seferde 10–30 sn sürebilir)</p>';
+        $('#btn-xt-more').hidden = true;
+      }
+      const restore = more ? busy($('#btn-xt-more'), 'Yükleniyor…') : () => {};
+      try {
+        const d = await api(`/api/xtream/items?${this.params({ offset: this.items.length, limit: this.PAGE })}`, { timeout: 120000, label: 'Xtream listesi' });
+        if (token !== this.token) return;
+        if (!more) grid.innerHTML = d.items.length ? '' : '<p class="files__msg">Bu seçimde içerik yok.</p>';
+        const start = this.items.length;
+        this.items.push(...d.items);
+        this.total = d.total;
+        grid.insertAdjacentHTML('beforeend', d.items.map((it, k) => this.cardHtml(it, start + k)).join(''));
+        if (this.type === 'live') bindLogoFallbacks(grid);
+        else $$('img:not([data-bound])', grid).forEach(img => { img.dataset.bound = '1'; img.addEventListener('error', () => { img.outerHTML = posterFallback(img.alt || '?'); }, { once: true }); });
+        const noun = { live: 'kanal', vod: 'film', series: 'dizi' }[this.type];
+        $('#xt-count').textContent = `${d.total} ${noun}`;
+        $('#btn-xt-more').hidden = this.items.length >= d.total;
+        $('#btn-xt-more').textContent = `Daha fazla göster (${d.total - this.items.length} kaldı)`;
+        setStatus($('#xt-status'), null);
+      } catch (err) {
+        if (token !== this.token) return;
+        if (!more) grid.innerHTML = '';
+        showError($('#xt-status'), err, 'Liste alınamadı');
+      } finally { restore(); }
+    },
+    cardHtml(it, i) {
+      if (it.kind === 'live') return channelCardHtml(it, i);
+      const poster = safeUrl(it.poster);
+      const sub = [it.year || '', it.group || ''].filter(Boolean).join(' · ');
+      return `<button class="film" type="button" data-i="${i}" title="${escapeHtml(it.name)}">
+          <span class="film__thumb">
+            ${poster ? `<img src="${escapeHtml(poster)}" alt="${escapeHtml(it.name)}" loading="lazy" referrerpolicy="no-referrer">` : posterFallback(it.name)}
+            ${it.rating ? `<span class="film__dur">★ ${escapeHtml(String(it.rating).replace('.', ','))}</span>` : ''}
+            <span class="film__play"><span>${icon(it.kind === 'series' ? 'list' : 'play')}</span></span>
+          </span>
+          <span class="film__body">
+            <span class="film__title">${escapeHtml(it.name)}</span>
+            <span class="film__channel">${escapeHtml(sub)}</span>
+          </span>
+        </button>`;
+    },
+    onGridClick(e) {
+      if (this.type === 'live') {
+        const btn = e.target.closest('[data-act]'); if (!btn) return;
+        const it = this.items[Number(btn.closest('.channel').dataset.i)]; if (!it) return;
+        if (btn.dataset.act === 'fav') return Favorites.toggle(it);
+        Zapper.play(this.items, this.items.indexOf(it), 'Xtream', $('#xt-status'));
+        $('#xt-status').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        return;
+      }
+      const card = e.target.closest('.film[data-i]'); if (!card) return;
+      const it = this.items[Number(card.dataset.i)]; if (!it) return;
+      if (it.kind === 'series') this.openSeries(it);
+      else this.playVod(it, card);
+    },
+    async playVod(it, card) {
+      if (card.classList.contains('is-busy')) return;
+      card.classList.add('is-busy');
+      let duration = 0;
+      try { duration = (await api(`/api/xtream/vod/${encodeURIComponent(it.id)}`, { quiet: true, timeout: 15000 })).durationSec || 0; } catch { /* süre bilinmeden de açılır */ }
+      try {
+        await castVideo({ videoUrl: it.url, title: it.name, useFfmpeg: true, streamType: 'file', duration, extra: { resume: true }, statusEl: $('#xt-status'), button: null, history: { kind: 'url', title: it.name, url: it.url } });
+      } finally { card.classList.remove('is-busy'); }
+    },
+    async openSeries(it) {
+      $('#xts-title').textContent = it.name;
+      $('#xts-top').innerHTML = '';
+      $('#xts-seasons').innerHTML = '';
+      $('#xts-eps').innerHTML = '<li class="files__msg">Bölümler yükleniyor…</li>';
+      setStatus($('#xts-status'), null);
+      Modal.open('#xt-series-modal');
+      const token = this.seriesToken = {};
+      try {
+        const s = await api(`/api/xtream/series/${encodeURIComponent(it.id)}`, { timeout: 40000, label: 'Dizi bölümleri' });
+        if (token !== this.seriesToken) return;
+        this.series = { ...s, name: s.name || it.name };
+        const poster = safeUrl(s.poster || it.poster);
+        const meta = [s.year || it.year || '', s.genre || '', s.rating ? `★ ${String(s.rating).replace('.', ',')}` : ''].filter(Boolean).join(' · ');
+        $('#xts-top').innerHTML = `${poster ? `<img src="${escapeHtml(poster)}" alt="" referrerpolicy="no-referrer">` : ''}
+          <div><div class="muted">${escapeHtml(meta)}</div><p>${escapeHtml(s.plot || it.plot || '')}</p></div>`;
+        const img = $('#xts-top img'); if (img) img.addEventListener('error', () => img.remove(), { once: true });
+        if (!s.seasons.length) { $('#xts-eps').innerHTML = '<li class="files__msg">Bu dizinin bölümü yok.</li>'; return; }
+        $('#xts-seasons').innerHTML = s.seasons.map(x => `<button type="button" class="chip" data-season="${x.season}">${x.season ? `${x.season}. sezon` : 'Bölümler'} <small>(${x.episodes.length})</small></button>`).join('');
+        this.renderSeason(s.seasons[0].season);
+      } catch (err) {
+        if (token !== this.seriesToken) return;
+        $('#xts-eps').innerHTML = '';
+        showError($('#xts-status'), err, 'Bölümler alınamadı');
+      }
+    },
+    renderSeason(season) {
+      const s = this.series; if (!s) return;
+      const se = s.seasons.find(x => x.season === season); if (!se) return;
+      $$('#xts-seasons .chip').forEach(c => c.classList.toggle('is-active', Number(c.dataset.season) === season));
+      $('#xts-eps').innerHTML = se.episodes.map((e, k) => `<li><button class="xts__ep" type="button" data-ep="${k}" data-season="${season}">
+          ${safeUrl(e.image) ? `<img src="${escapeHtml(safeUrl(e.image))}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}
+          <span class="xts__ep-num">${e.episode || k + 1}</span>
+          <span class="xts__ep-body"><span class="xts__ep-title">${escapeHtml(e.title)}</span>
+            <span class="xts__ep-plot">${escapeHtml([e.durationSec ? fmtLong(e.durationSec) : '', e.plot].filter(Boolean).join(' · '))}</span></span>
+        </button></li>`).join('');
+      $$('#xts-eps img').forEach(img => img.addEventListener('error', () => img.remove(), { once: true }));
+    },
+    async playEpisode(btn) {
+      const s = this.series; if (!s || btn.classList.contains('is-busy')) return;
+      const se = s.seasons.find(x => x.season === Number(btn.dataset.season));
+      const e = se && se.episodes[Number(btn.dataset.ep)]; if (!e) return;
+      const title = `${s.name} · S${e.season}B${e.episode}${e.title && !/^bölüm \d+$/i.test(e.title) ? ` – ${e.title}` : ''}`;
+      btn.classList.add('is-busy');
+      try {
+        const ok = await castVideo({ videoUrl: e.url, title, useFfmpeg: true, streamType: 'file', duration: e.durationSec || 0, extra: { resume: true }, statusEl: $('#xts-status'), button: null, history: { kind: 'url', title, url: e.url } });
+        if (ok) Modal.close('#xt-series-modal');
+      } finally { btn.classList.remove('is-busy'); }
+    },
+    /** Seçili kategorinin kanallarını tam ekran rehberde açar */
+    async openGrid() {
+      const restore = busy($('#btn-xt-grid'), 'Açılıyor…');
+      try {
+        const d = await api(`/api/xtream/items?${this.params({ type: 'live', offset: 0, limit: EpgGrid.MAX })}`, { timeout: 120000, label: 'Xtream kanalları' });
+        const cat = $('#xt-cat').selectedOptions[0];
+        EpgGrid.open(d.items, { title: `TV rehberi · ${$('#xt-cat').value && cat ? cat.textContent : 'Xtream'}`, total: d.total, source: 'Xtream', statusEl: $('#xt-status') });
+      } catch (err) { showError($('#xt-status'), err, 'Rehber açılamadı'); }
+      finally { restore(); }
+    }
+  };
+
+  // ════════════════════════════════════════════════════════════
+  // 9a-2. Tam ekran TV rehberi: kanallar × saatler, "şimdi" çizgisi, program ayrıntısı
+  // ════════════════════════════════════════════════════════════
+  const EpgGrid = {
+    HOURS: 6, MAX: 300, list: [], rows: [], from: 0, total: 0, source: '', statusEl: null, sel: null, token: null,
+    init() {
+      $('#egrid-prev').addEventListener('click', () => this.shift(-3));
+      $('#egrid-next').addEventListener('click', () => this.shift(3));
+      $('#egrid-now').addEventListener('click', () => { this.from = this.startNow(); this.load(true); });
+      $('#egrid-only').addEventListener('change', () => this.render());
+      $('#egrid-scroll').addEventListener('click', (e) => {
+        const p = e.target.closest('[data-p]');
+        if (p) return this.select(Number(p.dataset.r), Number(p.dataset.p));
+        const c = e.target.closest('[data-ch]');
+        if (c) this.watch(Number(c.dataset.ch));
+      });
+      $('#egrid-detail').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-do]'); if (!b) return;
+        if (b.dataset.do === 'close') { $('#egrid-detail').hidden = true; return; }
+        if (!this.sel) return;
+        if (b.dataset.do === 'live') this.watch(this.sel.r);
+        else if (b.dataset.do === 'catchup') this.catchup(this.sel.r, this.sel.p, b);
+      });
+      $('#btn-m3u-grid').addEventListener('click', () => this.open(Iptv.filtered.slice(0, this.MAX), { title: 'TV rehberi', total: Iptv.filtered.length, source: 'IPTV listesi', statusEl: $('#iptv-status') }));
+      setInterval(() => { if (!$('#epg-grid-modal').hidden && !document.hidden) this.render(); }, 60000);
+    },
+    /** Yarım saate yuvarlanmış "yarım saat önce" */
+    startNow() { const d = new Date(Date.now() - 30 * 60000); d.setMinutes(d.getMinutes() < 30 ? 0 : 30, 0, 0); return d.getTime(); },
+    open(list, { title = 'TV rehberi', total = list.length, source = '', statusEl = null } = {}) {
+      if (!list.length) { toast('info', 'Listede kanal yok'); return; }
+      this.list = list.slice(0, this.MAX);
+      this.total = total;
+      this.source = source; this.statusEl = statusEl; this.sel = null; this.rows = [];
+      $('#egrid-title').textContent = title + (total > this.list.length ? ` · ilk ${this.list.length} / ${total} kanal` : '');
+      $('#egrid-detail').hidden = true;
+      this.from = this.startNow();
+      Modal.open('#epg-grid-modal');
+      this.load(true);
+    },
+    shift(h) { this.from += h * 3600000; this.sel = null; $('#egrid-detail').hidden = true; this.load(false); },
+    msg(text) { $('#egrid-scroll').innerHTML = `<div class="egrid__msg">${escapeHtml(text)}</div>`; },
+    async load(scrollNow) {
+      const token = this.token = {};
+      if (!this.rows.length) this.msg('Rehber yükleniyor…');
+      const rows = [];
+      try {
+        for (let i = 0; i < this.list.length; i += 150) {
+          const part = this.list.slice(i, i + 150).map(c => ({ id: c.tvgId || undefined, name: c.name }));
+          const r = await api('/api/epg/grid', { method: 'POST', body: { channels: part, from: this.from, hours: this.HOURS }, timeout: 45000, label: 'TV rehberi' });
+          if (token !== this.token) return;
+          if (r.enabled === false) { this.msg('TV rehberi kapalı. Ayarlar › TV rehberi adresini girin ya da IPTV › Xtream hesabı ekleyin.'); return; }
+          if (r.pending) {
+            this.msg('Rehber ilk kez indiriliyor, birkaç saniye…');
+            setTimeout(() => { if (token === this.token && !$('#epg-grid-modal').hidden) this.load(scrollNow); }, 5000);
+            return;
+          }
+          rows.push(...r.rows);
+        }
+      } catch (err) { if (token === this.token) this.msg(err.message); return; }
+      this.rows = rows;
+      this.render();
+      const sc = $('#egrid-scroll');
+      if (scrollNow) sc.scrollLeft = 0;
+      if (!this.rows.some(r => r && r.progs.length)) this.msg('Bu kanallar için rehberde bilgi bulunamadı. (Kanal adları rehberdekilerle eşleşmiyor olabilir.)');
+    },
+    render() {
+      if (!this.rows.length) return;
+      const H = this.HOURS, from = this.from, to = from + H * 3600000, now = Date.now();
+      const at = (ms) => Math.max(0, Math.min(H, (ms - from) / 3600000));
+      const only = $('#egrid-only').checked;
+      let ticks = '';
+      for (let t = from; t < to; t += 1800000) ticks += `<span class="egrid__tick" style="left:calc(var(--ch-w) + var(--hour) * ${at(t)})">${escapeHtml(hhmm(t))}</span>`;
+      let body = '', shown = 0;
+      this.list.forEach((c, r) => {
+        const row = this.rows[r];
+        const has = row && row.progs.length;
+        if (only && !has) return;
+        shown++;
+        const logo = safeUrl(c.logo || (row && row.icon));
+        const progs = has ? row.progs.map((p, k) => {
+          const l = at(p.start), w = at(p.end) - l;
+          if (w <= 0) return '';
+          const state = p.end <= now ? 'is-past' : p.start <= now ? 'is-now' : '';
+          const sel = this.sel && this.sel.r === r && this.sel.p === k ? ' is-sel' : '';
+          const arch = state === 'is-past' && this.canCatchup(c, p) ? '<span class="egrid__prog-arch" title="Baştan izlenebilir">⏪ </span>' : '';
+          return `<button type="button" class="egrid__prog ${state}${sel}" data-r="${r}" data-p="${k}" style="left:calc(var(--hour) * ${l} + 2px);width:calc(var(--hour) * ${w} - 4px)" title="${escapeHtml(`${hhmm(p.start)}–${hhmm(p.end)} ${p.title}`)}">
+              <span class="egrid__prog-title">${arch}${escapeHtml(p.title)}</span>
+              <span class="egrid__prog-time">${escapeHtml(hhmm(p.start))}–${escapeHtml(hhmm(p.end))}${p.episode ? ` · ${escapeHtml(p.episode)}` : ''}</span>
+            </button>`;
+        }).join('') : '<span class="egrid__empty">Rehber bilgisi yok</span>';
+        body += `<div class="egrid__row">
+            <button type="button" class="egrid__ch" data-ch="${r}" title="${escapeHtml(c.name)} — TV'de aç">
+              ${logo ? `<img src="${escapeHtml(logo)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="channel__fallback">${escapeHtml(String(c.name || '?').charAt(0).toLocaleUpperCase('tr'))}</span>`}
+              <span class="egrid__ch-name">${escapeHtml(c.name)}</span>
+            </button>
+            <div class="egrid__line">${progs}</div>
+          </div>`;
+      });
+      const nowLine = now >= from && now < to ? `<span class="egrid__nowline" style="left:calc(var(--ch-w) + var(--hour) * ${at(now)})"></span>` : '';
+      const sc = $('#egrid-scroll');
+      const keep = { x: sc.scrollLeft, y: sc.scrollTop };
+      sc.innerHTML = shown
+        ? `<div class="egrid__inner" style="--hours:${H}"><div class="egrid__times"><span class="egrid__corner"></span>${ticks}</div>${body}${nowLine}</div>`
+        : '<div class="egrid__msg">Rehberi olan kanal yok. "Sadece rehberi olanlar" kutusunu kapatıp tüm kanalları görebilirsiniz.</div>';
+      sc.scrollLeft = keep.x; sc.scrollTop = keep.y;
+      $$('img', sc).forEach(img => img.addEventListener('error', () => img.remove(), { once: true }));
+      const d0 = new Date(from), d1 = new Date(to - 1);
+      const day = (d) => d.toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' });
+      $('#egrid-day').textContent = day(d0) === day(d1) ? day(d0) : `${day(d0)} – ${day(d1)}`;
+    },
+    canCatchup(c, p) {
+      const now = Date.now();
+      return !!(c && c.kind === 'live' && c.catchupDays && p.start < now && p.start > now - c.catchupDays * 86400000);
+    },
+    select(r, k) {
+      const c = this.list[r], p = this.rows[r] && this.rows[r].progs[k];
+      if (!c || !p) return;
+      this.sel = { r, p: k };
+      $$('#egrid-scroll .egrid__prog.is-sel').forEach(b => b.classList.remove('is-sel'));
+      const btn = $(`#egrid-scroll .egrid__prog[data-r="${r}"][data-p="${k}"]`); if (btn) btn.classList.add('is-sel');
+      const now = Date.now();
+      const past = p.end <= now, live = p.start <= now && now < p.end;
+      const catchup = this.canCatchup(c, p);
+      const meta = [c.name, `${hhmm(p.start)}–${hhmm(p.end)}`, new Date(p.start).toLocaleDateString('tr-TR', { weekday: 'short', day: 'numeric', month: 'short' }), p.episode || '', p.category || ''].filter(Boolean).join(' · ');
+      const actions = [];
+      if (!past) actions.push(`<button class="btn btn--primary btn--sm" type="button" data-do="live">${icon('play')}${live ? 'Canlı izle' : 'Kanalı aç'}</button>`);
+      if (catchup) actions.push(`<button class="btn ${past ? 'btn--primary' : 'btn--ghost'} btn--sm" type="button" data-do="catchup">⏪ Baştan izle</button>`);
+      const note = past && !catchup ? '<span class="muted">Bu program bitti; kanal geriye dönük izlemeyi desteklemiyor.</span>' : !past && !live ? `<span class="muted">${escapeHtml(hhmm(p.start))}'da başlayacak.</span>` : '';
+      const el = $('#egrid-detail');
+      el.innerHTML = `${safeUrl(p.icon) ? `<img src="${escapeHtml(safeUrl(p.icon))}" alt="" referrerpolicy="no-referrer">` : ''}
+        <div class="egrid__detail-body">
+          <h3>${escapeHtml(p.title)}</h3>
+          <span class="egrid__detail-meta">${escapeHtml(meta)}</span>
+          ${p.desc ? `<p>${escapeHtml(p.desc)}</p>` : ''}
+          <div class="egrid__detail-actions">${actions.join('')}${note}</div>
+        </div>
+        <button class="icon-btn icon-btn--sm" type="button" aria-label="Ayrıntıyı kapat" data-do="close">${icon('x')}</button>`;
+      const img = $('img', el); if (img) img.addEventListener('error', () => img.remove(), { once: true });
+      el.hidden = false;
+    },
+    watch(r) {
+      if (!this.list[r]) return;
+      Modal.close('#epg-grid-modal');
+      Zapper.play(this.list, r, this.source, this.statusEl);
+    },
+    async catchup(r, k, btn) {
+      const c = this.list[r], p = this.rows[r] && this.rows[r].progs[k];
+      if (!c || !p) return;
+      const restore = busy(btn, 'Hazırlanıyor…');
+      try {
+        const d = await api(`/api/xtream/catchup?stream=${encodeURIComponent(c.id)}&start=${p.start}&end=${p.end}`, { timeout: 30000, label: 'Geriye dönük izleme' });
+        Modal.close('#epg-grid-modal');
+        const title = `${c.name} · ${p.title} (${hhmm(p.start)})`;
+        await castVideo({ videoUrl: d.url, title, useFfmpeg: true, streamType: 'file', duration: d.duration, statusEl: this.statusEl, button: null, history: { kind: 'url', title, url: d.url } });
+      } catch (err) { toast('error', 'Baştan izlenemedi', { text: err.message, hint: err.hint }); }
+      finally { restore(); }
+    }
+  };
+
+  // ── IPTV alt sekmeleri: M3U listeleri / Xtream / Yeşilçam filmleri ──
   function showIptvPane(name) {
+    if (!['lists', 'xtream', 'films', 'free'].includes(name)) name = 'lists';
     $('#iptv-pane-lists').hidden = name !== 'lists';
+    $('#iptv-pane-xtream').hidden = name !== 'xtream';
     $('#iptv-pane-films').hidden = name !== 'films';
     $('#iptv-pane-free').hidden = name !== 'free';
     $$('#iptv-tabs [role="radio"]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.pane === name)));
     store.set('sungate_iptv_pane', name);
     if (name === 'films') Films.ensureLoaded();
+    if (name === 'xtream') Xtream.ensureLoaded();
     if (name === 'free') FreeFilms.ensureLoaded();
   }
   $('#iptv-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-pane]'); if (b) showIptvPane(b.dataset.pane); });
@@ -2301,6 +2745,14 @@
   function setupBookmarklet() {
     const serverUrl = location.origin;
     const code = `javascript:(function(){var s='${serverUrl}';var u=location.href;var f=[].slice.call(document.querySelectorAll('iframe')).map(function(x){return x.src}).filter(function(x){return x&&x.indexOf('http')===0&&x.indexOf('google')<0&&x.indexOf('disqus')<0});if(f.length)u=f[0];var t=document.createElement('div');t.style.cssText='position:fixed;top:20px;right:20px;z-index:2147483647;background:#181b22;color:#e9ebf0;border-left:4px solid #ff8a3d;padding:14px 18px;border-radius:10px;font:14px sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.5);max-width:360px';t.textContent='SunGate: TV\\'ye gönderiliyor…';document.body.appendChild(t);fetch(s+'/api/cast',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({videoUrl:u,title:document.title,useFfmpeg:true})}).then(function(r){return r.json()}).then(function(d){t.style.borderLeftColor=d.success?'#3ecf8e':'#f0645c';t.textContent=d.success?'✓ TV\\'de oynatılıyor':'✕ '+d.error+(d.hint?' — '+d.hint:'');setTimeout(function(){t.remove()},d.success?4000:9000)}).catch(function(){t.style.borderLeftColor='#f0645c';t.textContent='✕ SunGate sunucusuna ulaşılamadı. Baslat.bat açık mı?';setTimeout(function(){t.remove()},7000)})})();`;
+    // Chrome/Edge eklentisi: klasör yolu sunucudan (proje nerede kuruluysa)
+    api('/api/extension/info', { quiet: true }).then((d) => { $('#ext-dir').textContent = d.dir; }).catch(() => { });
+    $('#ext-dir-copy').addEventListener('click', async () => {
+      toast((await copyText($('#ext-dir').textContent)) ? 'success' : 'error', 'Klasör yolu kopyalandı', { text: 'Klasör seçme penceresinin adres çubuğuna yapıştırın.' });
+    });
+    $$('#view-extension [data-copy]').forEach(b => b.addEventListener('click', async () => {
+      toast((await copyText(b.dataset.copy)) ? 'success' : 'error', 'Kopyalandı', { text: 'Yeni sekmenin adres çubuğuna yapıştırıp Enter\'a basın.' });
+    }));
     const btn = $('#bookmarklet-btn');
     btn.href = code;
     btn.addEventListener('click', (e) => {
@@ -2363,9 +2815,11 @@
         : 'Yaklaşık konum. TV\'nin kendi kumandasıyla yapılan duraklatma ve sarma buraya yansımaz.';
       NextEpisode.check(this.current);
       Tracks.check(this.current);
+      SubSyncUI.render(this.current);
       Scenes.check(this.current);
       Transcript.check(this.current);
       Sleep.render(); // "Bu bölüm bitince" düğmesi sonu belli video oynarken görünür
+      if (!$('#view-home').hidden) Home.renderNow();
       if (!this.current) {
         box.dataset.state = 'idle';
         $('#now-label').textContent = 'Şu an bir şey oynatılmıyor';
@@ -2384,6 +2838,7 @@
     },
     renderMeta() {
       if (!this.current) return;
+      if (!$('#view-home').hidden) Home.renderNow();
       const ip = this.current.tvIp && this.current.tvIp !== '255.255.255.255' ? this.current.tvIp : 'tüm ağ';
       const since = this.current.startedAt ? ` · ${fmtDuration((Date.now() - this.current.startedAt) / 1000)} önce başladı` : '';
       $('#now-meta').textContent = `${ip}${since}`;
@@ -2436,6 +2891,48 @@
   };
 
   // ── Ses / altyazı değiştir: oynatılan bilgisayar dosyasında, kaldığı dakikadan yeni seçimle ──
+  // ── Otomatik altyazı senkronu: sesi altyazıyla eşleştir, film aynı dakikadan düzeltilmiş sürsün ──
+  const SubSyncUI = {
+    busy: false,
+    init() {
+      $('#subsync').addEventListener('click', () => this.run());
+    },
+    render(pb) {
+      const btn = $('#subsync');
+      btn.hidden = !(pb && pb.subSync);
+      if (!this.busy) btn.disabled = false;
+    },
+    async run() {
+      if (this.busy || Seek.busy || !NowPlaying.current) return;
+      const btn = $('#subsync');
+      this.busy = true;
+      Seek.busy = true;
+      btn.disabled = true;
+      const label = btn.textContent;
+      const started = Date.now();
+      const tick = setInterval(() => { btn.textContent = `🎯 Ses dinleniyor… ${Math.floor((Date.now() - started) / 1000)} sn`; }, 1000);
+      btn.textContent = '🎯 Ses dinleniyor…';
+      try {
+        const data = await api('/api/subsync', { method: 'POST', body: {}, timeout: 300000, label: 'Altyazı hizalama' });
+        if (data.playback) NowPlaying.set(data.playback);
+        const off = Number(data.offset) || 0;
+        const offText = `${off > 0 ? '+' : ''}${off.toFixed(1).replace('.', ',')} sn`;
+        const rateText = Math.abs((Number(data.rate) || 1) - 1) > 1e-4 ? ' ve kare hızı farkı' : '';
+        if (data.changed) toast('success', 'Altyazı sese hizalandı', { text: `Kayma ${offText}${rateText} düzeltildi; film aynı dakikadan sürüyor.` });
+        else toast('success', 'Altyazı zaten sese oturuyor', { text: `Bulunan kayma: ${offText}.` });
+      } catch (err) {
+        toast('error', 'Altyazı hizalanamadı', { text: err.message, hint: err.hint, logId: LogStore.client.at(-1)?.id });
+      } finally {
+        clearInterval(tick);
+        btn.textContent = label;
+        this.busy = false;
+        Seek.busy = false;
+        btn.disabled = false;
+        NowPlaying.renderMeta();
+      }
+    }
+  };
+
   const Tracks = {
     key: null, info: null, subOptions: [],
     init() {
@@ -3601,6 +4098,8 @@
       $('#os-pass').placeholder = this.data.osPassSet ? '•••••• (kayıtlı, değiştirmek için yaz)' : '';
       $('#subtitle-lang').value = this.data.subtitleLang || 'tr';
       $('#subtitle-autofind').checked = this.data.subtitleAutoFind !== false;
+      $('#epg-url').value = this.data.epgUrl || '';
+      EpgUI.renderStatus();
       setStatus($('#os-check-status'), null);
       setStatus($('#settings-status'), null);
       this.renderTvStatus();
@@ -3706,6 +4205,7 @@
         autoSubtitle: $('#auto-subtitle').checked,
         autoResume: $('#auto-resume').checked,
         autoSkipIntro: $('#auto-skip-intro').checked,
+        epgUrl: $('#epg-url').value.trim(),
         ...this.osPayload()
       };
       const restore = busy($('#btn-save-settings'), 'Kaydediliyor…');
@@ -3720,6 +4220,7 @@
         Modal.close('#settings-modal');
         toast('success', 'Ayarlar kaydedildi', portChanged ? { text: 'Yeni port, sunucu yeniden başlatılınca geçerli olur.' } : {});
         Health.check(true);
+        EpgUI.reset(); // rehber adresi değişmiş olabilir
       } catch (err) {
         setStatus(statusEl, 'error', { title: err.message, hint: err.hint });
       } finally { restore(); }
@@ -3846,12 +4347,409 @@
   };
 
   // ─── Başlangıç ───
+  // ════════════════════════════════════════════════════════════
+  // TV rehberi (EPG): kanal kartlarında "şu an / sırada"
+  // ════════════════════════════════════════════════════════════
+  const hhmm = (ms) => new Date(ms).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+  /** Kanal kartına konacak rehber satırı (EpgUI.fill doldurur) */
+  const epgSlot = (name, id) => `<span class="epg" data-epg="${escapeHtml(name || '')}"${id ? ` data-epg-id="${escapeHtml(id)}"` : ''} hidden></span>`;
+  /** Kanalın yayın akışı düğmesi (kartın tıklama işleyicilerine karışmaz: data-act yok) */
+  const guideBtn = (name, id, cls = 'icon-btn icon-btn--sm') => `<button class="${cls}" type="button" data-guide="${escapeHtml(name || '')}"${id ? ` data-guide-id="${escapeHtml(id)}"` : ''} title="Yayın akışı" aria-label="${escapeHtml(name || '')} yayın akışı" hidden>${icon('guide')}</button>`;
+
+  const EpgUI = {
+    cache: new Map(),    // "id|ad" → { at, data }
+    enabled: true, retry: null,
+    key: (c) => `${c.id || ''}|${c.name}`,
+    /** root içindeki [data-epg] satırlarını doldurur (1 dk'dan eski olanları yeniler) */
+    async fill(root = document) {
+      if (!this.enabled) return;
+      const now = Date.now();
+      const els = $$('[data-epg]', root).filter(el => !el.dataset.epgAt || now - Number(el.dataset.epgAt) > 60000);
+      if (!els.length) return;
+      const want = [], waiting = new Map();
+      for (const el of els) {
+        const c = { id: el.dataset.epgId || undefined, name: el.dataset.epg };
+        if (!c.name && !c.id) continue;
+        const k = this.key(c), hit = this.cache.get(k);
+        if (hit && now - hit.at < 120000) { this.paint(el, hit.data); continue; }
+        if (!waiting.has(k)) { waiting.set(k, []); want.push(c); }
+        waiting.get(k).push(el);
+      }
+      for (let i = 0; i < want.length; i += 500) {
+        const part = want.slice(i, i + 500);
+        let res;
+        try { res = await api('/api/epg/now', { method: 'POST', body: { channels: part }, timeout: 40000, quiet: true, label: 'TV rehberi' }); }
+        catch { return; } // rehber alınamadı: kartlar rehbersiz görünür
+        if (res.enabled === false) { this.enabled = false; return; }
+        if (res.pending) { clearTimeout(this.retry); this.retry = setTimeout(() => this.fill(root), 6000); return; }
+        part.forEach((c, j) => {
+          const data = res.items[j] || null;
+          this.cache.set(this.key(c), { at: Date.now(), data });
+          for (const el of waiting.get(this.key(c)) || []) this.paint(el, data);
+        });
+      }
+    },
+    paint(el, d) {
+      el.dataset.epgAt = String(Date.now());
+      const card = el.closest('.channel, .tile, .list__item, .live-card');
+      const gb = card && $('[data-guide]', card);
+      if (gb) gb.hidden = !d || (!d.now && !d.next);
+      if (!d || (!d.now && !d.next)) { el.hidden = true; return; }
+      el.hidden = false;
+      const n = d.now, x = d.next;
+      const pct = n ? Math.max(0, Math.min(100, Math.round((Date.now() - n.start) / (n.end - n.start) * 100))) : 0;
+      el.innerHTML = (n ? `<span class="epg__now"><b>${escapeHtml(n.title)}</b></span>` : '')
+        + (x ? `<span class="epg__next">${escapeHtml(hhmm(x.start))} ${escapeHtml(x.title)}</span>` : '')
+        + (n ? `<span class="epg__bar" aria-hidden="true"><span style="width:${pct}%"></span></span>` : '');
+      el.title = [n ? `Şimdi: ${n.title} (${hhmm(n.start)}–${hhmm(n.end)})` : '', x ? `Sırada: ${hhmm(x.start)} ${x.title}` : ''].filter(Boolean).join('\n');
+    },
+    async openGuide(name, id) {
+      $('#guide-title').textContent = `${name} · bugün`;
+      const list = $('#guide-list');
+      list.innerHTML = '<li class="guide__empty">Yükleniyor…</li>';
+      $('#guide-src').textContent = '';
+      Modal.open('#guide-modal');
+      try {
+        const r = await api(`/api/epg/schedule?name=${encodeURIComponent(name)}${id ? `&id=${encodeURIComponent(id)}` : ''}`, { timeout: 40000, label: 'Yayın akışı' });
+        const now = Date.now();
+        if (!r.items.length) { list.innerHTML = '<li class="guide__empty">Bu kanal için rehberde bilgi yok.</li>'; return; }
+        list.innerHTML = r.items.map(p => {
+          const state = p.end <= now ? 'is-past' : p.start <= now ? 'is-now' : '';
+          const pct = state === 'is-now' ? Math.round((now - p.start) / (p.end - p.start) * 100) : 0;
+          return `<li class="guide__item ${state}">
+            <span class="guide__time">${escapeHtml(hhmm(p.start))}</span>
+            <span class="guide__body"><span class="guide__title">${escapeHtml(p.title)}${p.episode ? ` <small class="muted">${escapeHtml(p.episode)}</small>` : ''}</span>${p.category ? `<span class="guide__cat">${escapeHtml(p.category)}</span>` : ''}
+            ${p.desc && state !== 'is-past' ? `<span class="guide__desc">${escapeHtml(p.desc)}</span>` : ''}
+            ${state === 'is-now' ? `<span class="epg__bar"><span style="width:${pct}%"></span></span>` : ''}</span>
+          </li>`;
+        }).join('');
+        const cur = $('.guide__item.is-now', list);
+        if (cur) cur.scrollIntoView({ block: 'center' });
+        $('#guide-src').textContent = 'Kaynak: Ayarlar › TV rehberi';
+      } catch (err) {
+        list.innerHTML = `<li class="guide__empty">${escapeHtml(err.message)}</li>`;
+      }
+    },
+    reset() {
+      this.cache.clear(); this.enabled = true;
+      $$('[data-epg]').forEach(el => { delete el.dataset.epgAt; });
+      this.fill();
+    },
+    async renderStatus() {
+      const el = $('#epg-status');
+      try {
+        const s = await api('/api/epg/status', { quiet: true });
+        if (!s.enabled) { el.textContent = 'Rehber kapalı. Açmak için bir XMLTV adresi girin (Xtream hesabı eklerseniz onun rehberi kendiliğinden kullanılır).'; return; }
+        if (s.error) { el.textContent = `Rehber alınamadı: ${s.error.message}`; return; }
+        el.textContent = (s.source === 'xtream' ? 'Kaynak: Xtream hesabının rehberi. ' : '') + (s.fetchedAt
+          ? `${s.channels} kanalın programı var · son güncelleme ${new Date(s.fetchedAt).toLocaleString('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}. Günde iki kez yenilenir.`
+          : 'Rehber ilk kanal listesi açılınca indirilecek.');
+      } catch { /* sunucu kapalı */ }
+    },
+    init() {
+      document.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-guide]'); if (!b) return;
+        e.stopPropagation();
+        this.openGuide(b.dataset.guide, b.dataset.guideId);
+      });
+      // Programlar değiştikçe açık sayfadaki satırlar tazelensin
+      setInterval(() => { if (!document.hidden) this.fill(); }, 60000);
+    }
+  };
+
+  // ════════════════════════════════════════════════════════════
+  // Ana sayfa: şu an TV'de, link kutusu, posterli şeritler
+  // ════════════════════════════════════════════════════════════
+  const fmtLong = (sec) => {
+    sec = Math.round(sec);
+    const h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60);
+    return h ? `${h} sa${m ? ` ${m} dk` : ''}` : `${m} dk`;
+  };
+  /** Posteri olmayan kart için baş harfler + başlıktan türeyen renk tonu */
+  const posterFallback = (title) => {
+    let h = 0; for (const ch of String(title)) h = (h * 31 + ch.codePointAt(0)) % 360;
+    const letters = String(title).split(/\s+/).filter(Boolean).slice(0, 2).map(w => w.charAt(0).toLocaleUpperCase('tr')).join('');
+    return `<span class="pcard__fallback" style="--h:${h}">${escapeHtml(letters || '?')}</span>`;
+  };
+
+  const Home = {
+    lib: null, libAt: 0, resume: [], live: [], foryou: [], next: [], loading: null,
+    init() {
+      $('#home-quick').addEventListener('submit', (e) => { e.preventDefault(); this.quickCast(); });
+      $('#home-now-remote').addEventListener('click', () => RemoteSheet.open());
+      $('#home-now-stop').addEventListener('click', () => { const b = $('.rc-btn[data-cmd="stop"]'); if (b) b.click(); });
+      $('#shelf-continue-row').addEventListener('click', (e) => {
+        const card = e.target.closest('[data-i]'); if (!card) return;
+        const it = this.resume[Number(card.dataset.i)]; if (!it) return;
+        if (e.target.closest('[data-forget]')) {
+          api(`/api/resume?key=${encodeURIComponent(it.key)}`, { method: 'DELETE', label: 'Listeden çıkarma' }).finally(() => { this.load(); Continue.load(); });
+          return;
+        }
+        if (isLocalPath(it.key)) Local.playFile(it.key, { resume: true });
+        else castVideo({ videoUrl: it.key, title: it.title, useFfmpeg: true, extra: { resume: true }, duration: it.duration, statusEl: $('#home-status'), button: null, history: { kind: 'url', title: it.title, url: it.key } });
+      });
+      $('#shelf-next-row').addEventListener('click', (e) => {
+        const card = e.target.closest('[data-i]'); if (!card) return;
+        const it = this.next[Number(card.dataset.i)];
+        if (it) Local.playFile(it.play.path, { resume: true });
+      });
+      $('#shelf-foryou-row').addEventListener('click', (e) => {
+        const card = e.target.closest('[data-i]'); if (!card) return;
+        const it = this.foryou[Number(card.dataset.i)];
+        if (it) Recs.open(it);
+      });
+      $('#shelf-live-row').addEventListener('click', (e) => {
+        if (e.target.closest('[data-guide]')) return;
+        const card = e.target.closest('[data-i]'); if (!card) return;
+        Zapper.play(this.live, Number(card.dataset.i), 'Ana sayfa', $('#home-status'));
+      });
+    },
+    show() { this.renderNow(); this.load(); },
+    quickCast() {
+      const input = $('#home-quick-url');
+      const v = input.value.trim();
+      if (!v) { input.focus(); return; }
+      const info = classifyUrl(v);
+      if (info && info.kind === 'magnet') { Torrent.input.value = v; Torrent.update(); showView('torrent'); Torrent.start(); input.value = ''; return; }
+      if (info && info.kind === 'playlist') { Iptv.input.value = v; Iptv.update(); showView('iptv'); Iptv.load(); input.value = ''; return; }
+      if (isLocalPath(v)) { Local.playFile(v, { resume: true }); input.value = ''; return; }
+      const title = Send.titleFor(v);
+      castVideo({ videoUrl: v, title, useFfmpeg: Settings.useFfmpeg(), quality: Settings.data.defaultQuality, statusEl: $('#home-status'), button: $('#home-quick .btn'), history: { kind: 'url', title, url: v } })
+        .then(() => { input.value = ''; });
+    },
+    /** "Şu an TV'de" kartı (NowPlaying her değiştiğinde çağırır) */
+    renderNow() {
+      const pb = NowPlaying.current;
+      const box = $('#home-now');
+      box.hidden = !pb;
+      if (!pb) return;
+      const playing = pb.isPlaying !== false;
+      $('#home-now-label').textContent = playing ? "Şu an TV'de" : 'Duraklatıldı';
+      box.classList.toggle('is-paused', !playing);
+      $('#home-now-title').textContent = pb.title;
+      const dur = pb.duration || 0, pos = NowPlaying.position();
+      const bar = $('#home-now-bar');
+      bar.hidden = !(pb.seekable && dur);
+      if (!bar.hidden) $('span', bar).style.width = `${Math.min(100, pos / dur * 100)}%`;
+      $('#home-now-meta').textContent = pb.seekable && dur
+        ? `${fmtDuration(Math.min(pos, dur))} / ${fmtDuration(dur)} · ${fmtLong(Math.max(0, dur - pos))} kaldı`
+        : pb.recordable ? 'Canlı yayın' : `${fmtDuration((Date.now() - (pb.startedAt || Date.now())) / 1000)} önce başladı`;
+      // Arka plan: kütüphanede bu filmin görseli varsa
+      const art = this.artFor(pb.resumeKey || pb.sourceUrl);
+      const bg = $('#home-now-bg');
+      const url = art && (art.backdrop || art.poster);
+      if (bg.dataset.src !== (url || '')) {
+        bg.dataset.src = url || '';
+        bg.style.backgroundImage = url ? `url("${encodeURI(safeUrl(url) || '')}")` : '';
+      }
+    },
+    /** Dosya yolu → kütüphane kaydı (poster / arka plan için) */
+    artFor(key) {
+      if (!key || !this.lib) return null;
+      return this.lib.find(it => it.play && it.play.path === key) || null;
+    },
+    async load() {
+      if (this.loading) return this.loading;
+      this.loading = (async () => {
+        const quiet = { quiet: true };
+        const [resume, lib, foryou, stats] = await Promise.all([
+          api('/api/resume/list?limit=12', { ...quiet, label: 'Yarım kalanlar' }).catch(() => ({ items: [] })),
+          Date.now() - this.libAt < 120000 ? Promise.resolve({ items: this.lib }) : api('/api/recs/library', { ...quiet, timeout: 60000, label: 'Kütüphane' }).catch(() => null),
+          api('/api/recs/foryou', { ...quiet, timeout: 30000, label: 'Öneriler' }).catch(() => null),
+          api('/api/stats?days=7', { ...quiet, label: 'İstatistik' }).catch(() => null)
+        ]);
+        if (lib && lib.items) { this.lib = lib.items; this.libAt = Date.now(); }
+        this.resume = resume.items || [];
+        this.foryou = (foryou && foryou.items) || [];
+        this.renderContinue();
+        this.renderNext();
+        this.renderLive();
+        this.renderForYou();
+        this.renderWeek(stats);
+        this.renderNow();
+      })().finally(() => { this.loading = null; });
+      return this.loading;
+    },
+    renderContinue() {
+      const row = $('#shelf-continue-row');
+      $('#shelf-continue').hidden = !this.resume.length;
+      row.innerHTML = this.resume.map((it, i) => {
+        const art = this.artFor(it.key);
+        const img = art && safeUrl(art.backdrop || art.poster);
+        const title = (art && art.title) || it.title || baseName(it.key);
+        const sub = art && art.kind === 'tv' && art.play.label ? art.play.label : '';
+        const pct = it.duration ? Math.min(100, Math.round(it.pos / it.duration * 100)) : 0;
+        const left = it.duration ? `${fmtLong(Math.max(0, it.duration - it.pos))} kaldı` : fmtDuration(it.pos);
+        return `<div class="pcard pcard--wide" role="button" tabindex="0" data-i="${i}" title="${escapeHtml(it.title || it.key)}">
+          <span class="pcard__art">${img ? `<img src="${escapeHtml(img)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : posterFallback(title)}
+            <span class="pcard__play">${icon('play')}</span>
+            ${pct ? `<span class="pcard__bar"><span style="width:${pct}%"></span></span>` : ''}</span>
+          <button class="pcard__x" type="button" data-forget title="Listeden çıkar" aria-label="Listeden çıkar">${icon('x')}</button>
+          <span class="pcard__title">${escapeHtml(title)}</span>
+          <span class="pcard__sub">${escapeHtml([sub, left].filter(Boolean).join(' · '))}</span>
+        </div>`;
+      }).join('');
+    },
+    renderNext() {
+      const inResume = new Set(this.resume.map(r => r.key));
+      this.next = (this.lib || [])
+        .filter(it => it.kind === 'tv' && it.started && !it.watched && it.play && !inResume.has(it.play.path))
+        .sort((a, b) => (b.activeAt || 0) - (a.activeAt || 0))
+        .slice(0, 14);
+      $('#shelf-next').hidden = !this.next.length;
+      $('#shelf-next-row').innerHTML = this.next.map((it, i) => this.posterCard(it, i, it.play.label || 'Sıradaki bölüm')).join('');
+    },
+    renderForYou() {
+      $('#shelf-foryou').hidden = !this.foryou.length;
+      $('#shelf-foryou-row').innerHTML = this.foryou.slice(0, 18).map((it, i) =>
+        this.posterCard(it, i, [it.year, it.rating ? `★ ${Number(it.rating).toFixed(1)}` : '', it.local ? 'bilgisayarda' : ''].filter(Boolean).join(' · '))).join('');
+    },
+    posterCard(it, i, sub) {
+      const img = safeUrl(it.poster);
+      return `<div class="pcard" role="button" tabindex="0" data-i="${i}" title="${escapeHtml(it.title)}">
+        <span class="pcard__art pcard__art--poster">${img ? `<img src="${escapeHtml(img)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : posterFallback(it.title)}
+          <span class="pcard__play">${icon('play')}</span></span>
+        <span class="pcard__title">${escapeHtml(it.title)}</span>
+        ${sub ? `<span class="pcard__sub">${escapeHtml(String(sub))}</span>` : ''}
+      </div>`;
+    },
+    renderLive() {
+      const favs = Favorites.list();
+      this.live = favs.length ? favs.slice(0, 24) : NATIONAL_CHANNELS.map(c => ({ name: c.name, url: c.url, group: c.category }));
+      $('#shelf-live-sub').textContent = favs.length ? 'favorilerin · şu an yayında' : 'şu an yayında · ☆ ile favori ekleyebilirsin';
+      $('#shelf-live-row').innerHTML = this.live.map((c, i) => {
+        const logo = safeUrl(c.logo);
+        const letters = escapeHtml(String(c.name || '?').replace(/[^A-Za-zÇĞİÖŞÜçğıöşü0-9 ]/g, '').split(/\s+/).map(w => w.charAt(0)).join('').slice(0, 3).toLocaleUpperCase('tr'));
+        return `<div class="live-card${Zapper.isCurrent(c.url) ? ' is-current' : ''}" role="button" tabindex="0" data-i="${i}" title="${escapeHtml(c.name)}">
+          <span class="live-card__logo">${logo ? `<img src="${escapeHtml(logo)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span>${letters}</span>`}</span>
+          <span class="live-card__body"><span class="live-card__name">${escapeHtml(c.name)}</span>${epgSlot(c.name, c.tvgId)}</span>
+          ${guideBtn(c.name, c.tvgId, 'icon-btn icon-btn--sm live-card__guide')}
+        </div>`;
+      }).join('');
+      $$('#shelf-live-row img').forEach(img => img.addEventListener('error', () => { img.replaceWith(Object.assign(document.createElement('span'), { textContent: img.closest('.live-card').title.charAt(0) })); }, { once: true }));
+      EpgUI.fill($('#shelf-live-row'));
+    },
+    renderWeek(stats) {
+      const box = $('#home-week');
+      box.hidden = !stats || !stats.total;
+      if (box.hidden) return;
+      $('#home-week-total').textContent = fmtLong(stats.total);
+      $('#home-week-sub').textContent = `bu hafta izledin${stats.top[0] ? ` · en çok: ${stats.top[0].title}` : ''}`;
+      const max = Math.max(...stats.perDay.map(d => d.sec), 1);
+      $('#home-week-bars').innerHTML = stats.perDay.map(d => `<span style="height:${Math.max(6, Math.round(d.sec / max * 100))}%"${d.sec ? '' : ' class="is-zero"'}></span>`).join('');
+    }
+  };
+
+  // ════════════════════════════════════════════════════════════
+  // İzleme istatistikleri
+  // ════════════════════════════════════════════════════════════
+  const KIND_INFO = {
+    dizi: { label: 'Dizi', color: 'var(--series-1)' },
+    film: { label: 'Film', color: 'var(--series-2)' },
+    canli: { label: 'Canlı TV', color: 'var(--series-3)' },
+    web: { label: 'Web / YouTube', color: 'var(--series-4)' }
+  };
+  const Stats = {
+    days: 7, data: null,
+    init() {
+      segmented($('#stats-range'), (b) => { this.days = Number(b.dataset.days); this.load(); });
+      $('#btn-stats-reset').addEventListener('click', async () => {
+        if (!confirm('Tüm izleme istatistikleri silinsin mi? Bu geri alınamaz.')) return;
+        await api('/api/stats', { method: 'DELETE', label: 'İstatistikleri sıfırlama' }).catch(() => { });
+        this.load();
+      });
+      window.addEventListener('resize', debounce(() => { if (this.data && !$('#view-stats').hidden) this.renderDays(this.data); }, 200));
+    },
+    async load() {
+      try { this.data = await api(`/api/stats?days=${this.days}`, { label: 'İstatistik' }); }
+      catch (err) { toast('error', 'İstatistik alınamadı', { text: err.message }); return; }
+      this.render();
+    },
+    render() {
+      const d = this.data;
+      const empty = !d.total;
+      $('#stats-empty').hidden = !empty;
+      const span = d.days || d.perDay.length;
+      const avg = d.total / Math.max(1, span);
+      const tile = (label, value, sub = '') => `<div class="stat-tile"><span class="stat-tile__label">${escapeHtml(label)}</span><span class="stat-tile__value">${escapeHtml(value)}</span>${sub ? `<span class="stat-tile__sub">${escapeHtml(sub)}</span>` : ''}</div>`;
+      $('#stats-tiles').innerHTML = [
+        tile('Toplam', fmtLong(d.total), d.days ? `son ${d.days} gün` : 'tüm zamanlar'),
+        tile('Günlük ortalama', fmtLong(avg)),
+        tile('İzlenen gün', `${d.activeDays}`, `/ ${span} gün`),
+        tile('Seri', `${d.streak} gün`, 'art arda izlenen')
+      ].join('');
+      $('#stats-avg').textContent = empty ? '' : `ortalama ${fmtLong(avg)} / gün`;
+      this.renderDays(d);
+      // En çok izlenenler: yatay çubuk (tek seri → tek renk)
+      const maxTop = Math.max(...d.top.map(t => t.sec), 1);
+      $('#stats-top').innerHTML = d.top.map(t => `<li class="toplist__item">
+          <span class="toplist__head"><span class="toplist__name">${escapeHtml(t.title)}</span><span class="toplist__val">${escapeHtml(fmtLong(t.sec))}</span></span>
+          <span class="toplist__meta"><span class="kind-dot" style="--c:${KIND_INFO[t.kind] ? KIND_INFO[t.kind].color : 'var(--muted)'}"></span>${escapeHtml(KIND_INFO[t.kind] ? KIND_INFO[t.kind].label : t.kind)} · ${t.days} gün</span>
+          <span class="toplist__bar" title="${escapeHtml(`${t.title}: ${fmtLong(t.sec)}`)}"><span style="width:${(t.sec / maxTop * 100).toFixed(1)}%"></span></span>
+        </li>`).join('') || '<li class="muted">—</li>';
+      // Türler: tek yığılmış çubuk + her zaman görünen etiketli açıklama
+      const kinds = Object.entries(d.byKind).filter(([, s]) => s > 0);
+      $('#stats-kinds').innerHTML = kinds.length ? `<div class="kinds__bar">${kinds.map(([k, s]) => `<span style="flex:${s};--c:${KIND_INFO[k].color}" title="${escapeHtml(`${KIND_INFO[k].label}: ${fmtLong(s)} (%${Math.round(s / d.total * 100)})`)}"></span>`).join('')}</div>
+        <ul class="kinds__legend">${kinds.map(([k, s]) => `<li><span class="kind-dot" style="--c:${KIND_INFO[k].color}"></span>${escapeHtml(KIND_INFO[k].label)}<b>${escapeHtml(fmtLong(s))}</b><span class="muted">%${Math.round(s / d.total * 100)}</span></li>`).join('')}</ul>` : '<p class="muted">—</p>';
+      // Günün saatleri (tüm zamanlar)
+      const maxH = Math.max(...d.hours, 1);
+      $('#stats-hours').innerHTML = `<div class="hours__bars">${d.hours.map((s, h) => `<span class="hours__col" title="${String(h).padStart(2, '0')}:00–${String(h + 1).padStart(2, '0')}:00 · ${escapeHtml(fmtLong(s))}"><span style="height:${s ? Math.max(4, s / maxH * 100) : 0}%"></span></span>`).join('')}</div>
+        <div class="hours__axis"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>`;
+    },
+    /** Günlere göre sütun grafik (SVG): tek seri, ince sütunlar, üzerine gelince değer */
+    renderDays(d) {
+      const box = $('#stats-chart');
+      let pts = d.perDay;
+      // 1 yıl / tümü: haftalık toplamlara indir (365 ince sütun okunmaz)
+      let unit = 'gün';
+      if (pts.length > 62) {
+        unit = 'hafta';
+        const weeks = [];
+        for (let i = 0; i < pts.length; i += 7) { const w = pts.slice(i, i + 7); weeks.push({ date: w[0].date, end: w[w.length - 1].date, sec: w.reduce((a, b) => a + b.sec, 0) }); }
+        pts = weeks;
+      }
+      // Kutunun gerçek genişliğinde çiz: telefonda yazılar küçülmesin
+      const W = Math.max(300, Math.min(900, box.clientWidth || 720)), H = W < 500 ? 180 : 220, padL = 40, padB = 26, padT = 10;
+      const max = Math.max(...pts.map(p => p.sec), 60);
+      const stepH = max > 4 * 3600 ? 3600 : max > 7200 ? 1800 : max > 3600 ? 900 : 600; // eksen adımı (sn)
+      const top = Math.ceil(max / stepH) * stepH;
+      const y = (s) => padT + (H - padT - padB) * (1 - s / top);
+      const slot = (W - padL) / pts.length;
+      const bw = Math.max(2, Math.min(28, slot - 2));
+      const fmtDay = (iso) => { const [yy, mm, dd] = iso.split('-').map(Number); return new Date(yy, mm - 1, dd).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' }); };
+      const wd = (iso) => { const [yy, mm, dd] = iso.split('-').map(Number); return new Date(yy, mm - 1, dd).toLocaleDateString('tr-TR', { weekday: 'short' }); };
+      const ticks = [];
+      for (let s = 0; s <= top; s += stepH) ticks.push(s);
+      const maxLabels = W < 500 ? 6 : 10;
+      const every = Math.ceil(pts.length / maxLabels);
+      box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" class="chart__svg" role="img" aria-label="Günlere göre izleme süresi">
+        ${ticks.map(s => `<line x1="${padL}" x2="${W}" y1="${y(s)}" y2="${y(s)}" class="chart__grid"/><text x="${padL - 6}" y="${y(s) + 4}" class="chart__tick" text-anchor="end">${s >= 3600 ? `${+(s / 3600).toFixed(1)} sa` : `${Math.round(s / 60)} dk`}</text>`).join('')}
+        ${pts.map((p, i) => {
+          const x = padL + i * slot + (slot - bw) / 2, yy = y(p.sec), h = Math.max(0, H - padB - yy);
+          const r = Math.min(4, bw / 2, h);
+          const label = unit === 'hafta' ? `${fmtDay(p.date)}–${fmtDay(p.end)}` : `${fmtDay(p.date)} ${wd(p.date)}`;
+          const bar = h > 0 ? `<path class="chart__bar" d="M${x},${H - padB} v${-(h - r)} q0,${-r} ${r},${-r} h${bw - 2 * r} q${r},0 ${r},${r} v${h - r} z"/>` : '';
+          const show = pts.length <= maxLabels + 1 || i % every === 0;
+          return `<g class="chart__col"><title>${escapeHtml(label)}: ${escapeHtml(fmtLong(p.sec))}</title>
+            <rect x="${padL + i * slot}" y="${padT}" width="${slot}" height="${H - padT - padB}" class="chart__hit"/>${bar}
+            ${show ? `<text x="${x + bw / 2}" y="${H - 8}" class="chart__tick" text-anchor="middle">${escapeHtml(unit === 'hafta' || pts.length > 10 ? fmtDay(p.date) : wd(p.date))}</text>` : ''}</g>`;
+        }).join('')}
+        <line x1="${padL}" x2="${W}" y1="${H - padB}" y2="${H - padB}" class="chart__base"/>
+      </svg>`;
+    }
+  };
+
   LogDrawer.init();
+  EpgUI.init();
+  Home.init();
+  Stats.init();
   Settings.init();
   Send.init();
   Extra.init();
   Satellite.init();
   Iptv.init();
+  Xtream.init();
+  EpgGrid.init();
   Favorites.init();
   Films.init();
   FreeFilms.init();
@@ -3868,6 +4766,7 @@
   Seek.init();
   NextEpisode.init();
   Tracks.init();
+  SubSyncUI.init();
   Scenes.init();
   Transcript.init();
   Continue.init();
@@ -3875,7 +4774,7 @@
   setupBookmarklet();
   NowPlaying.set(null);
 
-  showView(location.hash.slice(1) || store.get('sungate_view', 'send'), { push: true });
+  showView(location.hash.slice(1) || 'home', { push: true });
   Settings.load();
   Health.start();
   pollServerLogs();

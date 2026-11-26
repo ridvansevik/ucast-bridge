@@ -1,0 +1,68 @@
+/**
+ * YouTube, Twitch, X… ve yt-dlp'nin tanıdığı siteler. yt-dlp akış adreslerini verir, FFmpeg
+ * bunları TV'ye uygun hale getirir. Kayıtlı video VOD olarak (sarılabilir), canlı yayın sürekli
+ * akış olarak gider.
+ */
+const { SourceResolver } = require('./SourceResolver');
+
+class MediaSiteSource extends SourceResolver {
+    async resolve(job) {
+        const { mediaExtractor, logger: Logger, HlsTools, MediaInfo, explainedError } = this.env;
+        const { referer, localIp, targetHeight, preset, maxrate, bufsize, encoder, dialogBoost, audioDelay,
+            localSubtitlePath, imageSubIndex, subSize, subStyle, subDelay } = job;
+        try {
+            const streams = job.preStreams || await mediaExtractor.resolve(job.videoUrl, { referer, maxHeight: targetHeight });
+            // Canlı yayın mı (Twitch, YouTube canlı)? Canlıda "dakikadan başlat" olmaz: FFmpeg o kadar süre bekler.
+            let mediaLive = !!streams.isLive;
+            if (!mediaLive && !streams.audio && /\.m3u8(\?|$)/i.test(streams.video)) {
+                try { mediaLive = (await HlsTools.resolve(streams.video, { maxHeight: 4320, referer })).isLive; } catch (e) { }
+            }
+            if (mediaLive) {
+                job.startTime = 0;
+                // Canlı yayın (X/Twitter, Twitch, YouTube): tek adresli akış kaydedilebilir
+                if (!streams.audio) { job.recordSource = streams.video; job.recordReferer = referer; }
+                Logger.info('SERVER', `🔴 Canlı yayın${streams.audioOnly ? ' (sadece ses: TV\'de ses dalgası görünecek)' : ''}: kopmalarda kendiliğinden yeniden bağlanılır.`);
+            }
+            job.seekable = !mediaLive;
+            if (!job.title) job.title = streams.title || 'Desteklenen Medya Yayını';
+            if (!(Number(job.duration) > 0) && streams.duration) job.duration = streams.duration;
+            const mediaData = {
+                type: 'youtube',
+                video: streams.video,
+                audio: streams.audio,
+                isLive: mediaLive,
+                audioOnly: !!streams.audioOnly,
+                referer: /^https?:\/\//i.test(referer || '') ? referer : undefined,
+                subtitle: localSubtitlePath, imageSubIndex, subSize, subStyle,
+                subDelay,
+                encoder,
+                dialogBoost,
+                audioDelay,
+                startTime: job.startTime,
+                height: targetHeight,
+                preset, maxrate, bufsize,
+                title: job.title
+            };
+            job.syncSource = { input: mediaData.video, audio: mediaData.audio, referer: mediaData.referer };
+            // Kutunun açabildiği H.264 ise görüntü kopyalanır (altyazı yazılmayacaksa)
+            if (!localSubtitlePath && imageSubIndex === undefined && !streams.audioOnly && MediaInfo.remoteCopyOk(streams)) {
+                mediaData.videoCopy = true;
+                Logger.info('SERVER', `🎞️ Görüntü kopyalanacak (${streams.vcodec}, ${streams.height}p): yeniden kodlama yok.`);
+            }
+            // Film/kayıtlı video: baştan tam liste (TV kumandasıyla sarılabilir)
+            if (!mediaLive && Number(job.duration) > 30) {
+                if (await this.tryVod(job, { ...mediaData, isLive: false }, Number(job.duration))) {
+                    Logger.success('SERVER', `✅ Film (VOD) linki oluşturuldu: ${job.videoUrl}`);
+                }
+            }
+            if (!job.vodStarted) {
+                job.videoUrl = this.pipeUrl(mediaData, localIp);
+                Logger.success('SERVER', `✅ Medya Proxy linki oluşturuldu: ${job.videoUrl}`);
+            }
+        } catch (e) {
+            throw explainedError(e, 'ytdlp', 'EXTRACTOR');
+        }
+    }
+}
+
+module.exports = { MediaSiteSource };

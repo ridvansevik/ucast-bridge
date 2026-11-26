@@ -124,3 +124,17 @@ test('kayıt adı güvenli ve .ts ile bitiyor', () => {
         assert.equal(S.isLoopback('127.0.0.2'), false);
     });
 }
+
+test('başka siteden gelen yayın isteği: sadece internet linki', () => {
+    const { isForeignRequest, isWebUrl } = require('../src/Security');
+    const req = (headers) => ({ headers: { host: '192.168.1.20:3000', ...headers } });
+    assert.equal(isForeignRequest(req({ origin: 'http://192.168.1.20:3000' })), false, 'panelin kendisi');
+    assert.equal(isForeignRequest(req({})), false, 'telefon uygulaması / curl (Origin yok)');
+    assert.equal(isForeignRequest(req({ origin: 'https://kotu-site.com' })), true);
+    assert.equal(isForeignRequest(req({ origin: 'http://localhost:3000' })), true, 'başka ad = başka köken');
+    assert.equal(isForeignRequest(req({ origin: 'null' })), true, 'file:// veya sandbox sayfa');
+    assert.equal(isForeignRequest(req({ origin: 'http://192.168.1.20:3000', 'x-sungate-client': 'userscript' })), true, 'eklenti');
+    for (const ok of ['https://site.com/v.m3u8', 'http://1.2.3.4/a.mp4', '  https://x.com/a  ']) assert.equal(isWebUrl(ok), true, ok);
+    for (const bad of ['C:\Users\a\film.mkv', '/etc/passwd', 'file:///C:/a.mkv', 'data:text/plain,x', '\\pc\paylasim\a.mkv', 'https://', '', null, 42])
+        assert.equal(isWebUrl(bad), false, String(bad));
+});

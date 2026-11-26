@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const Logger = require('./Logger');
+const MediaHeaders = require('./MediaHeaders');
 const HlsTools = require('./HlsTools');
 const TranscodeEngine = require('./TranscodeEngine');
 
@@ -123,8 +124,10 @@ class Recorder {
         for (let n = 2; n < 100 && (fs.existsSync(file) || fs.existsSync(file.replace(/\.ts$/, '.mp4'))); n++) {
             file = path.join(this.dir, Recorder.fileNameFor(title).replace(/\.ts$/, ` (${n}).ts`));
         }
-        let headers = `User-Agent: ${UA}\r\n`;
-        if (/^https?:\/\//i.test(referer || '')) headers += `Referer: ${referer}\r\n`;
+        const h = { 'User-Agent': UA };
+        if (/^https?:\/\//i.test(referer || '')) h.Referer = referer.replace(/[\r\n]/g, '');
+        // Tarayıcı eklentisinin bildirdiği gerçek başlıklar (oturum çerezi vb.)
+        const headers = MediaHeaders.toFfmpeg(MediaHeaders.merge(h, source));
 
         const args = [
             '-hide_banner', '-loglevel', 'error', '-y',
