@@ -266,6 +266,8 @@ const { AutoNextService } = require('./src/services/AutoNextService');
 const { IntroService } = require('./src/services/IntroService');
 const { SubSyncService } = require('./src/services/SubSyncService');
 const { PlaybackRoutes } = require('./src/routes/PlaybackRoutes');
+const { FilesRoutes } = require('./src/routes/FilesRoutes');
+const { MediaFileService } = require('./src/services/MediaFileService');
 const { AppError } = require('./src/core/AppError');
 const watchStats = new WatchStats();
 
@@ -489,94 +491,17 @@ new IptvRoutes(appContext).mount(app);
 new XtreamRoutes(appContext).mount(app);
 
 // ═══════════════════════════════════════════════
-// API: Yerel Dosya Gezgini (Sürücüler ve Dosyalar)
+// API: Bilgisayardaki dosyalar, video bilgisi, kaldığın yer
+//   (src/routes/FilesRoutes.js, src/services/MediaFileService.js)
 // ═══════════════════════════════════════════════
-app.get('/api/drives', async (req, res) => {
-    try {
-        const drives = await FileBrowser.getDrives();
-        res.json({ success: true, drives });
-    } catch (err) {
-        handleError(res, err, contextOf(req));
-    }
+appContext.register('mediaFiles', new MediaFileService({ browser: FileBrowser, mediaInfo: MediaInfo, config: ConfigManager }));
+// Okumadan önce şu an oynayan filmin en güncel konumu kaydedilir
+appContext.register('resume', {
+    get: (key) => { saveResume(); return resumeStore.get(key); },
+    list: (limit) => { saveResume(); return resumeStore.list(limit); },
+    remove: (key) => resumeStore.remove(key)
 });
-
-// ═══════════════════════════════════════════════
-// API: Kaldığın yerden devam
-//   GET    /api/resume?key=<yol|adres>  → { item: { pos, duration, title } | null }
-//   GET    /api/resume/list            → son izlenen yarım filmler
-//   DELETE /api/resume?key=...          → "baştan izleyeceğim"
-// ═══════════════════════════════════════════════
-app.get('/api/resume', (req, res) => {
-    saveResume(); // şu an oynayan film için en güncel konum
-    res.json({ success: true, item: resumeStore.get(String(req.query.key || '')) });
-});
-app.get('/api/resume/list', (req, res) => {
-    saveResume();
-    res.json({ success: true, items: resumeStore.list(Math.min(50, Number(req.query.limit) || 20)) });
-});
-app.delete('/api/resume', (req, res) => {
-    resumeStore.remove(String(req.query.key || ''));
-    res.json({ success: true });
-});
-
-// Klasördeki önceki / sonraki video (dizi bölümleri: "Bölüm 2" → "Bölüm 3", doğal sıralama)
-app.get('/api/files/neighbors', async (req, res) => {
-    const file = String(req.query.path || '');
-    try {
-        const list = (await FileBrowser.listDirectory(path.dirname(file))).filter(f => f.type === 'video');
-        const i = list.findIndex(f => f.path === file || f.name === path.basename(file));
-        res.json({ success: true, prev: i > 0 ? list[i - 1] : null, next: i !== -1 && i < list.length - 1 ? list[i + 1] : null });
-    } catch (err) {
-        res.json({ success: true, prev: null, next: null }); // klasör okunamadı: düğme gösterilmez
-    }
-});
-
-// Yerel video hakkında bilgi: süre, ses dilleri, gömülü altyazılar, yanındaki altyazı dosyaları
-app.get('/api/media/info', async (req, res) => {
-    const file = String(req.query.path || '');
-    if (!file || !fs.existsSync(file)) return sendError(res, 404, 'Dosya bulunamadı.', { code: 'FILE_NOT_FOUND', detail: file });
-    try {
-        const [info, nearby] = await Promise.all([
-            MediaInfo.probe(file).catch(e => ({ error: e.message, duration: 0, video: null, audio: [], subtitles: [] })),
-            MediaInfo.nearbySubtitles(file)
-        ]);
-        // Altyazısız, baştan oynatınca nasıl gideceği (arayüzde bilgi olarak gösterilir)
-        const plan = info.error ? null : MediaInfo.planLocal(info, {
-            ext: path.extname(file), burnSubtitle: false,
-            forceFfmpeg: ConfigManager.localMode() !== 'direct', forceTranscode: ConfigManager.localMode() === 'transcode'
-        });
-        // Gönder'e basılmadan anahtar kareler arka planda okunsun: kopyalanarak gidecek filmde
-        // TV'ye anında, sarılabilir tam liste verilebilsin (sonuç önbelleğe alınır)
-        if (plan && plan.mode !== 'transcode') MediaInfo.keyframes(file).catch(() => {});
-        res.json({ success: true, ...info, nearby, plan });
-    } catch (err) {
-        handleError(res, err, contextOf(req));
-    }
-});
-
-// Zaman çubuğu önizlemesi: videonun istenen saniyesindeki kare (JPEG)
-app.get('/api/media/thumb', async (req, res) => {
-    const file = String(req.query.path || '');
-    if (!file || !fs.existsSync(file)) return sendError(res, 404, 'Dosya bulunamadı.', { code: 'FILE_NOT_FOUND' });
-    try {
-        const buf = await MediaInfo.thumbnail(file, req.query.t);
-        res.set('Cache-Control', 'private, max-age=3600').type('image/jpeg').send(buf);
-    } catch (err) {
-        sendError(res, 422, 'Bu dakikanın karesi alınamadı.', { code: 'THUMB_FAILED', detail: err.message });
-    }
-});
-
-app.get('/api/files', async (req, res) => {
-    try {
-        const dir = req.query.dir;
-        if (!dir) return sendError(res, 400, 'Klasör belirtilmedi.', { code: 'MISSING_INPUT' });
-
-        const files = await FileBrowser.listDirectory(dir);
-        res.json({ success: true, files });
-    } catch (err) {
-        handleError(res, err, contextOf(req));
-    }
-});
+new FilesRoutes(appContext).mount(app);
 
 
 // ═══════════════════════════════════════════════

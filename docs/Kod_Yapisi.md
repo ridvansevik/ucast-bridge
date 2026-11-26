@@ -1,6 +1,6 @@
 # Kod yapısı ve server.js'i parçalama planı
 
-`server.js` her şeyi tek dosyada tutuyordu (3550 satır, ~60 konu, global değişkenler). Şu an 1911 satır. Dosya küçük ve
+`server.js` her şeyi tek dosyada tutuyordu (3550 satır, ~60 konu, global değişkenler). Şu an 1837 satır. Dosya küçük ve
 güvenli adımlarla katmanlara ayrılıyor. Her adımda davranış aynı kalıyor ve testler geçiyor.
 
 ## Katmanlar
@@ -86,6 +86,7 @@ new OrnekRoutes(appContext).mount(app);
 | Film (VOD) yayını | `/vod/:id/*` | `routes/VodRoutes.js`, `services/VodService.js` (+ `src/VodHls.js`) |
 | TV ile konuşma | `/api/devices`, `/api/discover`, `/api/cast/music|image|m3u`, `/api/remote*` | `routes/TvRoutes.js`, `services/TvService.js`, kumanda `services/RemoteService.js` (+ `src/NetworkUtils.js`, protokol: `docs/TV_Protokolu.md`) |
 | Oynatma çevresi | `/api/playback`, `/api/seek/preview`, `/api/intro*`, `/api/autonext/cancel`, `/api/subsync` | `routes/PlaybackRoutes.js`, `services/IntroService.js`, `services/AutoNextService.js`, `services/SubSyncService.js` |
+| Bilgisayardaki dosyalar, kaldığın yer | `/api/drives`, `/api/files`, `/api/files/neighbors`, `/api/media/info`, `/api/media/thumb`, `/api/resume*` | `routes/FilesRoutes.js`, `services/MediaFileService.js` (+ `src/FileBrowser.js`, `src/MediaInfo.js`, `src/ResumeStore.js`) |
 
 ## Sıradaki adımlar (riski azdan çoğa)
 
@@ -93,7 +94,8 @@ Her adım ayrı yapılır ve davranışı değiştirmez. Önce testi yazılır, 
 
 1. ~~Kendi başına duran konular~~ (yapıldı). Kalanlar: günlük, sağlık, yt-dlp güncelleme, YouTube
    "Yansıt". Sağlık ucu birçok hizmetin durumunu topladığı için en sona kalır.
-2. **Dosyalar:** dosya gezgini, yükleme, slayt gösterisi, kayıtlar.
+2. **Dosyalar:** ~~dosya gezgini, video bilgisi, kaldığın yer~~ (yapıldı: `MediaFileService` + `FilesRoutes`,
+   `test/files-routes.test.js`). Kalanlar: yükleme (`/api/upload*`, `/media/:file`), slayt gösterisi, kayıtlar (`/api/record*`).
 3. ~~**TV ile konuşma:** `TvService`~~ (yapıldı). TV adresi seçimi, keşif, kumanda ve bütün TV
    komutları `TvService`'ten geçer; `global.LAST_TV_IP` kalktı (`tvService.lastIp`). `NetworkUtils`
    artık yalnızca "taşıyıcı": dışarıdan verilir, testte sahtesi takılır. Kumandanın oynatma durumuna
