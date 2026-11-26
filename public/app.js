@@ -2862,8 +2862,53 @@
         const total = this.current.duration ? ` / ${fmtDuration(this.current.duration)}` : '';
         const pos = this.current.duration ? Math.min(this.position(), this.current.duration) : this.position();
         const inCredits = this.current.credits && pos >= this.current.credits && pos < this.current.duration;
-        $('#seek-pos').textContent = `≈ ${fmtDuration(pos)}${total} · ${pos >= this.current.duration && this.current.duration ? 'bitti' : inCredits ? 'kapanış jeneriği' : 'yaklaşık konum'}`;
+        const ch = Chapters.at(pos);
+        $('#seek-pos').textContent = `≈ ${fmtDuration(pos)}${total} · ${pos >= this.current.duration && this.current.duration ? 'bitti' : inCredits ? 'kapanış jeneriği' : ch ? ch.title : 'yaklaşık konum'}`;
       }
+      Chapters.render(this.current);
+    }
+  };
+
+  // ── Oynarken bölümler (film dosyasındaki ya da YouTube videosundaki): ⏮ [liste] ⏭ ──
+  const Chapters = {
+    forKey: null,
+    list() { const c = NowPlaying.current; return (c && c.seekable && Array.isArray(c.chapters)) ? c.chapters : []; },
+    /** Konumun içinde olduğu bölüm (yoksa null) */
+    at(pos) { let cur = null; for (const c of this.list()) if (c.start <= pos + 1) cur = c; return cur; },
+    init() {
+      $('#now-chapter').addEventListener('change', (e) => {
+        const v = e.target.value;
+        if (v !== '') Seek.go(Number(v));
+      });
+      $('#chapter-prev').addEventListener('click', () => {
+        const list = this.list(), pos = NowPlaying.position();
+        const i = list.lastIndexOf(this.at(pos));
+        if (i < 0) return Seek.go(0);
+        // Bölümün ilk 5 sn'sindeyse bir öncekine, değilse bu bölümün başına (müzik çalarlardaki gibi)
+        const target = pos - list[i].start > 5 || i === 0 ? list[i] : list[i - 1];
+        Seek.go(target.start);
+      });
+      $('#chapter-next').addEventListener('click', () => {
+        const pos = NowPlaying.position();
+        const next = this.list().find(c => c.start > pos + 1);
+        if (next) Seek.go(next.start);
+      });
+    },
+    render(pb) {
+      const list = this.list();
+      $('#now-chapters').hidden = !list.length;
+      if (!list.length) { this.forKey = null; return; }
+      const sel = $('#now-chapter');
+      const key = `${pb.startedAt}|${list.length}`;
+      if (key !== this.forKey) {
+        this.forKey = key;
+        sel.innerHTML = list.map((c, i) => `<option value="${c.start}">${i + 1}. ${escapeHtml(c.title)} · ${escapeHtml(fmtDuration(c.start))}</option>`).join('');
+      }
+      const pos = NowPlaying.position();
+      const cur = this.at(pos);
+      if (document.activeElement !== sel) sel.value = cur ? String(cur.start) : String(list[0].start);
+      $('#chapter-next').disabled = Seek.busy || !list.some(c => c.start > pos + 1);
+      $('#chapter-prev').disabled = Seek.busy;
     }
   };
 
@@ -3349,7 +3394,7 @@
       if (this.busy || !NowPlaying.current) return;
       $('#seek-preview').hidden = true;
       this.busy = true;
-      const controls = $$('#seek-box button, #seek-input');
+      const controls = $$('#seek-box button, #seek-input, #now-chapter');
       controls.forEach(c => { c.disabled = true; });
       // Film parça parça (VOD) gidiyorsa hazır parçalar kullanılır: birkaç saniye yeter
       const fastSeek = !!(NowPlaying.current && NowPlaying.current.vodId);
@@ -4277,7 +4322,7 @@
         const cur = NowPlaying.current;
         if (cur && spb && cur.startedAt === spb.startedAt) {
           // Intro / jenerik oynatma başladıktan sonra bulunabilir
-          Object.assign(cur, { intro: spb.intro || null, credits: spb.credits || null, introDone: !!spb.introDone });
+          Object.assign(cur, { intro: spb.intro || null, credits: spb.credits || null, introDone: !!spb.introDone, chapters: spb.chapters || [] });
           NowPlaying.setAutoNext(spb.autoNext);
         }
         if (spb && spb.startedAt !== NowPlaying.syncedAt) {
@@ -4780,6 +4825,7 @@
   Remote.init();
   Seek.init();
   NextEpisode.init();
+  Chapters.init();
   Tracks.init();
   SubSyncUI.init();
   Scenes.init();

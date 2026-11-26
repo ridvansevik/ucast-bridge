@@ -120,18 +120,36 @@ class MediaExtractor {
     }
 
     static _searchCache = new Map();
+    static _infoCache = new Map();
 
     /**
-     * Videonun altyazı listesi (video indirilmez): { subtitles, automatic_captions } (yt-dlp -J alanları)
+     * Videonun bilgisi (video indirilmez): altyazı listesi ve bölümler (yt-dlp -J alanları).
+     * 10 dk önbellekte: altyazı gönderimden önce, bölümler oynatma başlayınca aynı bilgiden okunur.
      * @param {string} url
+     * @returns {Promise<{ subtitles: object, automatic_captions: object, chapters: object[] }>}
      */
-    async subtitleInfo(url) {
-        const { stdout } = await execFileAsync(this.ytDlpPath,
+    async videoInfo(url) {
+        const cache = MediaExtractor._infoCache;
+        const hit = cache.get(url);
+        if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.promise;
+        const promise = execFileAsync(this.ytDlpPath,
             ['-J', '--skip-download', '--no-playlist', '--no-warnings', ...this.cookieArgs(), url],
-            { encoding: 'utf-8', timeout: 45000, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
-        const j = JSON.parse(stdout);
-        return { subtitles: j.subtitles || {}, automatic_captions: j.automatic_captions || {} };
+            { encoding: 'utf-8', timeout: 45000, windowsHide: true, maxBuffer: 64 * 1024 * 1024 })
+            .then(({ stdout }) => {
+                const j = JSON.parse(stdout);
+                return { subtitles: j.subtitles || {}, automatic_captions: j.automatic_captions || {}, chapters: j.chapters || [] };
+            });
+        cache.set(url, { at: Date.now(), promise });
+        promise.catch(() => cache.delete(url));   // hata önbellekte kalmasın
+        while (cache.size > 20) cache.delete(cache.keys().next().value);
+        return promise;
     }
+
+    /** Altyazı listesi: { subtitles, automatic_captions } */
+    async subtitleInfo(url) { return this.videoInfo(url); }
+
+    /** Bölümler: [{ start_time, end_time, title }] (yoksa []) */
+    async chapters(url) { return (await this.videoInfo(url)).chapters; }
 
     /** Kurulu yt-dlp sürümü (ör. "2026.08.19") */
     async version() {

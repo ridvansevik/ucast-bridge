@@ -1005,6 +1005,11 @@
             <button class="seek__btn" type="button" data-seek="60" title="1 dakika ileri">+1 dk</button>
             <button class="seek__btn" type="button" data-seek="600" title="10 dakika ileri">+10 dk</button>
           </div>
+          <div class="seek__chapters" id="now-chapters" hidden>
+            <button class="seek__btn" type="button" id="chapter-prev" title="Bu bölümün başına (başındaysa önceki bölüme)" aria-label="Videonun önceki bölümü">⏮</button>
+            <select id="now-chapter" class="seek__chapter" aria-label="Videonun bölümüne git"></select>
+            <button class="seek__btn" type="button" id="chapter-next" title="Sonraki bölümün başına" aria-label="Videonun sonraki bölümü">⏭</button>
+          </div>
           <button class="seek__btn seek__snap" id="subsync" type="button" hidden title="Filmin sesini altyazı satırlarıyla karşılaştırır; altyazı geç/erken kalıyorsa ya da film ilerledikçe kayıyorsa düzeltir (15–60 sn)">🎯 Altyazıyı sese hizala</button>
           <button class="seek__btn seek__snap" id="snap" type="button" hidden title="Filmin şu anki karesini tam boy fotoğraf olarak bu cihaza indirir">📸 Bu kareyi kaydet</button>
           <button class="seek__next seek__skip" id="skip-intro" type="button" hidden>⏭ Introyu atla</button>

@@ -566,6 +566,14 @@ select:focus { border-color: var(--accent); outline: none; }
 .seek__pos { font-size: 0.82rem; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .seek__jumps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .seek__go { display: flex; gap: 6px; }
+/* Oynarken bölümler: ⏮ [bölüm listesi] ⏭ */
+.seek__chapters { display: flex; gap: 6px; min-width: 0; }
+.seek__chapters .seek__btn { flex: none; width: 40px; padding: 0; }
+.seek__chapter {
+  flex: 1 1 auto; min-width: 0; height: 34px; padding: 0 8px; border-radius: 9px; border: 1px solid var(--border-strong);
+  background: var(--surface-3); color: var(--text); font: inherit; font-size: 0.8rem; text-overflow: ellipsis;
+}
+.seek__chapter:disabled { opacity: .55; }
 /* Telefonda altyazı / Ne dedi? */
 .scenes { min-width: 0; max-width: 100%; }
 .sleep__end { white-space: nowrap; }

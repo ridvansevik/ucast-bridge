@@ -271,6 +271,7 @@ const { RecordRoutes } = require('./src/routes/RecordRoutes');
 const { RecordService } = require('./src/services/RecordService');
 const { SponsorBlockService } = require('./src/services/SponsorBlockService');
 const { YouTubeSubtitleService } = require('./src/services/YouTubeSubtitleService');
+const { ChapterService } = require('./src/services/ChapterService');
 const { MediaFileService } = require('./src/services/MediaFileService');
 const { AppError } = require('./src/core/AppError');
 const watchStats = new WatchStats();
@@ -863,6 +864,11 @@ introService.start(1000);
 const sponsorBlock = appContext.register('sponsorBlock', new SponsorBlockService({ playback: playbackService, config: ConfigManager, seek: seekService, logger: Logger }));
 playbackService.on('started', (pb) => setImmediate(() => sponsorBlock.attach(pb).catch(e => Logger.warn('SPONSOR', e.message))));
 sponsorBlock.start(1000);
+// Bölümler (film dosyası ya da YouTube): oynarken panelde "bölüme git"
+const chapterService = appContext.register('chapters', new ChapterService({
+    playback: playbackService, probe: (f) => MediaInfo.probe(f), extractor: mediaExtractor, exists: (f) => fs.existsSync(f), logger: Logger
+}));
+playbackService.on('started', (pb) => { chapterService.attach(pb); }); // önceden bulunduysa hemen (cevaba girsin)
 const autoNextService = appContext.register('autoNext', new AutoNextService({
     playback: playbackService, config: ConfigManager, cast: castService, logger: Logger,
     listDir: (dir) => FileBrowser.listDirectory(dir),
