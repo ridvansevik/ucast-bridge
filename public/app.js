@@ -39,8 +39,13 @@
     set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* gizli pencere vb. */ } }
   };
 
+  // Dil: i18n/i18n.js sayfayı kendisi çevirir; JS'nin DOM dışına yazdığı metinler (confirm, yer imi) t() ile
+  const I18N = window.I18n || { lang: 'tr', locale: 'tr-TR', setLang() {} };
+  const LOCALE = I18N.locale || 'tr-TR';
+  const t = (text, ...vars) => (typeof window.t === 'function' ? window.t(text, ...vars) : text);
+
   const fmtMB = (bytes) => `${(bytes / 1048576).toFixed(bytes > 10485760 ? 0 : 1)} MB`;
-  const fmtClock = (d) => d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const fmtClock = (d) => d.toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   function fmtDuration(sec) {
     sec = Math.max(0, Math.floor(sec));
     const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
@@ -69,7 +74,7 @@
     if (diff < 60) return 'az önce';
     if (diff < 3600) return `${Math.floor(diff / 60)} dk önce`;
     if (diff < 86400) return `${Math.floor(diff / 3600)} sa önce`;
-    return new Date(iso).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' });
+    return new Date(iso).toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' });
   }
   const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
   const baseName = (p) => String(p).split(/[\\/]/).filter(Boolean).pop() || p;
@@ -1281,7 +1286,7 @@
       if (d.error) parts.push(`⚠ ${d.error.message}`);
       if (i.expiresAt) {
         const days = Math.ceil((i.expiresAt - Date.now()) / 86400000);
-        parts.push(`abonelik ${new Date(i.expiresAt).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' })} tarihinde bitiyor${days >= 0 && days <= 14 ? ` (${days} gün kaldı)` : ''}`);
+        parts.push(`abonelik ${new Date(i.expiresAt).toLocaleDateString(LOCALE, { day: 'numeric', month: 'long', year: 'numeric' })} tarihinde bitiyor${days >= 0 && days <= 14 ? ` (${days} gün kaldı)` : ''}`);
       } else if (d.info) parts.push('süresiz abonelik');
       if (i.maxConnections) parts.push(`${i.activeConnections || 0}/${i.maxConnections} bağlantı kullanımda`);
       if (i.trial) parts.push('deneme hesabı');
@@ -1320,7 +1325,7 @@
       } finally { restore(); }
     },
     async logout() {
-      if (!confirm('Xtream hesabı bu bilgisayardan kaldırılsın mı? (Sağlayıcıdaki aboneliğiniz etkilenmez.)')) return;
+      if (!confirm(t('Xtream hesabı bu bilgisayardan kaldırılsın mı? (Sağlayıcıdaki aboneliğiniz etkilenmez.)'))) return;
       try {
         await api('/api/xtream', { method: 'DELETE', label: 'Xtream hesabını kaldırma' });
         this.cats = {}; this.items = [];
@@ -1589,7 +1594,7 @@
       sc.scrollLeft = keep.x; sc.scrollTop = keep.y;
       $$('img', sc).forEach(img => img.addEventListener('error', () => img.remove(), { once: true }));
       const d0 = new Date(from), d1 = new Date(to - 1);
-      const day = (d) => d.toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' });
+      const day = (d) => d.toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long' });
       $('#egrid-day').textContent = day(d0) === day(d1) ? day(d0) : `${day(d0)} – ${day(d1)}`;
     },
     canCatchup(c, p) {
@@ -1605,7 +1610,7 @@
       const now = Date.now();
       const past = p.end <= now, live = p.start <= now && now < p.end;
       const catchup = this.canCatchup(c, p);
-      const meta = [c.name, `${hhmm(p.start)}–${hhmm(p.end)}`, new Date(p.start).toLocaleDateString('tr-TR', { weekday: 'short', day: 'numeric', month: 'short' }), p.episode || '', p.category || ''].filter(Boolean).join(' · ');
+      const meta = [c.name, `${hhmm(p.start)}–${hhmm(p.end)}`, new Date(p.start).toLocaleDateString(LOCALE, { weekday: 'short', day: 'numeric', month: 'short' }), p.episode || '', p.category || ''].filter(Boolean).join(' · ');
       const actions = [];
       if (!past) actions.push(`<button class="btn btn--primary btn--sm" type="button" data-do="live">${icon('play')}${live ? 'Canlı izle' : 'Kanalı aç'}</button>`);
       if (catchup) actions.push(`<button class="btn ${past ? 'btn--primary' : 'btn--ghost'} btn--sm" type="button" data-do="catchup">⏪ Baştan izle</button>`);
@@ -2042,7 +2047,7 @@
         list.innerHTML = r.items.slice(0, 8).map((it, i) => {
           const meta = [
             it.hashMatch ? '<b class="subfind__ok">✓ bu dosyaya tam uyuyor</b>' : i === 0 ? '<b>en uygun</b>' : '',
-            `⬇ ${Number(it.downloads).toLocaleString('tr-TR')}`,
+            `⬇ ${Number(it.downloads).toLocaleString(LOCALE)}`,
             it.machine ? '<span class="subfind__warn">makine çevirisi</span>' : '',
             it.hi ? 'işitme engelliler için' : '',
             it.trusted ? 'güvenilir yükleyen' : ''
@@ -2744,7 +2749,9 @@
   // ════════════════════════════════════════════════════════════
   function setupBookmarklet() {
     const serverUrl = location.origin;
-    const code = `javascript:(function(){var s='${serverUrl}';var u=location.href;var f=[].slice.call(document.querySelectorAll('iframe')).map(function(x){return x.src}).filter(function(x){return x&&x.indexOf('http')===0&&x.indexOf('google')<0&&x.indexOf('disqus')<0});if(f.length)u=f[0];var t=document.createElement('div');t.style.cssText='position:fixed;top:20px;right:20px;z-index:2147483647;background:#181b22;color:#e9ebf0;border-left:4px solid #ff8a3d;padding:14px 18px;border-radius:10px;font:14px sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.5);max-width:360px';t.textContent='SunGate: TV\\'ye gönderiliyor…';document.body.appendChild(t);fetch(s+'/api/cast',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({videoUrl:u,title:document.title,useFfmpeg:true})}).then(function(r){return r.json()}).then(function(d){t.style.borderLeftColor=d.success?'#3ecf8e':'#f0645c';t.textContent=d.success?'✓ TV\\'de oynatılıyor':'✕ '+d.error+(d.hint?' — '+d.hint:'');setTimeout(function(){t.remove()},d.success?4000:9000)}).catch(function(){t.style.borderLeftColor='#f0645c';t.textContent='✕ SunGate sunucusuna ulaşılamadı. Baslat.bat açık mı?';setTimeout(function(){t.remove()},7000)})})();`;
+    // Yer imi kodundaki tek tırnaklı dizeye güvenle koymak için
+    const bm = (x) => String(x).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    const code = `javascript:(function(){var s='${serverUrl}';var u=location.href;var f=[].slice.call(document.querySelectorAll('iframe')).map(function(x){return x.src}).filter(function(x){return x&&x.indexOf('http')===0&&x.indexOf('google')<0&&x.indexOf('disqus')<0});if(f.length)u=f[0];var t=document.createElement('div');t.style.cssText='position:fixed;top:20px;right:20px;z-index:2147483647;background:#181b22;color:#e9ebf0;border-left:4px solid #ff8a3d;padding:14px 18px;border-radius:10px;font:14px sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.5);max-width:360px';t.textContent='${bm(t("SunGate: TV'ye gönderiliyor…"))}';document.body.appendChild(t);fetch(s+'/api/cast',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({videoUrl:u,title:document.title,useFfmpeg:true})}).then(function(r){return r.json()}).then(function(d){t.style.borderLeftColor=d.success?'#3ecf8e':'#f0645c';t.textContent=d.success?'✓ ${bm(t("TV'de oynatılıyor"))}':'✕ '+d.error+(d.hint?' — '+d.hint:'');setTimeout(function(){t.remove()},d.success?4000:9000)}).catch(function(){t.style.borderLeftColor='#f0645c';t.textContent='✕ ${bm(t('SunGate sunucusuna ulaşılamadı. Baslat.bat açık mı?'))}';setTimeout(function(){t.remove()},7000)})})();`;
     // Chrome/Edge eklentisi: klasör yolu sunucudan (proje nerede kuruluysa)
     api('/api/extension/info', { quiet: true }).then((d) => { $('#ext-dir').textContent = d.dir; }).catch(() => { });
     $('#ext-dir-copy').addEventListener('click', async () => {
@@ -3859,7 +3866,7 @@
       }
     },
     async remove(r) {
-      if (!confirm(`"${r.fileName}" kaydı kalıcı olarak silinsin mi? (${fmtMB(r.size)})`)) return;
+      if (!confirm(t('"{0}" kaydı kalıcı olarak silinsin mi? ({1})', r.fileName, fmtMB(r.size)))) return;
       try {
         const data = await api(`/api/record/${encodeURIComponent(r.fileName)}`, { method: 'DELETE', label: 'Kayıt silme' });
         this.listCache = data.recordings || [];
@@ -3926,7 +3933,7 @@
       if (!this.items.length) { list.innerHTML = '<li class="muted" style="padding:4px 2px">Henüz program yok.</li>'; return; }
       list.innerHTML = this.items.map(s => {
         const next = s.next ? new Date(s.next) : null;
-        const nextText = next ? `Sonraki: ${next.toLocaleDateString('tr-TR', { weekday: 'long' })} ${s.time}` : 'Kapalı';
+        const nextText = next ? `Sonraki: ${next.toLocaleDateString(LOCALE, { weekday: 'long' })} ${s.time}` : 'Kapalı';
         return `<li class="list__item ${s.enabled ? '' : 'is-off'}" data-id="${escapeHtml(s.id)}">
           <span class="sch__time">${escapeHtml(s.time)}</span>
           <span class="list__name">${escapeHtml(s.title)}<span class="list__sub">${escapeHtml(s.summary.replace(` · ${s.title}`, ''))} · ${escapeHtml(nextText)}</span></span>
@@ -4048,6 +4055,9 @@
       $('#btn-save-settings').addEventListener('click', () => this.save());
       $('#btn-os-check').addEventListener('click', () => this.checkOs());
       $('#btn-discover-tv').addEventListener('click', () => this.discover());
+      const langSel = $('#ui-lang');
+      langSel.value = I18N.lang === 'en' ? 'en' : 'tr';
+      langSel.addEventListener('change', () => I18N.setLang(langSel.value));
       $('#btn-refresh-health').addEventListener('click', () => Health.check(true));
       $('#btn-ytdlp-update').addEventListener('click', async () => {
         const restore = busy($('#btn-ytdlp-update'), 'Güncelleniyor…');
@@ -4350,7 +4360,7 @@
   // ════════════════════════════════════════════════════════════
   // TV rehberi (EPG): kanal kartlarında "şu an / sırada"
   // ════════════════════════════════════════════════════════════
-  const hhmm = (ms) => new Date(ms).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+  const hhmm = (ms) => new Date(ms).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
   /** Kanal kartına konacak rehber satırı (EpgUI.fill doldurur) */
   const epgSlot = (name, id) => `<span class="epg" data-epg="${escapeHtml(name || '')}"${id ? ` data-epg-id="${escapeHtml(id)}"` : ''} hidden></span>`;
   /** Kanalın yayın akışı düğmesi (kartın tıklama işleyicilerine karışmaz: data-act yok) */
@@ -4401,7 +4411,8 @@
       el.innerHTML = (n ? `<span class="epg__now"><b>${escapeHtml(n.title)}</b></span>` : '')
         + (x ? `<span class="epg__next">${escapeHtml(hhmm(x.start))} ${escapeHtml(x.title)}</span>` : '')
         + (n ? `<span class="epg__bar" aria-hidden="true"><span style="width:${pct}%"></span></span>` : '');
-      el.title = [n ? `Şimdi: ${n.title} (${hhmm(n.start)}–${hhmm(n.end)})` : '', x ? `Sırada: ${hhmm(x.start)} ${x.title}` : ''].filter(Boolean).join('\n');
+      // İki satır ayrı ayrı çevrilir (birleşik metin sözlükte bulunmaz); program adları olduğu gibi kalır
+      el.title = [n ? t('Şimdi: {0} ({1}–{2})', n.title, hhmm(n.start), hhmm(n.end)) : '', x ? t('Sırada: {0} {1}', hhmm(x.start), x.title) : ''].filter(Boolean).join('\n');
     },
     async openGuide(name, id) {
       $('#guide-title').textContent = `${name} · bugün`;
@@ -4442,7 +4453,7 @@
         if (!s.enabled) { el.textContent = 'Rehber kapalı. Açmak için bir XMLTV adresi girin (Xtream hesabı eklerseniz onun rehberi kendiliğinden kullanılır).'; return; }
         if (s.error) { el.textContent = `Rehber alınamadı: ${s.error.message}`; return; }
         el.textContent = (s.source === 'xtream' ? 'Kaynak: Xtream hesabının rehberi. ' : '') + (s.fetchedAt
-          ? `${s.channels} kanalın programı var · son güncelleme ${new Date(s.fetchedAt).toLocaleString('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}. Günde iki kez yenilenir.`
+          ? `${s.channels} kanalın programı var · son güncelleme ${new Date(s.fetchedAt).toLocaleString(LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}. Günde iki kez yenilenir.`
           : 'Rehber ilk kanal listesi açılınca indirilecek.');
       } catch { /* sunucu kapalı */ }
     },
@@ -4654,7 +4665,7 @@
     init() {
       segmented($('#stats-range'), (b) => { this.days = Number(b.dataset.days); this.load(); });
       $('#btn-stats-reset').addEventListener('click', async () => {
-        if (!confirm('Tüm izleme istatistikleri silinsin mi? Bu geri alınamaz.')) return;
+        if (!confirm(t('Tüm izleme istatistikleri silinsin mi? Bu geri alınamaz.'))) return;
         await api('/api/stats', { method: 'DELETE', label: 'İstatistikleri sıfırlama' }).catch(() => { });
         this.load();
       });
@@ -4716,8 +4727,8 @@
       const y = (s) => padT + (H - padT - padB) * (1 - s / top);
       const slot = (W - padL) / pts.length;
       const bw = Math.max(2, Math.min(28, slot - 2));
-      const fmtDay = (iso) => { const [yy, mm, dd] = iso.split('-').map(Number); return new Date(yy, mm - 1, dd).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' }); };
-      const wd = (iso) => { const [yy, mm, dd] = iso.split('-').map(Number); return new Date(yy, mm - 1, dd).toLocaleDateString('tr-TR', { weekday: 'short' }); };
+      const fmtDay = (iso) => { const [yy, mm, dd] = iso.split('-').map(Number); return new Date(yy, mm - 1, dd).toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' }); };
+      const wd = (iso) => { const [yy, mm, dd] = iso.split('-').map(Number); return new Date(yy, mm - 1, dd).toLocaleDateString(LOCALE, { weekday: 'short' }); };
       const ticks = [];
       for (let s = 0; s <= top; s += stepH) ticks.push(s);
       const maxLabels = W < 500 ? 6 : 10;
@@ -4829,7 +4840,7 @@
   const Security = {
     init() {
       $('#sec-set').addEventListener('click', () => this.set($('#sec-pin').value));
-      $('#sec-clear').addEventListener('click', () => { if (confirm('Panel şifresi kaldırılsın mı? Ev ağındaki her cihaz panele girebilir.')) this.set(''); });
+      $('#sec-clear').addEventListener('click', () => { if (confirm(t('Panel şifresi kaldırılsın mı? Ev ağındaki her cihaz panele girebilir.'))) this.set(''); });
       $('#sec-logout').addEventListener('click', async () => { await api('/api/logout', { method: 'POST', label: 'Çıkış' }).catch(() => {}); location.href = '/giris'; });
       new MutationObserver(() => { if (!$('#settings-modal').hidden) this.load(); }).observe($('#settings-modal'), { attributes: true, attributeFilter: ['hidden'] });
     },

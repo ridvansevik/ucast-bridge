@@ -39,11 +39,27 @@ const LOG_DIR = path.join(ROOT, 'logs');
 const LOG_FILE = path.join(LOG_DIR, 'sunucu.log');
 const MIN_NODE = 18;
 
+// ─────────────────────────── dil ───────────────────────────
+const I18n = require(path.join(__dirname, '..', 'public', 'i18n', 'i18n.js'));
+/**
+ * Konsol dili: SUNGATE_LANG > LC_ALL > LC_MESSAGES > LANG > LANGUAGE > sistemin Intl dili; desteklenmezse Türkçe.
+ * @param {NodeJS.ProcessEnv} [env]
+ * @param {string} [intlLocale]
+ */
+function launcherLang(env = process.env, intlLocale = (() => { try { return Intl.DateTimeFormat().resolvedOptions().locale; } catch (e) { return ''; } })()) {
+    const list = [env.SUNGATE_LANG, env.LC_ALL, env.LC_MESSAGES, env.LANG, ...String(env.LANGUAGE || '').split(':'), intlLocale]
+        .filter(l => l && !/^(C|POSIX)([._@]|$)/i.test(l));
+    return I18n.detect({ languages: list });
+}
+const LANG = launcherLang();
+// Metinler Türkçe yazılır; İngilizce sistemde sözlükten çevrilir (eksikse Türkçe kalır)
+const tx = I18n.create({ dict: LANG === 'en' ? require('./sungate.en.js') : {}, lang: LANG, warn: () => { } }).t;
+
 // ─────────────────────────── yardımcılar ───────────────────────────
-const say = (m = '') => console.log(m);
-const ok = (m) => { say(`  + ${m}`); return true; };
-const warn = (m) => say(`  ! ${m}`);
-const step = (m) => say(`\n> ${m}`);
+const say = (m = '') => console.log(tx(m));
+const ok = (m) => { say(`  + ${tx(m)}`); return true; };
+const warn = (m) => say(`  ! ${tx(m)}`);
+const step = (m) => say(`\n> ${tx(m)}`);
 
 let interactive = process.stdin.isTTY && process.stdout.isTTY;
 
@@ -52,7 +68,7 @@ function ask(question, def = true) {
     if (!interactive) return Promise.resolve(def);
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
     return new Promise((resolve) => {
-        rl.question(`  ? ${question} ${def ? '[E/h]' : '[e/H]'} `, (a) => {
+        rl.question(`  ? ${tx(question)} ${tx(def ? '[E/h]' : '[e/H]')} `, (a) => {
             rl.close();
             a = String(a || '').trim().toLowerCase();
             resolve(a ? ['e', 'evet', 'y', 'yes'].includes(a) : def);
@@ -278,7 +294,7 @@ function ensureLinuxMenuEntry() {
 }
 
 function desktopEntry({ name, exec, icon = 'video-display', terminal = false, extra = '' }) {
-    return `[Desktop Entry]\nType=Application\nName=${name}\nComment=TV'ye video gönderme paneli\nExec=${exec}\nIcon=${icon}\nTerminal=${terminal}\nCategories=AudioVideo;Video;\n${extra}`;
+    return `[Desktop Entry]\nType=Application\nName=${name}\nComment=${tx("TV'ye video gönderme paneli")}\nExec=${exec}\nIcon=${icon}\nTerminal=${terminal}\nCategories=AudioVideo;Video;\n${extra}`;
 }
 
 async function prepare() {
@@ -443,9 +459,9 @@ async function cmdStatus() {
     if (up) printAddresses(p);
     say('');
     say(`  Node.js   ${process.versions.node}`);
-    say(`  FFmpeg    ${has('ffmpeg', ['-version']) ? 'var' : 'YOK'}`);
+    say(`  FFmpeg    ${tx(has('ffmpeg', ['-version']) ? 'var' : 'YOK')}`);
     const y = findYtDlp();
-    say(`  yt-dlp    ${y ? y : 'YOK'}`);
+    say(`  yt-dlp    ${y ? y : tx('YOK')}`);
     say(`  Paketler  ${fs.existsSync(path.join(ROOT, 'node_modules', 'express')) ? 'kurulu' : 'kurulmamış'}`);
     say(`  Otomatik  ${autostartState() ? 'açık' : 'kapalı'}`);
     const procs = findOwnProcesses();
@@ -542,9 +558,9 @@ async function cmdMenu() {
         ['YouTube "Yansıt" bileşenini kur', () => cmdYoutube()]
     ];
     say('SunGate Cast — İşlemler\n');
-    items.forEach(([t], i) => say(`  ${i + 1}) ${t}`));
+    items.forEach(([t], i) => say(`  ${i + 1}) ${tx(t)}`));
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-    const a = await new Promise(r => rl.question('\nSeçiminiz (1-7): ', (x) => { rl.close(); r(x); }));
+    const a = await new Promise(r => rl.question(tx('\nSeçiminiz (1-7): '), (x) => { rl.close(); r(x); }));
     const it = items[Number(a) - 1];
     if (!it) { say('Çıkılıyor.'); return 0; }
     say('');
@@ -570,7 +586,7 @@ async function main(argv) {
 }
 
 if (require.main === module) {
-    main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (e) => { console.error('\nHata:', e && e.message ? e.message : e); process.exitCode = 1; });
+    main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (e) => { console.error(tx('\nHata:'), e && e.message ? e.message : e); process.exitCode = 1; });
 }
 
-module.exports = { ytDlpAsset, desktopEntry, findOwnProcesses, port, lanIp, main };
+module.exports = { ytDlpAsset, desktopEntry, findOwnProcesses, port, lanIp, main, launcherLang, tx };

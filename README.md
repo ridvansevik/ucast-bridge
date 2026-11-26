@@ -1,5 +1,7 @@
 # SunGate Cast
 
+**Türkçe** · [English](README.en.md)
+
 UCast alıcısı olan TV kutuları ve uydu alıcıları için, artık desteklenmeyen **UCast** telefon uygulamasının yerine yazılmış, bilgisayardan çalışan bir yayın paneli. Tarayıcıdan (bilgisayar veya telefon) video, IPTV, yerel dosya ve uydu kanalı gönderir; TV'yi kumanda eder.
 
 ## Hangi cihazlarla çalışır?
@@ -79,6 +81,16 @@ Başka bir cihazda denediyseniz sonucu bir issue olarak yazarsanız listeye ekle
 - **Dönüştürme:** FFmpeg ile TV'nin açamadığı formatlar dönüştürülür. NVIDIA/Intel donanım hızlandırması çalışmıyorsa otomatik olarak işlemciye (CPU) geçilir.
 - **Anlaşılır hatalar:** Her hata "ne oldu → ne yapmalı → teknik detay" olarak gösterilir. Sağ üstteki **Günlük** düğmesi sunucu kayıtlarını canlı gösterir; **Ayarlar › Sistem durumu** FFmpeg, yt-dlp, kodlayıcı ve TV bağlantısını kontrol eder.
 
+## Dil (Türkçe / English)
+
+Panel Türkçe ve İngilizce. İlk açılışta tarayıcının dili kullanılır (tarayıcı İngilizce ise İngilizce, yoksa Türkçe); **Ayarlar › Dil / Language**'den değiştirilir, seçim tarayıcıda saklanır. Tek tık başlatıcı sistem diline göre konuşur (`SUNGATE_LANG=en` veya `tr` ile zorlanabilir).
+
+- Panel: `public/i18n/i18n.js` (çeviri katmanı) ve `public/i18n/en.js` (İngilizce sözlük). Anahtar Türkçe metnin kendisidir; değişken yerler `{0}`, `{1}`… Türkçe seçiliyken sayfaya hiç dokunulmaz. İngilizcede sözlükte olmayan metin Türkçe kalır ve konsola uyarı yazılır.
+- Sunucunun hata mesajları API'de Türkçe kalır (telefon uygulaması ve eklenti bunlara güvenir); panel bunları aynı sözlükle çevirir.
+- Başlatıcı: `scripts/sungate.en.js`.
+- Çevirisi eksik metinler: `node scripts/i18n-extract.js`. Panelde veya sunucu hata mesajlarında çevirisi olmayan yeni bir Türkçe metin eklenirse `npm test` düşer.
+- Telefon uygulaması (`mobil/`) ve tarayıcı eklentisi (`tarayici-eklentisi/`) henüz sadece Türkçe.
+
 ## Telefon uygulaması (bilgisayarsız)
 
 `mobil/` klasöründe Android uygulaması **SunGate Mobil** var; hazır kurulum dosyası `public/SunGate-Mobil.apk` (panelde Ayarlar › Telefondan kullanım › "SunGate Mobil'i indir"). Telefon TV'ye doğrudan komut gönderir, bilgisayar açık olmak zorunda değildir.
@@ -152,6 +164,7 @@ sungate/
 │   ├── index.html
 │   ├── style.css
 │   ├── app.js
+│   ├── i18n/              Çeviri katmanı (i18n.js) ve İngilizce sözlük (en.js)
 │   ├── loading.mp4        TV'de gösterilen bekleme ekranı
 │   └── sungate.user.js    Tampermonkey eklentisi
 ├── tarayici-eklentisi/    Chrome/Edge eklentisi (ağ izleyici, açılır pencere, adres tanıma kuralları: detect.js)

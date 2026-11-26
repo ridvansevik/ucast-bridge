@@ -1237,6 +1237,17 @@
       </div>
       <div class="modal__body">
         <section class="settings-section">
+          <h3 translate="no">Dil / Language</h3>
+          <label class="select"><span class="field__label">Arayüz dili</span>
+            <select id="ui-lang" translate="no">
+              <option value="tr">Türkçe</option>
+              <option value="en">English</option>
+            </select>
+          </label>
+          <p class="help">Seçince sayfa yeni dilde yeniden yüklenir. İlk açılışta tarayıcının dili kullanılır.</p>
+        </section>
+
+        <section class="settings-section">
           <h3>TV bağlantısı</h3>
           <label class="field__label" for="tv-ip">TV IP adresi</label>
           <div class="row">
@@ -1481,6 +1492,8 @@
     </div>
   </div>
 
+  <script src="i18n/en.js"></script>
+  <script src="i18n/i18n.js"></script>
   <script src="app.js"></script>
 </body>
 

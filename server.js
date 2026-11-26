@@ -196,7 +196,7 @@ Auth.load();
 // TV'ye gönderilen yayını verir (proxy, hls).
 const AUTH_FREE = [/^\/proxy\//, /^\/hls\//, /^\/vod\//, /^\/down\//, /^\/media\//, /^\/api\/stream-local$/, /^\/api\/dvb\/stream\//,
     /^\/api\/torrent\/stream\//, /^\/api\/dvb\/playlist\.m3u$/, /^\/dvb\//, /^\/api\/health$/, /^\/api\/login$/, /^\/giris$/,
-    /^\/(app\.js|style\.css|giris\.js|favicon\.ico|loading\.mp4|manifest\.webmanifest|icon[\w-]*\.(png|svg)|SunGate-Mobil\.apk)$/];
+    /^\/(app\.js|style\.css|giris\.js|i18n\/(en|i18n)\.js|favicon\.ico|loading\.mp4|manifest\.webmanifest|icon[\w-]*\.(png|svg)|SunGate-Mobil\.apk)$/];
 const SubtitlePrep = require('./src/SubtitlePrep');
 const MediaInfo = require('./src/MediaInfo');
 const { IntroStore } = require('./src/IntroDetect');

@@ -1,0 +1,83 @@
+# SunGate Cast
+
+[Türkçe](README.md) · **English**
+
+A casting panel that runs on your computer and replaces the discontinued **UCast** phone app for TV boxes and satellite receivers with a UCast receiver. From a browser (computer or phone) it sends videos, IPTV, local files and satellite channels to the TV and works as a remote control.
+
+The panel speaks **Turkish and English**. On first visit it follows your browser's language; you can change it under **Settings › Dil / Language**. The one-click launcher follows your system language (force it with `SUNGATE_LANG=en` or `tr`).
+
+## Which devices does it work with?
+
+The name comes from Sungate, but it **isn't specific to Sungate**. It talks to the **UCast receiver** inside the device, which ships with the same software on many satellite receivers and Android TV boxes. The code doesn't check the device's brand or name, and neither did the original UCast app.
+
+| Status | Device |
+|---|---|
+| Tested, works | Sungate VIP Star Plus HD (UCast receiver `dvb_ucast_512M`) |
+| Expected to work | Any device that mentions **UCast** in its menu or settings, and that the original UCast phone app could find and send videos to |
+| Won't work | Devices without a UCast receiver: Chromecast, Miracast, DLNA and AirPlay are different protocols |
+
+**Is your device compatible?** With the computer and TV on the same network, start SunGate and press **Settings › Find TV**. If the device shows up, it has a UCast receiver. If it doesn't, enter the TV's IP address by hand and send a video.
+
+Some features depend on the device: satellite channels only exist on satellite receivers, image sending may be disabled on some models, and video is converted to the safest common format (8-bit H.264, up to 1080p). Protocol details (in Turkish): [docs/TV_Protokolu.md](docs/TV_Protokolu.md).
+
+## Features (summary)
+
+- **Home:** what's playing on the TV now, a box to paste links, and rows for *Continue watching*, *Up next*, *Live TV* (with the current programme) and *For you*.
+- **Send a link:** YouTube, Twitch, Vimeo and X links are resolved with `yt-dlp`; direct `.m3u8`/`.mp4` streams are sent as they are; on movie sites a headless browser finds the video. You can start at any minute.
+- **Files on the computer:** movies and series play on the TV with subtitles (`.srt`, `.vtt`, `.ass`, embedded tracks), audio language selection, resume where you left off, skip intro, next episode, subtitle-to-audio sync, subtitles from OpenSubtitles, and seeking with the TV's own remote.
+- **Phone uploads:** photos, videos and music from the phone; several photos become a slideshow.
+- **IPTV:** M3U lists, Xtream Codes accounts (live, movies, series, catch-up), dead-channel check, favourites shared between devices, an EPG/TV guide grid.
+- **Satellite & TV:** fetch the box's channel list, switch channels, scheduled playback and recording of live streams (convert to MP4, cut clips).
+- **What to watch? (TMDB):** a poster showcase of your own library with mood-based suggestions (free TMDB key required).
+- **Browser extension** (`tarayici-eklentisi/`) and a Tampermonkey script: send the video you're watching on a site to the TV with one click.
+- **Remote:** all keys, touchpad, sleep timer, keyboard shortcuts. Add it to your phone's home screen.
+- **Clear errors:** every error shows what happened, what to do and the technical detail; the **Log** button shows server logs live.
+
+The full feature list is in the [Turkish README](README.md#özellikler).
+
+## Installation (one click)
+
+Copy the folder to your computer and double-click the **Baslat** ("Start") file:
+
+| System | File to double-click |
+|---|---|
+| Windows | `Baslat.bat` |
+| macOS | `Baslat.command` |
+| Linux | `baslat.sh` (choose "Run" / "Run in terminal" if asked) |
+
+On first run it finds and installs what's missing, asking first each time (Enter = yes): Node.js 18+, npm packages, FFmpeg, yt-dlp and the settings file (`config.json`, created from `config.example.json`). Then it starts the server, opens the panel in the browser and prints the address to open on your phone (e.g. `http://192.168.1.20:3000`).
+
+| Windows | macOS | Linux | What it does |
+|---|---|---|---|
+| `Baslat.bat` | `Baslat.command` | `baslat.sh` | Installs what's missing, starts the server, opens the panel |
+| `Durdur.bat` | `Durdur.command` | `durdur.sh` | Stops the server |
+| `SunGate_Islemler.bat` | `SunGate_Islemler.command` | `islemler.sh` | Menu: background start, status, update, autostart, YouTube "Cast" |
+| `Guncelle.bat` | menu | menu | Updates yt-dlp and packages (if YouTube stops working) |
+| `Otomatik_Baslat_Ac.bat` / `_Kapat.bat` | menu | menu | Start in the background when the computer starts |
+
+All of these call the same script: `node scripts/sungate.js <command>` (`baslat` start, `durdur` stop, `durum` status, `guncelle` update, `otomatik ac|kapat` autostart on/off, `youtube-kur`, `islemler` menu). `npm start` only runs the server.
+
+> On first run, save the TV's address with **Settings › Find TV**. If the firewall asks, allow Node.js on **private networks**; otherwise the TV can't connect to the computer.
+
+## Phone app (no computer needed)
+
+`mobil/` contains the Android app **SunGate Mobil** (`public/SunGate-Mobil.apk`). The phone sends commands to the TV directly, so the remote, phone photos/videos, IPTV lists and direct links work without the computer. YouTube/site links, conversion, subtitles burned into the picture, recording and scheduling need the computer. (The phone app is in Turkish only for now.)
+
+## Translations
+
+- Panel: `public/i18n/i18n.js` (translation layer) and `public/i18n/en.js` (English dictionary). The key is the Turkish text itself (`{0}`, `{1}`… for values filled in at runtime); missing keys fall back to Turkish with a console warning.
+- Server error messages stay in Turkish in the API (other clients rely on them); the panel translates them with the same dictionary.
+- Launcher: `scripts/sungate.en.js`.
+- List untranslated texts: `node scripts/i18n-extract.js`. `npm test` fails if a Turkish text in the panel or a server error message has no English translation.
+
+## Tests
+
+```bash
+npm test
+```
+
+Automated tests (`test/`) cover encryption, HLS playlist handling, error messages, settings validation, scheduling, security checks, translations and the browser script. They never send commands to the TV and never write to `config.json`.
+
+## Security
+
+The server only answers requests from the home network (192.168.x.x, 10.x.x.x etc.), and only when opened by IP address, `localhost` or the computer's network name; requests via a foreign domain (DNS rebinding) are rejected. File, settings and proxy APIs can't be called from other websites. An optional panel password keeps guests on your Wi-Fi out. Still, don't run the server on a network that is open to the internet.
