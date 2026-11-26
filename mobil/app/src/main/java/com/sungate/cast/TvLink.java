@@ -66,7 +66,7 @@ public final class TvLink {
                         JSONObject j = new JSONObject(dec.substring(dec.indexOf('{')));
                         Device d = new Device();
                         d.ip = p.getAddress().getHostAddress();
-                        d.name = j.optString("name", "SunGate TV");
+                        d.name = j.optString("name", "UCast TV");
                         d.port = j.optInt("s_port", DEFAULT_PORT);
                         d.uuid = j.optString("uuid", "");
                         d.lastSeen = System.currentTimeMillis();

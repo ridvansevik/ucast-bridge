@@ -1,6 +1,27 @@
 # SunGate Cast
 
-**Sungate VIP Star Plus HD** uydu alıcısının artık desteklenmeyen UCast uygulamasının yerine yazılmış, bilgisayardan çalışan bir yayın paneli. Tarayıcıdan (bilgisayar veya telefon) video, IPTV, yerel dosya ve uydu kanalı gönderir; TV'yi kumanda eder.
+UCast alıcısı olan TV kutuları ve uydu alıcıları için, artık desteklenmeyen **UCast** telefon uygulamasının yerine yazılmış, bilgisayardan çalışan bir yayın paneli. Tarayıcıdan (bilgisayar veya telefon) video, IPTV, yerel dosya ve uydu kanalı gönderir; TV'yi kumanda eder.
+
+## Hangi cihazlarla çalışır?
+
+Adı Sungate'ten gelir, ama **Sungate'e özel değildir.** Cihazın içindeki **UCast alıcısıyla** konuşur. Bu alıcı birçok uydu alıcısında ve Android TV kutusunda aynı yazılımla gelir. Kod cihazın markasına ya da adına bakmaz. Orijinal UCast uygulaması da bakmıyordu.
+
+| Durum | Cihaz |
+|---|---|
+| Denendi, çalışıyor | Sungate VIP Star Plus HD (UCast alıcısı `dvb_ucast_512M`) |
+| Çalışması beklenir | Menüsünde veya ayarlarında **UCast** geçen, orijinal UCast telefon uygulamasının bulup video gönderebildiği her cihaz |
+| Çalışmaz | UCast alıcısı olmayan cihazlar: Chromecast, Miracast, DLNA, AirPlay ayrı protokollerdir |
+
+**Kendi cihazınız uyumlu mu?** Bilgisayar ve TV aynı ağdayken SunGate'i başlatıp **Ayarlar › TV'yi bul**'a basın. Cihaz listede çıkıyorsa UCast alıcısı vardır. Çıkmıyorsa TV'nin IP adresini elle girip bir video gönderin.
+
+Cihaza göre değişebilenler:
+
+- **Uydu kanalları** (kanal listesi, kanal değiştirme, uydu yayınını izleme) sadece uydu alıcılarında olur. Cihaz bunu kendi duyurusunda (`dvb_s_port`) bildirir; bildirmeyen cihazda bu bölüm boş kalır.
+- **Resim gönderme:** orijinal uygulama adı `512M` ile biten cihazlarda resim göndermeyi kapatıyordu. Sungate'te çalışıyor; başka cihazlarda çalışmayabilir.
+- **Video biçimi:** dönüştürme kararları Sungate'in açabildiklerine göre (8 bit H.264, en fazla 1080p; ses AAC / MP3 / AC3). Bu en güvenli ortak biçim olduğu için başka cihazlarda da oynar; HEVC açabilen daha güçlü bir cihazda video bazen gerekmediği hâlde dönüştürülür.
+- **Kumanda tuşlarından** bazıları (ör. uyduya özel tuşlar) cihazda karşılığı yoksa bir şey yapmaz.
+
+Başka bir cihazda denediyseniz sonucu bir issue olarak yazarsanız listeye eklenir. Protokolün ayrıntısı: [docs/TV_Protokolu.md](docs/TV_Protokolu.md).
 
 ## Özellikler
 

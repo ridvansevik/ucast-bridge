@@ -1,7 +1,8 @@
 /**
  * SunGate Cast — Express Backend
  * 
- * Sungate VIP Star Plus HD cihazına video push eden web uygulamasının sunucusu.
+ * UCast alıcısı olan TV kutularına / uydu alıcılarına (denendiği cihaz: Sungate VIP Star Plus HD)
+ * video gönderen web uygulamasının sunucusu.
  * 
  * Tüm iş mantığı src/ altındaki modüler sınıflara devredilmiştir:
  *   - Crypto           : UCast XOR şifreleme (Tersine mühendislik ile kırılmış)
@@ -1862,7 +1863,7 @@ const server = app.listen(PORT, () => {
   ║   🚀  SunGate Cast Sunucusu Çalışıyor!       ║
   ║                                               ║
   ║   🌐  http://localhost:${PORT}                  ║
-  ║   📺  Hedef: Sungate VIP Star Plus HD         ║
+  ║   📺  Hedef: UCast alıcısı (TV kutusu)        ║
   ║   🔌  Mod: TELEFON BAĞLANTISIZ (Dinamik XOR)  ║
   ║   🎮  Kumanda: ${tvService.commands().length} IR komutu hazır              ║
   ║   🔐  Crypto: ${cryptoOk ? '✅ Sağlıklı' : '❌ HATALI!'}                        ║

@@ -150,7 +150,7 @@ class YouTubeCast {
         this.player = new SunGatePlayer();
         this.receiver = new YouTubeCastReceiver(this.player, {
             dial: { port: this.opts.dialPort || 8009 },
-            device: { name: this.opts.name || 'SunGate', screenName: `YouTube on ${this.opts.name || 'SunGate'}`, brand: 'Sungate', model: 'VIP Star Plus HD' },
+            device: { name: this.opts.name || 'SunGate', screenName: `YouTube on ${this.opts.name || 'SunGate'}`, brand: 'SunGate Cast', model: 'UCast' },
             app: { mutePolicy: Constants.MUTE_POLICIES.PRESERVE_VOLUME_LEVEL, enableAutoplayOnConnect: true },
             dataStore: new FileStore(),
             logLevel: Constants.LOG_LEVELS.WARN

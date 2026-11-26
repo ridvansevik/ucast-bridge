@@ -76,7 +76,7 @@ class Crypto {
     }
 
     /**
-     * Herhangi bir JSON metnini SunGate TV'nin anlayacağı UCast formatında şifreler.
+     * Herhangi bir JSON metnini UCast alıcısının anlayacağı formatta şifreler.
      * @param {string} jsonStr - Şifrelenecek JSON metni
      * @param {string} [customKey] - İsteğe bağlı özel 11 bayt anahtar (test amaçlı)
      * @returns {string} Şifreli payload ("json=" + swapped(b64 + key))

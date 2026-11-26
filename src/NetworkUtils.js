@@ -139,7 +139,7 @@ class NetworkUtils {
                     const data = JSON.parse(decrypted);
                     const devInfo = {
                         ip: rinfo.address,
-                        name: data.name || 'SunGate TV',
+                        name: data.name || 'UCast TV',
                         s_port: data.s_port || 9098,
                         // Orijinal UCast (k3/a.java): uydu kanal komutları bu porta gider.
                         // 0/yoksa cihaz uydu kanal listesini ağ üzerinden paylaşmıyor demektir.
@@ -154,7 +154,7 @@ class NetworkUtils {
                     NetworkUtils.discoveredDevices.set(rinfo.address, devInfo);
 
                     if (isNew) {
-                        Logger.success('NETWORK', `🎯 Yeni SunGate/UCast Cihazı Keşfedildi: ${devInfo.name} (${devInfo.ip}:${devInfo.s_port})`);
+                        Logger.success('NETWORK', `🎯 Yeni UCast cihazı keşfedildi: ${devInfo.name} (${devInfo.ip}:${devInfo.s_port})`);
                         // Hangi TV'nin kullanılacağına TvService karar verir (eskiden global.LAST_TV_IP yazılırdı)
                         for (const fn of NetworkUtils.deviceListeners) {
                             try { fn(devInfo); } catch (e) { Logger.debug('NETWORK', `Cihaz dinleyicisi hatası: ${e.message}`); }
@@ -200,7 +200,7 @@ class NetworkUtils {
         if (fresh().length > 0) return fresh();
 
         // Yeni başladıysa beacon gelmesi için biraz bekle
-        Logger.info('NETWORK', `🔍 Ağdaki SunGate TV'ler taranıyor (Port ${NetworkUtils.BEACON_PORT}, ${timeoutMs / 1000}s)...`);
+        Logger.info('NETWORK', `🔍 Ağdaki UCast cihazları taranıyor (Port ${NetworkUtils.BEACON_PORT}, ${timeoutMs / 1000}s)...`);
         await new Promise(resolve => setTimeout(resolve, timeoutMs));
 
         return fresh();

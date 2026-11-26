@@ -68,7 +68,8 @@ function summarize(probe) {
     return { duration, video, audio, subtitles, chapters: chapters.length > 1 ? chapters : [] };
 }
 
-// TV'nin (Sungate VIP Star Plus HD) doğrudan açabildiği biçimler: 8 bit H.264, en fazla 1080p
+// TV'nin doğrudan açabildiği biçimler: 8 bit H.264, en fazla 1080p. Sungate VIP Star Plus HD'ye göre ayarlı;
+// daha güçlü cihazlar da bunları açar (en güvenli ortak biçim), sadece gereğinden sık dönüştürme yapılmış olur.
 const TV_AUDIO = new Set(['aac', 'mp3', 'ac3', 'mp2']);
 const TV_CONTAINERS = new Set(['.mp4', '.m4v', '.mkv', '.ts', '.mov']);
 

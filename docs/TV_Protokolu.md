@@ -1,6 +1,8 @@
 # TV protokolü (UCast)
 
-Bu belge, SunGate kutusuyla nasıl konuşulduğunu anlatır: hangi komut hangi biçimde, hangi porta gider.
+Bu belge, UCast alıcısıyla nasıl konuşulduğunu anlatır: hangi komut hangi biçimde, hangi porta gider.
+Protokol markaya bağlı değildir. Sungate VIP Star Plus HD'de (`dvb_ucast_512M`) denenmiştir, UCast alıcısı olan
+başka cihazlarda da aynı olması beklenir. Cihaza göre değişebilenler README'deki "Hangi cihazlarla çalışır?" bölümündedir.
 Bilgisayar tarafı ve telefon uygulaması bu sözleşmeyi aynen uygular. Biri değişirse diğeri de
 değişmelidir.
 
