@@ -121,6 +121,18 @@ class MediaExtractor {
 
     static _searchCache = new Map();
 
+    /**
+     * Videonun altyazı listesi (video indirilmez): { subtitles, automatic_captions } (yt-dlp -J alanları)
+     * @param {string} url
+     */
+    async subtitleInfo(url) {
+        const { stdout } = await execFileAsync(this.ytDlpPath,
+            ['-J', '--skip-download', '--no-playlist', '--no-warnings', ...this.cookieArgs(), url],
+            { encoding: 'utf-8', timeout: 45000, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+        const j = JSON.parse(stdout);
+        return { subtitles: j.subtitles || {}, automatic_captions: j.automatic_captions || {} };
+    }
+
     /** Kurulu yt-dlp sürümü (ör. "2026.08.19") */
     async version() {
         const { stdout } = await execFileAsync(this.ytDlpPath, ['--version'], { encoding: 'utf-8', timeout: 15000, windowsHide: true });

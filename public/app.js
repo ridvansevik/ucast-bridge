@@ -4103,6 +4103,7 @@
       $('#auto-resume').checked = this.data.autoResume !== false;
       $('#auto-skip-intro').checked = this.data.autoSkipIntro !== false;
       $('#sponsor-block').checked = this.data.sponsorBlock !== false;
+      $('#youtube-subtitles').checked = this.data.youtubeSubtitles === true;
       $('#os-key').value = this.data.osKey || '';
       $('#os-user').value = this.data.osUser || '';
       $('#os-pass').value = '';
@@ -4217,6 +4218,7 @@
         autoResume: $('#auto-resume').checked,
         autoSkipIntro: $('#auto-skip-intro').checked,
         sponsorBlock: $('#sponsor-block').checked,
+        youtubeSubtitles: $('#youtube-subtitles').checked,
         epgUrl: $('#epg-url').value.trim(),
         ...this.osPayload()
       };

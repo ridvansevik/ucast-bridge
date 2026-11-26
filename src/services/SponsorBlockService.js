@@ -11,27 +11,13 @@
  * Ayar: config 'sponsorBlock' (varsayılan açık). Bölüm bulunamaz ya da ağ hatası olursa sessizce geçilir.
  */
 const crypto = require('crypto');
+const { youtubeId } = require('../YouTubeUrl');
 
 const API = 'https://sponsor.ajay.app/api/skipSegments/';
 /** Atlanan türler: sponsor, kanalın kendi tanıtımı, "abone olun / beğenin" hatırlatması */
 const CATEGORIES = ['sponsor', 'selfpromo', 'interaction'];
 const MIN_SEGMENT_SEC = 3;    // çok kısa bölüm için video yeniden başlatılmaz
 const CACHE_MAX = 100;
-
-/** YouTube adresinden 11 karakterlik video kimliği (değilse null) */
-function youtubeId(url) {
-    let u;
-    try { u = new URL(String(url || '')); } catch (e) { return null; }
-    const host = u.hostname.toLowerCase().replace(/^(www\.|m\.|music\.)/, '');
-    let id = null;
-    if (host === 'youtu.be') id = u.pathname.slice(1).split('/')[0];
-    else if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
-        id = u.searchParams.get('v');
-        const m = /^\/(?:shorts|live|embed|v)\/([^/?#]+)/.exec(u.pathname);
-        if (!id && m) id = m[1];
-    }
-    return id && /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
-}
 
 /** API cevabından bu videonun atlanacak bölümleri: [{ start, end, category }] sıralı */
 function pickSegments(list, id) {

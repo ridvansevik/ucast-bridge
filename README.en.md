@@ -33,6 +33,7 @@ Some features depend on the device: satellite channels only exist on satellite r
 - **Remote:** all keys, touchpad, sleep timer, keyboard shortcuts. Add it to your phone's home screen.
 - **Clear errors:** every error shows what happened, what to do and the technical detail; the **Log** button shows server logs live.
 - **Skip sponsors on YouTube (SponsorBlock):** when a YouTube video is sent to the TV, sponsor segments, self-promotion and "subscribe" reminders marked by the [SponsorBlock](https://github.com/ajayyy/SponsorBlock) community are skipped automatically. Only the first 4 characters of the video ID's SHA-256 hash are sent. Can be turned off in Settings.
+- **YouTube subtitles:** with "Add subtitles to YouTube videos" on in Settings, YouTube videos go to the TV with subtitles in the **Subtitle language**: the video's own subtitles first, then YouTube's automatic captions, then auto-translation. The subtitles are burned into the picture, so the video is converted; off by default.
 
 The full feature list is in the [Turkish README](README.md#özellikler).
 

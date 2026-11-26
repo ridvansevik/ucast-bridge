@@ -270,6 +270,7 @@ const { FilesRoutes } = require('./src/routes/FilesRoutes');
 const { RecordRoutes } = require('./src/routes/RecordRoutes');
 const { RecordService } = require('./src/services/RecordService');
 const { SponsorBlockService } = require('./src/services/SponsorBlockService');
+const { YouTubeSubtitleService } = require('./src/services/YouTubeSubtitleService');
 const { MediaFileService } = require('./src/services/MediaFileService');
 const { AppError } = require('./src/core/AppError');
 const watchStats = new WatchStats();
@@ -710,10 +711,11 @@ const castSources = (() => {
 const downCache = new Map();
 
 /** Gönderme hattı (src/services/CastPipeline.js) */
+const youtubeSubs = appContext.register('youtubeSubs', new YouTubeSubtitleService({ extractor: mediaExtractor, config: ConfigManager, logger: Logger }));
 const castPipeline = new CastPipeline({
     tv: tvService, playback: playbackService, vod: vodService, sources: castSources,
     mediaExtractor, videoSniffer, config: ConfigManager, logger: Logger, port: PORT, qualityParams, localFileUrl,
-    MediaHeaders, MediaInfo, SubtitlePrep, SubSync, downCache,
+    MediaHeaders, MediaInfo, SubtitlePrep, SubSync, downCache, youtubeSubs,
     workDir: __dirname, loadingVideo: path.join(__dirname, 'public', 'loading.mp4'),
     afterPlay: () => SlideShow.stop() // video açıldıysa slayt gösterisi TV'yi ele geçirmeye devam etmesin
 });

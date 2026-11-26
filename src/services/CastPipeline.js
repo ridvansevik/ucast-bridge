@@ -32,6 +32,7 @@ class CastPipeline {
      *   workDir: string,          geçici altyazı dosyalarının klasörü
      *   loadingVideo?: string,    TV'ye gösterilen bekleme videosu
      *   downCache: Map<string,string>,  uzun adresler (/down/:token)
+     *   youtubeSubs?: object,     YouTube altyazısı (YouTubeSubtitleService)
      *   afterPlay?: () => void,   video açıldı (slayt gösterisini durdur…)
      *   fetch?: Function, sleep?: (ms: number) => Promise<void>, now?: () => number
      * }} env
@@ -52,7 +53,8 @@ class CastPipeline {
         const { tv, logger: Logger, config: ConfigManager, qualityParams } = this.env;
         let { videoUrl, subSize, subDelay, startTime, title, tvIp, useFfmpeg } = request;
         const { subtitleUrl, subtitleTrack, subStyle, dialogBoost, audioDelay, audioIndex, encoder, duration, quality, preset, referer, mode, streamType,
-            audioLang, audioUrl, subRate, subtitleData, fromBrowser, browserHeaders, resumedFrom, castRequest } = request;
+            audioLang, audioUrl, subRate, fromBrowser, browserHeaders, resumedFrom, castRequest } = request;
+        let { subtitleData } = request;
         this.applyBrowserHeaders(browserHeaders);
 
         // Hedef TV: verilen adres kaydedilir; yoksa son kullanılan / ayarlardaki; o da yoksa ağda aranır
@@ -61,6 +63,9 @@ class CastPipeline {
         this.cleanupTempSubtitles();
 
         const isLocalFile = !isUrl(videoUrl);
+        // YouTube: altyazı seçilmediyse ayarlardaki dilde YouTube'un kendi altyazısı (ayar açıksa)
+        const ytSub = !isLocalFile && !subtitleUrl && !hasValue(subtitleTrack) && !subtitleData ? await this.youtubeSubtitle(videoUrl) : null;
+        if (ytSub) subtitleData = ytSub.srt;
         const subs = await this.prepareSubtitles({ videoUrl, isLocalFile, subtitleUrl, subtitleTrack, subtitleData, referer, subRate });
         // Altyazı görüntüye yazılacaksa FFmpeg şart (TV'ye doğrudan verilen videoya altyazı eklenemez)
         if ((subs.path || subs.imageSubIndex !== undefined) && !useFfmpeg) useFfmpeg = true;
@@ -108,6 +113,7 @@ class CastPipeline {
             device: tvIp === BROADCAST ? 'Ağdaki Tüm TV\'ler (Broadcast)' : tvIp,
             playback: this.env.playback.view(),
             warnings,
+            youtubeSubtitle: ytSub ? { lang: ytSub.lang, kind: ytSub.kind, label: ytSub.label } : undefined,
             // UDP tek yönlüdür: TV'nin komutu aldığını doğrulayamayız
             note: 'Komut TV\'ye iletildi. 15 saniye içinde TV\'de görüntü gelmezse Günlük\'e bakın.'
         };
@@ -128,6 +134,21 @@ class CastPipeline {
         // Link değilse (C:\\...\\film.mkv gibi) dosya gerçekten var olmalı
         if (!isUrl(videoUrl) && !fs.existsSync(videoUrl)) {
             throw castError(404, 'Seçilen dosya bulunamadı.', { code: 'FILE_NOT_FOUND', hint: 'Dosya taşınmış veya silinmiş olabilir. Dosyayı yeniden seçin.', detail: videoUrl });
+        }
+    }
+
+    /** YouTube altyazısı (ayar kapalıysa, YouTube değilse ya da bulunamazsa null; hata gönderimi durdurmaz) */
+    async youtubeSubtitle(videoUrl) {
+        const yt = this.env.youtubeSubs;
+        if (!yt || !yt.wants(videoUrl)) return null;
+        try {
+            const r = await yt.find(videoUrl);
+            if (r) this.env.logger.info('YTSUB', `💬 YouTube altyazısı eklendi: ${r.label}`);
+            else this.env.logger.info('YTSUB', 'Bu video için ayarlardaki dilde YouTube altyazısı bulunamadı.');
+            return r;
+        } catch (e) {
+            this.env.logger.warn('YTSUB', `YouTube altyazısı alınamadı: ${e.message}`);
+            return null;
         }
     }
 
