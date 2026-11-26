@@ -44,7 +44,10 @@ public final class MediaServer {
     private final Map<String, String> downs = Collections.synchronizedMap(new LinkedHashMap<String, String>() {
         @Override protected boolean removeEldestEntry(Map.Entry<String, String> e) { return size() > 50; }
     });
-    private final ExecutorService pool = Executors.newCachedThreadPool();
+    // Sınırlı iş parçacığı: TV aynı anda birkaç bağlantı açar; ağda kötü niyetli/bozuk bir istemci
+    // binlerce bağlantı açarsa telefon bellek tüketip çökmesin (fazlası kapatılır)
+    private final java.util.concurrent.ThreadPoolExecutor pool = new java.util.concurrent.ThreadPoolExecutor(
+            2, 32, 30, java.util.concurrent.TimeUnit.SECONDS, new java.util.concurrent.SynchronousQueue<Runnable>());
     private ServerSocket server;
     private int port;
 
@@ -72,7 +75,8 @@ public final class MediaServer {
             while (!server.isClosed()) {
                 try {
                     Socket s = server.accept();
-                    pool.execute(() -> handle(s));
+                    try { pool.execute(() -> handle(s)); }
+                    catch (java.util.concurrent.RejectedExecutionException full) { try { s.close(); } catch (Exception ignored) { } }
                 } catch (Exception e) { break; }
             }
         }, "sungate-http");

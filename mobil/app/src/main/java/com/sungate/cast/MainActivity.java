@@ -48,6 +48,13 @@ public class MainActivity extends Activity {
     private boolean pageReady;
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        // TV sinyal dinleyicisi durduysa (Wi-Fi kapalıydı, port meşguldü) uygulamaya dönünce yeniden başlar
+        TvLink.startDiscovery(this);
+    }
+
+    @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         prefs = getSharedPreferences("sungate", MODE_PRIVATE);
@@ -401,7 +408,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface public void setPc(String url) { prefs.edit().putString("pcUrl", url == null ? "" : url.trim().replaceAll("/+$", "")).apply(); }
 
-        /** Ev ağında 3000. portta SunGate sunucusu arar (yaklaşık 3-5 sn) */
+        /** Ev ağında SunGate sunucusu arar (kayıtlı adresin portu ve 3000; yaklaşık 3-5 sn) */
         @JavascriptInterface public void findPc() {
             new Thread(() -> {
                 String found = scanForPc();
@@ -551,6 +558,10 @@ public class MainActivity extends Activity {
             final int total = Math.min(urls.length(), 600);
             final java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(10);
             final java.util.concurrent.atomic.AtomicInteger done = new java.util.concurrent.atomic.AtomicInteger();
+            // Önceki kontrol hâlâ sürüyorsa durdurulur (bekleyen işler atılır, çalışanlar kesilir)
+            java.util.concurrent.ExecutorService old = linkPool;
+            if (old != null) old.shutdownNow();
+            linkPool = pool;
             linkCheckId = id;
             for (int i = 0; i < total; i++) {
                 final int idx = i;
@@ -563,7 +574,12 @@ public class MainActivity extends Activity {
             }
             pool.shutdown();
         }
-        @JavascriptInterface public void cancelLinks() { linkCheckId = ""; }
+        @JavascriptInterface public void cancelLinks() {
+            linkCheckId = "";
+            java.util.concurrent.ExecutorService p = linkPool;
+            linkPool = null;
+            if (p != null) p.shutdownNow();
+        }
 
         /** İnternetteki bir videoyu telefon üzerinden aktararak TV'de aç (https / yönlendirme sorunu olmasın) */
         @JavascriptInterface public boolean castRelay(String url, String title) {
@@ -629,12 +645,18 @@ public class MainActivity extends Activity {
         String local = TvLink.localIp(tvIp().isEmpty() ? null : tvIp());
         if (local == null) return null;
         String prefix = local.substring(0, local.lastIndexOf('.') + 1);
+        // Sunucunun portu ayarlardan değiştirilmiş olabilir: kayıtlı adresin portu da taranır
+        java.util.LinkedHashSet<Integer> ports = new java.util.LinkedHashSet<>();
+        try { int sp = new URL(saved).getPort(); if (sp > 0) ports.add(sp); } catch (Exception ignored) { }
+        ports.add(3000);
         ExecutorService pool = Executors.newFixedThreadPool(48);
         AtomicReference<String> hit = new AtomicReference<>();
-        for (int i = 1; i < 255; i++) {
-            final String url = "http://" + prefix + i + ":3000";
-            if ((prefix + i).equals(local)) continue;
-            pool.execute(() -> { if (hit.get() == null && isSunGate(url, 700)) hit.compareAndSet(null, url); });
+        for (int port : ports) {
+            for (int i = 1; i < 255; i++) {
+                final String url = "http://" + prefix + i + ":" + port;
+                if ((prefix + i).equals(local)) continue;
+                pool.execute(() -> { if (hit.get() == null && isSunGate(url, 700)) hit.compareAndSet(null, url); });
+            }
         }
         pool.shutdown();
         try { pool.awaitTermination(15, TimeUnit.SECONDS); } catch (InterruptedException ignored) { }
@@ -660,6 +682,7 @@ public class MainActivity extends Activity {
     /** Bilgisayar paneline şifre konduysa her isteğe eklenir (TV sekmesinde girilir) */
     static volatile String pcPin = "";
     private static volatile String linkCheckId = "";
+    private static volatile java.util.concurrent.ExecutorService linkPool;
 
     private static String post(String url, String json) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();

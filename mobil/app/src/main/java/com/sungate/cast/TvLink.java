@@ -74,7 +74,14 @@ public final class TvLink {
                     } catch (Exception ignored) { }
                 }
             } catch (Exception ignored) {
-                // Port meşgulse (başka bir UCast uygulaması açık) keşif çalışmaz; IP elle girilebilir
+                // Port meşgulse (başka bir UCast uygulaması açık) veya Wi-Fi kapalıysa keşif çalışmaz; IP elle girilebilir
+            } finally {
+                // Dinleyici durdu: bir sonraki startDiscovery() (uygulamaya dönünce) yeniden denesin
+                synchronized (TvLink.class) {
+                    try { if (beaconSocket != null) beaconSocket.close(); } catch (Exception ignored) { }
+                    beaconSocket = null;
+                    if (beaconThread == Thread.currentThread()) beaconThread = null;
+                }
             }
         }, "sungate-beacon");
         beaconThread.setDaemon(true);
