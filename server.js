@@ -267,6 +267,8 @@ const { IntroService } = require('./src/services/IntroService');
 const { SubSyncService } = require('./src/services/SubSyncService');
 const { PlaybackRoutes } = require('./src/routes/PlaybackRoutes');
 const { FilesRoutes } = require('./src/routes/FilesRoutes');
+const { RecordRoutes } = require('./src/routes/RecordRoutes');
+const { RecordService } = require('./src/services/RecordService');
 const { MediaFileService } = require('./src/services/MediaFileService');
 const { AppError } = require('./src/core/AppError');
 const watchStats = new WatchStats();
@@ -1517,7 +1519,7 @@ app.post('/api/ytdlp/update', async (req, res) => {
 });
 
 // ═══════════════════════════════════════════════
-// API: Canlı yayın kaydı (sadece canlı yayınlar; görüntü dönüştürülmeden kopyalanır)
+// API: Canlı yayın kaydı (src/routes/RecordRoutes.js, src/services/RecordService.js)
 // ═══════════════════════════════════════════════
 const Recorder = require('./src/Recorder');
 // Ayarlardaki "kayıt klasörü sınırı" (GB, 0 = sınırsız): aşılınca en eski kayıtlar silinir
@@ -1525,70 +1527,8 @@ const recorder = new Recorder({ maxBytes: () => (Number(ConfigManager.get('recor
 /** Ayarlardaki varsayılan kalite → kayıt çözünürlüğü (720p ≈ saatte 2 GB) */
 const qualityHeight = () => ({ '1080p': 1080, '720p': 720, '480p': 480 })[ConfigManager.get('defaultQuality')] || 720;
 
-app.get('/api/record', (req, res) => {
-    res.json({ success: true, status: recorder.status(), recordings: recorder.list(), recordable: !!playbackService.recordSource });
-});
-
-app.post('/api/record/start', async (req, res) => {
-    const src = playbackService.recordSource;
-    if (!src) {
-        return sendError(res, 400, 'Şu an kaydedilebilecek bir canlı yayın açık değil.', {
-            code: 'RECORD_UNSUPPORTED',
-            hint: 'Kayıt sadece canlı yayınlarda (TV kanalları, IPTV) çalışır. Önce bir canlı kanalı TV\'de açın.'
-        });
-    }
-    try {
-        const status = await recorder.start({ url: src.url, title: src.title, referer: src.referer, maxMinutes: req.body && req.body.maxMinutes, maxHeight: qualityHeight() });
-        res.json({ success: true, status });
-    } catch (e) {
-        if (['RECORD_BUSY', 'RECORD_UNSUPPORTED', 'DISK_FULL'].includes(e.code)) return sendError(res, 409, e.message, { code: e.code });
-        handleError(res, e, 'cast', 'RECORD');
-    }
-});
-
-app.post('/api/record/stop', (req, res) => {
-    if (!recorder.stop()) return sendError(res, 400, 'Süren bir kayıt yok.', { code: 'NOT_RECORDING' });
-    res.json({ success: true });
-});
-
-// Kaydı telefona/bilgisayara indir (sarma destekli)
-app.get('/api/record/file/:file', (req, res) => {
-    const p = recorder.resolveFile(req.params.file);
-    if (!p) return sendError(res, 404, 'Kayıt bulunamadı.', { code: 'NOT_FOUND' });
-    res.download(p, path.basename(p), (err) => {
-        if (err && !res.headersSent) sendError(res, 500, 'Kayıt gönderilemedi.', { code: 'IO_ERROR', detail: err.message });
-    });
-});
-
-// .ts kaydını her cihazda açılan .mp4'e çevir (yeniden kodlamadan, birkaç saniye)
-app.post('/api/record/:file/mp4', async (req, res) => {
-    try {
-        const fileName = await recorder.remux(req.params.file);
-        res.json({ success: true, fileName, recordings: recorder.list() });
-    } catch (e) {
-        const status = { BAD_REQUEST: 400, NOT_FOUND: 404, RECORD_BUSY: 409 }[e.code];
-        if (status) return sendError(res, status, e.message, { code: e.code });
-        handleError(res, e, 'cast', 'RECORD');
-    }
-});
-
-// Kayıttan kesit: { start, end (sn), format: 'copy' | 'vertical' | 'blur' }
-app.post('/api/record/:file/clip', async (req, res) => {
-    try {
-        const b = req.body || {};
-        const fileName = await recorder.clip(req.params.file, { start: b.start, end: b.end, format: b.format || 'copy' });
-        res.json({ success: true, fileName, recordings: recorder.list() });
-    } catch (e) {
-        const status = { BAD_REQUEST: 400, NOT_FOUND: 404, RECORD_BUSY: 409 }[e.code];
-        if (status) return sendError(res, status, e.message, { code: e.code });
-        handleError(res, e, 'cast', 'RECORD');
-    }
-});
-
-app.delete('/api/record/:file', (req, res) => {
-    if (!recorder.remove(req.params.file)) return sendError(res, 404, 'Kayıt bulunamadı veya şu an yazılıyor.', { code: 'NOT_FOUND' });
-    res.json({ success: true, recordings: recorder.list() });
-});
+const recordService = appContext.register('record', new RecordService({ recorder, playback: playbackService, maxHeight: qualityHeight }));
+new RecordRoutes(appContext).mount(app);
 
 // ═══════════════════════════════════════════════
 // API: Zamanlı yayın ("her gün 21:45'te TRT Spor'u aç")
@@ -1597,7 +1537,7 @@ const Scheduler = require('./src/Scheduler');
 const scheduler = new Scheduler(async (s) => {
     // Zamanlı KAYIT: TV'de açmadan doğrudan kaydet
     if (s.action === 'record') {
-        await recorder.start({ url: s.url, title: s.title, maxMinutes: s.durationMin, maxHeight: qualityHeight() });
+        await recordService.record({ url: s.url, title: s.title, maxMinutes: s.durationMin });
         return;
     }
     const ip = tvService.resolveIp('', { fallback: TvService.BROADCAST });

@@ -170,7 +170,7 @@ sungate/
 ├── tarayici-eklentisi/    Chrome/Edge eklentisi (ağ izleyici, açılır pencere, adres tanıma kuralları: detect.js)
 ├── src/                   Sunucu modülleri
 │   ├── core/              AppContext (hizmet kabı), RouteModule (API uçları için temel sınıf)
-│   ├── services/          HTTP'den bağımsız iş mantığı (CastService, CastPipeline, SeekService, VodService, TvService, RemoteService, PlaybackService, MediaFileService, IntroService, AutoNextService, SubSyncService, XtreamService, StreamProbe, SleepService)
+│   ├── services/          HTTP'den bağımsız iş mantığı (CastService, CastPipeline, SeekService, VodService, TvService, RemoteService, PlaybackService, MediaFileService, RecordService, IntroService, AutoNextService, SubSyncService, XtreamService, StreamProbe, SleepService)
 │   │   └── sources/       Kaynak çözme: YouTube/yt-dlp (MediaSiteSource), web sayfası (PageSource), doğrudan video/HLS/dosya (DirectSource)
 │   ├── routes/            API uçları konu konu (TV/kumanda, IPTV, Xtream, rehber, favoriler, zamanlı yayın, öneriler, altyazı…) — bkz. docs/Kod_Yapisi.md
 │   ├── Crypto.js          UCast paket şifrelemesi
