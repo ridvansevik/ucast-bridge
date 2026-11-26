@@ -81,3 +81,11 @@ Automated tests (`test/`) cover encryption, HLS playlist handling, error message
 ## Security
 
 The server only answers requests from the home network (192.168.x.x, 10.x.x.x etc.), and only when opened by IP address, `localhost` or the computer's network name; requests via a foreign domain (DNS rebinding) are rejected. File, settings and proxy APIs can't be called from other websites. An optional panel password keeps guests on your Wi-Fi out. Still, don't run the server on a network that is open to the internet.
+
+## License and disclaimer
+
+Released under the [MIT License](LICENSE).
+
+This project is not affiliated with, or endorsed by, Sungate, UCast or any other manufacturer. Brand names are used only to describe compatibility. The code that talks to the device was written independently for interoperability and contains none of the manufacturer's code or files.
+
+SunGate Cast is only a casting tool and provides no content. You are responsible for making sure you have the right to watch whatever videos, channel lists and files you send.

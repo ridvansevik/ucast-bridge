@@ -238,3 +238,11 @@ TV'ye komutlar UDP **9098** portundan `json=<şifreli veri>` biçiminde gider. T
 ## Güvenlik
 
 Sunucu yalnızca ev ağından (192.168.x.x, 10.x.x.x vb.) gelen isteklere cevap verir. Ayrıca yalnızca IP adresi, `localhost` veya bilgisayarın ağ adıyla açıldığında çalışır; yabancı bir alan adı üzerinden gelen istekler (DNS rebinding saldırısı) reddedilir. Dosya, ayar ve vekil API'leri başka web sitelerinden çağrılamaz. Yerel dosya akışı sadece video/ses dosyalarını sunar. Yine de sunucuyu internete açık bir ağda çalıştırmayın.
+
+## Lisans ve sorumluluk
+
+[MIT lisansı](LICENSE) ile yayınlanır.
+
+Bu proje Sungate, UCast ya da başka bir üreticiyle bağlantılı değildir. Onlar tarafından desteklenmez. Marka adları yalnızca hangi cihazlarla uyumlu olduğunu belirtmek için geçer. Cihazla konuşan kod, birlikte çalışabilmek için bağımsız olarak yazılmıştır ve üreticinin hiçbir kodunu ya da dosyasını içermez.
+
+SunGate Cast yalnızca bir aktarma aracıdır, içerik sağlamaz. Gönderdiğiniz video, kanal listesi ve dosyaları izleme hakkınız olduğundan emin olmak sizin sorumluluğunuzdadır.
