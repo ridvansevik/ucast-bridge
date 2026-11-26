@@ -4,6 +4,9 @@
 *.bat text eol=crlf
 *.cmd text eol=crlf
 *.vbs text eol=crlf
+# macOS / Linux betikleri her yerde LF olmalı (CRLF ile "bad interpreter" hatası verir)
+*.sh text eol=lf
+*.command text eol=lf
 
 # İkili dosyalar
 *.apk binary

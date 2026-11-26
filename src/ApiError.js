@@ -52,10 +52,10 @@ function explainError(err, context = '') {
     if (causeCode === 'ENOENT' ||/FFMPEG bulunamadı|spawn ffmpeg ENOENT/i.test(text)) {
         if (context === 'ytdlp' || /yt-dlp/i.test(text)) {
             return out('YTDLP_MISSING', 'yt-dlp programı bulunamadı.',
-                'Proje klasöründe yt-dlp.exe olmalı. Silindiyse https://github.com/yt-dlp/yt-dlp/releases adresinden indirip proje klasörüne koyun.');
+                'SunGate uygulamasını Baslat dosyasıyla yeniden açın: yt-dlp eksikse kendisi indirir. Elle kurmak için: https://github.com/yt-dlp/yt-dlp/releases (dosyayı proje klasörüne koyun).');
         }
         return out('FFMPEG_MISSING', 'FFmpeg bulunamadı.',
-            'FFmpeg kurulu ve PATH değişkenine ekli olmalı. Kurduktan sonra sunucuyu (Baslat.bat) yeniden başlatın. Ayarlar > Sistem Durumu ekranından kontrol edebilirsiniz.');
+            'SunGate uygulamasını Baslat dosyasıyla yeniden açın: FFmpeg eksikse kurmayı teklif eder. Elle kurduysanız PATH ayarına ekli olmalı. Ayarlar > Sistem Durumu ekranından kontrol edebilirsiniz.');
     }
 
     // ── yt-dlp ──

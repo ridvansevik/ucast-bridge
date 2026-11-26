@@ -13,15 +13,37 @@ const { promisify } = require('util');
 const execFileAsync = promisify(execFile);
 const Logger = require('./Logger');
 
+const ROOT = path.join(__dirname, '..');
+
 class MediaExtractor {
+    /** Proje klasöründeki yt-dlp'nin adı (Windows'ta .exe; macOS/Linux'ta uzantısız) */
+    static localName(platform = process.platform) {
+        return platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp';
+    }
+
     /**
-     * @param {string} [ytDlpPath] - yt-dlp.exe'nin tam dosya yolu
+     * Kullanılacak yt-dlp: önce proje klasöründeki (Baslat dosyası kendisi indirir), yoksa sistemde
+     * kurulu olan (PATH: brew / apt / pip). İkisi de yoksa proje klasöründeki yol döner (indirilecek yer).
+     */
+    static defaultPath({ platform = process.platform, root = ROOT, envPath = process.env.PATH || '', exists = fs.existsSync } = {}) {
+        const local = path.join(root, MediaExtractor.localName(platform));
+        if (exists(local)) return local;
+        for (const dir of envPath.split(platform === 'win32' ? ';' : ':')) {
+            if (!dir) continue;
+            const p = path.join(dir, MediaExtractor.localName(platform));
+            if (exists(p)) return p;
+        }
+        return local;
+    }
+
+    /**
+     * @param {string} [ytDlpPath] - yt-dlp'nin tam dosya yolu (verilmezse defaultPath)
      */
     constructor(ytDlpPath) {
-        this.ytDlpPath = ytDlpPath || path.join(__dirname, '..', 'yt-dlp.exe');
+        this.ytDlpPath = ytDlpPath || MediaExtractor.defaultPath();
         // Giriş isteyen yayınlar (X/Twitter, yaş sınırlı YouTube…) için tarayıcıdan dışa aktarılmış
         // çerez dosyası: proje klasörüne "cookies.txt" (Netscape biçimi) konursa kullanılır.
-        this.cookiesPath = path.join(path.dirname(this.ytDlpPath), 'cookies.txt');
+        this.cookiesPath = path.join(ytDlpPath ? path.dirname(ytDlpPath) : ROOT, 'cookies.txt');
     }
 
     /** cookies.txt varsa yt-dlp'ye verilecek ek parametreler */

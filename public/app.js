@@ -4325,7 +4325,7 @@
           ? (h.ytdlp.ageDays !== null && h.ytdlp.ageDays > 14
             ? { ok: 'warn', name: `yt-dlp ${h.ytdlp.version || ''}`, text: `${h.ytdlp.ageDays} günlük sürüm. Bazı siteler çözülemeyebilir; aşağıdan güncelleyin.${h.ytdlp.updating ? ' (Şu an güncelleniyor…)' : ''}` }
             : { ok: true, name: `yt-dlp ${h.ytdlp.version || ''}`, text: `${h.ytdlp.ageDays !== null ? h.ytdlp.ageDays + ' günlük sürüm. ' : ''}YouTube ve 1800+ sitedeki videolar çözülebilir.${h.ytdlp.updating ? ' (Şu an güncelleniyor…)' : ''}` })
-          : { ok: false, name: 'yt-dlp bulunamadı', text: 'YouTube/Twitch linkleri çalışmaz. yt-dlp.exe proje klasöründe olmalı.' },
+          : { ok: false, name: 'yt-dlp bulunamadı', text: 'YouTube/Twitch linkleri çalışmaz. SunGate uygulamasını Baslat dosyasıyla yeniden açın; yt-dlp kendiliğinden indirilir.' },
         h.tv.online
           ? { ok: true, name: 'TV', text: `${h.tv.device.name} çevrimiçi (${h.tv.device.ip}).` }
           : h.tv.ip

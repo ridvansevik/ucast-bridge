@@ -73,44 +73,58 @@ Kurulum: APK'yı telefonda açın; Android "bilinmeyen kaynak" izni ister (Ayarl
 
 Yeniden derlemek için (Android SDK gerekir): `mobil` klasöründe `gradle assembleRelease`. Güncellemelerin eskisinin üzerine kurulabilmesi için `mobil/sungate-release.keystore` dosyasını saklayın; kaybolursa telefondaki uygulamayı silip yeniden kurmak gerekir. İmza şifreleri `mobil/keystore.properties` dosyasındadır; GitHub'a gönderilmez. Yeni bir bilgisayarda `mobil/keystore.properties.example` dosyasını bu adla kopyalayıp doldurun.
 
-## Kurulum
+## Kurulum (tek tık)
 
-Gereksinimler:
-- [Node.js](https://nodejs.org/) 18 veya üzeri.
-- [FFmpeg](https://ffmpeg.org/download.html), PATH'e eklenmiş olmalı.
-- Proje klasöründe `yt-dlp.exe`.
+Klasörü bilgisayara kopyalayın ve **Baslat** dosyasına çift tıklayın:
 
-```bash
-npm install
-```
-
-Çalıştırmak için `Baslat.bat` dosyasını açın (veya `npm start`). Sonra tarayıcıdan `http://localhost:3000` adresine gidin. Aynı ağdaki telefondan da `http://<bilgisayarın-IP'si>:3000` ile açılabilir (adres sunucu açılınca pencerede yazar).
-
-| Betik | Ne yapar |
+| Sistem | Çift tıklanacak dosya |
 |---|---|
-| `Baslat.bat` | Sunucuyu pencereli başlatır. Zaten çalışıyorsa sadece tarayıcıyı açar. |
-| `Otomatik_Baslat_Ac.bat` | Windows açılınca sunucu arka planda (pencere olmadan) başlasın. |
-| `Otomatik_Baslat_Kapat.bat` | Otomatik başlatmayı kapatır. |
-| `Durdur.bat` | Arka planda çalışan sunucuyu ve FFmpeg'lerini kapatır. |
-| `Guncelle.bat` | yt-dlp'yi günceller (YouTube çalışmazsa). |
+| Windows | `Baslat.bat` |
+| macOS | `Baslat.command` |
+| Linux | `baslat.sh` (dosya yöneticisi sorarsa "Çalıştır" / "Terminalde çalıştır") |
 
-Arka planda çalışırken sunucu çıktısı `logs\sunucu.log` dosyasına yazılır; aynı kayıtlar arayüzdeki **Günlük** düğmesinde de görünür.
+İlk açılışta eksik olanları kendisi bulur ve kurar; her biri için önce sorar (Enter = evet):
 
-YouTube linkleri çalışmamaya başlarsa `Guncelle.bat` ile yt-dlp'yi güncelleyin.
+- **Node.js** (18 veya üstü). Windows'ta winget, macOS'ta Homebrew, Linux'ta apt / dnf / pacman / zypper ile. Bunlar yoksa nodejs.org sayfasını açar.
+- **Paketler** (`npm ci`). Sonraki açılışlarda sadece `package-lock.json` değiştiyse yeniden kurar.
+- **FFmpeg.** Windows'ta winget (`Gyan.FFmpeg`), macOS'ta `brew install ffmpeg`, Linux'ta paket yöneticisi. Linux'ta bilgisayarın şifresi istenebilir.
+- **yt-dlp.** GitHub'daki resmi sürüm, bu sistem ve işlemci için olan dosya proje klasörüne indirilir. Sistemde zaten kuruluysa (brew, apt, pip) o kullanılır.
+- **Ayar dosyası.** `config.json` yoksa `config.example.json`'dan oluşturulur.
 
-> İlk açılışta **Ayarlar › TV'yi bul** ile TV'nin adresini kaydedin. Windows Güvenlik Duvarı sorarsa Node.js'e **Özel ağ** izni verin; aksi halde TV bilgisayara bağlanamaz.
+Sonra sunucuyu başlatır, tarayıcıda paneli açar ve telefondan açılacak adresi yazar (ör. `http://192.168.1.20:3000`). Sunucu zaten çalışıyorsa sadece paneli açar.
+
+| Windows | macOS | Linux | Ne yapar |
+|---|---|---|---|
+| `Baslat.bat` | `Baslat.command` | `baslat.sh` | Eksikleri kurar, başlatır, paneli açar. Pencere açık kaldıkça çalışır. |
+| `Durdur.bat` | `Durdur.command` | `durdur.sh` | Bu klasördeki sunucuyu, bekçisini ve FFmpeg'lerini kapatır. |
+| `SunGate_Islemler.bat` | `SunGate_Islemler.command` | `islemler.sh` | Menü: arka planda başlat, durum, güncelle, otomatik başlatma, YouTube "Yansıt". |
+| `Guncelle.bat` | menüden | menüden | yt-dlp'yi ve paketleri günceller (YouTube çalışmazsa). |
+| `Otomatik_Baslat_Ac.bat` / `_Kapat.bat` | menüden | menüden | Bilgisayar açılınca arka planda (pencere olmadan) başlat. |
+| `YouTube_Yansitma_Kur.bat` | menüden | menüden | YouTube uygulamasındaki "Yansıt" düğmesi için bileşeni kurar. |
+
+Otomatik başlatma: Windows'ta Başlangıç klasörüne kısayol, macOS'ta `~/Library/LaunchAgents/com.sungate.cast.plist`, Linux'ta `~/.config/autostart/sungate-cast.desktop`. Linux'ta ilk açılışta uygulama menüsüne "SunGate Cast" da eklenir.
+
+Arka planda çalışırken sunucu çıktısı `logs/sunucu.log` dosyasına yazılır; aynı kayıtlar arayüzdeki **Günlük** düğmesinde de görünür.
+
+Bütün dosyalar aynı betiği çağırır: `node scripts/sungate.js <komut>` (`baslat`, `durdur`, `durum`, `guncelle`, `otomatik ac|kapat`, `youtube-kur`, `islemler`). Terminalden de kullanılabilir; `npm start` ise sadece sunucuyu çalıştırır.
+
+**macOS'ta ilk açılış:** internetten indirilen `.command` dosyasını macOS ilk seferde engelleyebilir. Dosyaya sağ tıklayıp **Aç** deyin (bir kez yeterli).
+**Çift tıklama çalışmazsa** (ZIP açılırken çalıştırma izni kaybolduysa): Terminal'de klasöre girip `chmod +x *.command *.sh scripts/*.sh` çalıştırın ya da doğrudan `bash scripts/calistir.sh` yazın.
+
+> İlk açılışta **Ayarlar › TV'yi bul** ile TV'nin adresini kaydedin. Güvenlik duvarı sorarsa Node.js'e **Özel ağ** izni verin; aksi halde TV bilgisayara bağlanamaz.
 
 ## Proje yapısı
 
 ```
 sungate/
 ├── server.js              Express sunucusu (API + TV'ye akış)
-├── Baslat.bat             Sunucuyu başlatır ve tarayıcıyı açar
-├── Durdur.bat             Arka plandaki sunucuyu kapatır
+├── Baslat.bat / Baslat.command / baslat.sh   Tek tık: eksikleri kurar, başlatır, paneli açar
+├── Durdur.bat / .command / durdur.sh         Sunucuyu kapatır
 ├── Otomatik_Baslat_*.bat  Windows açılışında otomatik başlatmayı açar/kapatır
 ├── SunGate_Arkaplan.vbs   Sunucuyu pencere olmadan başlatır
-├── Guncelle.bat           yt-dlp'yi günceller
-├── yt-dlp.exe             YouTube/Twitch link çözücü (GitHub'da yok; github.com/yt-dlp/yt-dlp/releases adresinden indirilip buraya konur)
+├── Guncelle.bat           yt-dlp'yi ve paketleri günceller
+├── scripts/sungate.js     Ortak yönetici (bütün başlatma dosyaları bunu çağırır); calistir.sh ve node-bul.bat Node.js'i bulur
+├── yt-dlp(.exe)           YouTube/Twitch link çözücü (depoda yok; Baslat ilk açılışta indirir)
 ├── config.json            Ayarlar (arayüzden değiştirilir; ilk açılışta kendiliğinden oluşur, GitHub'a gönderilmez)
 ├── config.example.json    Ayarların örneği (anahtar ve şifre alanları boş)
 ├── public/                Web arayüzü
@@ -122,7 +136,7 @@ sungate/
 ├── tarayici-eklentisi/    Chrome/Edge eklentisi (ağ izleyici, açılır pencere, adres tanıma kuralları: detect.js)
 ├── src/                   Sunucu modülleri
 │   ├── core/              AppContext (hizmet kabı), RouteModule (API uçları için temel sınıf)
-│   ├── services/          HTTP'den bağımsız iş mantığı (CastService, CastPipeline, SeekService, VodService, TvService, PlaybackService, XtreamService, StreamProbe, SleepService)
+│   ├── services/          HTTP'den bağımsız iş mantığı (CastService, CastPipeline, SeekService, VodService, TvService, RemoteService, PlaybackService, IntroService, AutoNextService, SubSyncService, XtreamService, StreamProbe, SleepService)
 │   │   └── sources/       Kaynak çözme: YouTube/yt-dlp (MediaSiteSource), web sayfası (PageSource), doğrudan video/HLS/dosya (DirectSource)
 │   ├── routes/            API uçları konu konu (TV/kumanda, IPTV, Xtream, rehber, favoriler, zamanlı yayın, öneriler, altyazı…) — bkz. docs/Kod_Yapisi.md
 │   ├── Crypto.js          UCast paket şifrelemesi
