@@ -1,6 +1,6 @@
 # Kod yapısı ve server.js'i parçalama planı
 
-`server.js` her şeyi tek dosyada tutuyordu (3550 satır, ~60 konu, global değişkenler). Şu an 2117 satır. Dosya küçük ve
+`server.js` her şeyi tek dosyada tutuyordu (3550 satır, ~60 konu, global değişkenler). Şu an 1911 satır. Dosya küçük ve
 güvenli adımlarla katmanlara ayrılıyor. Her adımda davranış aynı kalıyor ve testler geçiyor.
 
 ## Katmanlar
@@ -84,7 +84,8 @@ new OrnekRoutes(appContext).mount(app);
 | Video gönderme | `/api/cast` | `routes/CastRoutes.js`, `services/CastService.js` (istek), `services/CastPipeline.js` (gönderme hattı), kaynak türleri `services/sources/` |
 | Dakikaya git, ses / altyazı değiştir | `/api/seek` | `routes/SeekRoutes.js`, `services/SeekService.js` |
 | Film (VOD) yayını | `/vod/:id/*` | `routes/VodRoutes.js`, `services/VodService.js` (+ `src/VodHls.js`) |
-| TV ile konuşma | `/api/devices`, `/api/discover`, `/api/cast/music|image|m3u`, `/api/remote*` | `routes/TvRoutes.js`, `services/TvService.js` (+ `src/NetworkUtils.js`, protokol: `docs/TV_Protokolu.md`) |
+| TV ile konuşma | `/api/devices`, `/api/discover`, `/api/cast/music|image|m3u`, `/api/remote*` | `routes/TvRoutes.js`, `services/TvService.js`, kumanda `services/RemoteService.js` (+ `src/NetworkUtils.js`, protokol: `docs/TV_Protokolu.md`) |
+| Oynatma çevresi | `/api/playback`, `/api/seek/preview`, `/api/intro*`, `/api/autonext/cancel`, `/api/subsync` | `routes/PlaybackRoutes.js`, `services/IntroService.js`, `services/AutoNextService.js`, `services/SubSyncService.js` |
 
 ## Sıradaki adımlar (riski azdan çoğa)
 
@@ -101,7 +102,7 @@ Her adım ayrı yapılır ve davranışı değiştirmez. Önce testi yazılır, 
    gönderim, konum tahmini, duraklat / devam tek sınıfta ve olay yayıyor (`started`, `ended`,
    `paused`, `resumed`). "Kaldığın yer" kaydı ve intro bilgisi bu olayları dinliyor; kumanda ve uyku
    zamanlayıcısı durumu doğrudan değiştirmek yerine `applyKey()` / `stop()` çağırıyor.
-   Kalan: intro atlama ve otomatik sonraki bölüm hâlâ server.js'de (`IntroSkip`, `AutoNext`).
+   Intro atlama ve otomatik sonraki bölüm 6. adımda hizmet oldu.
 5. **Gönderme hattı (`/api/cast`, ~600 satır).** Parça parça yapılıyor:
    - ~~5a. HTTP'den ayırma~~ (yapıldı). `CastService.cast(istek)` tek giriş. İsteği okuma ve doğrulama
      (`normalize`) saf ve testli; başka siteden gelen isteğin güvenlik kuralları da burada. Hatalar
@@ -118,9 +119,15 @@ Her adım ayrı yapılır ve davranışı değiştirmez. Önce testi yazılır, 
      testli (`test/pipeline.test.js`). Dakikaya git `SeekService` oldu (hızlı VOD yolu + yeniden gönderme,
      `test/seek-service.test.js`); intro atlama ve YouTube "Yansıt" artık `/api/cast` ve `/api/seek`'i
      HTTP ile değil doğrudan hizmetle çağırıyor.
-
-   Hâlâ loopback HTTP kullanan: YouTube "Yansıt"ın duraklat / devam / durdur / ses tuşları (`/api/remote`).
-   Kumandanın yan etkileri (`remoteHooks`) bir `RemoteService`'e taşınınca o da kalkar.
+6. ~~**Oynatma çevresi**~~ (yapıldı). Kumanda tuşu `RemoteService` (TV'ye gönder → oynatma durumu →
+   bilgisayardaki yan etkiler; `/api/remote` ve YouTube "Yansıt" aynı yoldan). Intro atlama
+   `IntroService`, otomatik sonraki bölüm `AutoNextService`, altyazı hizalama `SubSyncService`.
+   Zamanlayıcılı ikisi `start()` / `stop()` ile çalışır, saat ve zamanlayıcı dışarıdan verilir
+   (`test/playback-extras.test.js`). Uçları `PlaybackRoutes`: `/api/playback`, `/api/seek/preview`,
+   `/api/intro`, `/api/intro/skip`, `/api/autonext/cancel`, `/api/subsync`.
+   Artık hiçbir modül kendi sunucusuna HTTP isteği atmıyor (loopback kalmadı).
+   Kalan oynatma uçları server.js'de: replik arama (`/api/scenes`), "Ne dedi?" (`/api/transcript`),
+   kare kaydetme (`/api/snapshot`).
 
 ## Telefondan doğrudan gönderme (sunucusuz) için
 

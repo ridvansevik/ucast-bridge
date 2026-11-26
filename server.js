@@ -70,19 +70,9 @@ const playbackService = new PlaybackService({
     // filmde "sonraki bölüm" yanlışlıkla açılmaz).
     positionLimit: (pb) => vodService.positionLimit(pb),
     // Sonraki bölüm geri sayımı arayüzde görünsün
-    decorate: (pb) => {
-        const an = AutoNext.pending && AutoNext.pending.startedAt === pb.startedAt ? AutoNext.pending : null;
-        return { autoNext: an ? { inSec: Math.max(0, Math.ceil((an.dueAt - Date.now()) / 1000)), name: an.next.name } : null };
-    }
+    decorate: (pb) => ({ autoNext: autoNextService.countdown(pb) })
 });
 
-
-
-/** Aynı dosya mı? (C:/a/b.mkv ile C:\a\B.mkv Windows'ta aynıdır) */
-function samePath(x, y) {
-    const n = (p) => path.resolve(p);
-    return process.platform === 'win32' ? n(x).toLowerCase() === n(y).toLowerCase() : n(x) === n(y);
-}
 
 /** Saniye → "1:05:30" / "0:40" (saat yoksa dakika:saniye) */
 function fmtClock(sec) {
@@ -92,100 +82,8 @@ function fmtClock(sec) {
 }
 
 
-// ═══════════════════════════════════════════════
-// Otomatik sonraki bölüm (Ayarlar'dan açılır): bilgisayardaki bir video bitince klasördeki
-// sıradaki video aynı ayarlarla (altyazı boyutu, konuşma netleştirme…) açılır.
-// Konum tahminidir (TV'nin kendi kumandasıyla yapılan duraklatmayı bilemeyiz); bu yüzden
-// bitişten sonra 20 sn geri sayılır ve arayüzde "İptal" düğmesi gösterilir.
-// ═══════════════════════════════════════════════
-const AutoNext = {
-    COUNTDOWN_MS: 20000,
-    pending: null,      // { startedAt, key, next, dueAt }
-    handled: null,      // bu oynatma için karar verildi (sonraki yok / iptal / başlatıldı)
-    async tick() {
-        const pb = playbackService.current;
-        if (!pb || !ConfigManager.get('autoNextEpisode')) { this.pending = null; return; }
-        if (sleepService.untilEnd) { this.pending = null; return; } // "bu bölüm bitince kapat" seçili
-        if (this.handled === pb.startedAt) return;
-        const key = pb.resumeKey;
-        if (!pb.isPlaying || !pb.seekable || !pb.duration || !key || /^[a-z][a-z0-9+.-]*:\/\//i.test(key)) return;
-        if (this.pending && this.pending.startedAt === pb.startedAt) {
-            if (Date.now() >= this.pending.dueAt) await this.fire(pb);
-            return;
-        }
-        const pos = playbackService.position(pb);
-        // Bitime 2 dk kala sonraki bölümün bilgileri arka planda okunsun: açılışı hızlı olsun
-        if (pos > Math.min(pb.duration, pb.credits || Infinity) - 120 && this.warmed !== pb.startedAt) {
-            this.warmed = pb.startedAt;
-            FileBrowser.listDirectory(path.dirname(key)).then((all) => {
-                const list = all.filter(f => f.type === 'video');
-                const next = list[list.findIndex(f => samePath(f.path, key)) + 1];
-                if (!next || list.findIndex(f => samePath(f.path, key)) === -1) return;
-                Logger.debug('AUTONEXT', `Sonraki bölüm önceden hazırlanıyor: ${next.name}`);
-                return MediaInfo.probe(next.path).then(() => MediaInfo.keyframes(next.path))
-                    .then(() => Intro.ensure(next.path, introDeps)); // açılınca intro hemen atlanabilsin
-            }).catch(() => {});
-        }
-        // Kapanış jeneriği biliniyorsa jenerik başlayınca (yayın platformlarındaki gibi), yoksa bitince
-        const endAt = pb.credits && pb.credits > pb.duration * 0.6 ? pb.credits : pb.duration + 5;
-        if (pos < endAt) return; // henüz bitmedi
-        this.handled = pb.startedAt;
-        try {
-            const list = (await FileBrowser.listDirectory(path.dirname(key))).filter(f => f.type === 'video');
-            const i = list.findIndex(f => samePath(f.path, key));
-            const next = i !== -1 ? list[i + 1] : null;
-            if (!next) { Logger.info('AUTONEXT', 'Video bitti; klasörde sonraki bölüm yok.'); return; }
-            this.pending = { startedAt: pb.startedAt, key, next, dueAt: Date.now() + this.COUNTDOWN_MS };
-            this.handled = null; // geri sayım sürüyor
-            Logger.info('AUTONEXT', `⏭️ ${this.COUNTDOWN_MS / 1000} sn sonra sonraki bölüm açılacak: ${next.name}`);
-        } catch (e) { Logger.warn('AUTONEXT', `Klasör okunamadı: ${e.message}`); }
-    },
-    cancel() {
-        if (!this.pending) return false;
-        this.handled = this.pending.startedAt;
-        this.pending = null;
-        Logger.info('AUTONEXT', 'Sonraki bölüm iptal edildi.');
-        return true;
-    },
-    async fire(pb) {
-        const { next } = this.pending;
-        this.handled = pb.startedAt;
-        this.pending = null;
-        const last = playbackService.lastCast || {};
-        const body = {
-            ...last, videoUrl: next.path, title: next.name.replace(/\.[^.]+$/, ''), startTime: 0, resume: true,
-            duration: undefined, subtitleUrl: undefined
-        };
-        // Önceki bölümde yanındaki dosyadan altyazı kullanıldıysa: yeni bölümün kendi altyazısı
-        if (last.subtitleUrl && !/^https?:/i.test(last.subtitleUrl)) {
-            const best = (await MediaInfo.nearbySubtitles(next.path)).find(x => x.match);
-            if (best) body.subtitleUrl = best.path;
-            // Yanında yoksa: önceki bölümün dilinde internetten (en fazla 20 sn beklenir)
-            else if (subs.configured() && ConfigManager.get('subtitleAutoFind') !== false) {
-                const lang = langOfFile(last.subtitleUrl);
-                try {
-                    const got = await Promise.race([
-                        subs.autoFind(next.path, lang ? [lang] : langOrder(ConfigManager.get('subtitleLang'))),
-                        new Promise((_, rej) => setTimeout(() => rej(new Error('20 sn içinde bulunamadı')), 20000))
-                    ]);
-                    if (got) body.subtitleUrl = got.path;
-                } catch (e) { Logger.warn('AUTONEXT', `Sonraki bölüm için altyazı bulunamadı: ${e.message}`); }
-            }
-        }
-        try {
-            await castService.cast(body);
-            Logger.success('AUTONEXT', `⏭️ Sonraki bölüm açıldı: ${next.name}`);
-        } catch (e) {
-            Logger.error('AUTONEXT', `Sonraki bölüm açılamadı: ${e.message}`);
-        }
-    }
-};
-setInterval(() => { AutoNext.tick().catch(e => Logger.warn('AUTONEXT', e.message)); }, 5000).unref();
-
-
 // TV'den gelecek asenkron cevaplar için global hafıza
 let latestDvbChannels = null;
-
 
 
 // ─── Altyazı Kaydırma Mantığı TranscodeEngine'e Taşındı ───
@@ -307,44 +205,6 @@ const SubSync = require('./src/SubSync');
 const Intro = new IntroStore();
 const introDeps = { duration: async (f) => (await MediaInfo.probe(f)).duration };
 
-/** Oynatılan yerel dosyanın intro/jenerik bilgisini oynatmaya ekler (yoksa arka planda bulunur) */
-function attachIntro(pb) {
-    const key = pb && pb.resumeKey;
-    if (!key || /^[a-z][a-z0-9+.-]*:\/\//i.test(key) || !fs.existsSync(key)) return;
-    const apply = (r) => {
-        if (!r || playbackService.current !== pb) return;
-        pb.intro = r.intro || null;
-        pb.credits = r.credits || null;
-        // Film introdan sonra başlatıldıysa (kaldığın yer, dakikaya git) intro atlanmaz
-        if (r.intro && (pb.startOffset || 0) > Math.max(0, r.intro.start - 1)) pb.introDone = true;
-    };
-    const have = Intro.lookup(key);
-    if (have && have.done) return apply(have);
-    Intro.ensure(key, introDeps).then(apply).catch(e => Logger.warn('INTRO', `${path.basename(key)}: ${e.message}`));
-}
-
-// Intro'yu atla: oynatma introya girince sona sarılır (VOD'da birkaç saniye; ayarlardan kapatılabilir)
-const IntroSkip = {
-    busy: false,
-    async tick() {
-        const pb = playbackService.current;
-        if (this.busy || !pb || !pb.intro || pb.introDone || !pb.isPlaying || !ConfigManager.get('autoSkipIntro')) return;
-        const pos = playbackService.position(pb);
-        if (pos < pb.intro.start || pos > pb.intro.end - 4) return;
-        pb.introDone = true;
-        await this.skip(pb, 'otomatik');
-    },
-    async skip(pb, why) {
-        this.busy = true;
-        try {
-            Logger.info('INTRO', `⏭️ Intro atlanıyor (${why}): ${pb.title}`);
-            const data = await seekService.seek({ seconds: Math.ceil(pb.intro.end) });
-            if (playbackService.current) playbackService.current.introDone = true;
-            return data;
-        } finally { this.busy = false; }
-    }
-};
-setInterval(() => { IntroSkip.tick().catch(e => Logger.warn('INTRO', `Intro atlanamadı: ${e.message}`)); }, 1000).unref();
 const ResumeStore = require('./src/ResumeStore');
 const resumeStore = new ResumeStore();
 const { Tmdb } = require('./src/Tmdb');
@@ -369,7 +229,7 @@ function saveResume(pb = playbackService.current) {
 playbackService.on('ended', (pb) => saveResume(pb));
 playbackService.on('paused', (pb) => saveResume(pb));
 // Yerel dosyanın intro / jenerik bilgisi (yoksa arka planda bulunur)
-playbackService.on('started', (pb) => setImmediate(() => attachIntro(pb)));
+playbackService.on('started', (pb) => setImmediate(() => introService.attach(pb)));
 // Çökme / elektrik kesintisinde en fazla 30 sn kaybolsun
 setInterval(() => { if (playbackService.current && playbackService.current.isPlaying) saveResume(); }, 30000).unref();
 // İzleme istatistikleri: oynatma sürdükçe süre eklenir (stats.json, sadece bu bilgisayarda)
@@ -400,6 +260,11 @@ const { DirectSource } = require('./src/services/sources/DirectSource');
 const { CastPipeline } = require('./src/services/CastPipeline');
 const { SeekService } = require('./src/services/SeekService');
 const { SeekRoutes } = require('./src/routes/SeekRoutes');
+const { RemoteService } = require('./src/services/RemoteService');
+const { AutoNextService } = require('./src/services/AutoNextService');
+const { IntroService } = require('./src/services/IntroService');
+const { SubSyncService } = require('./src/services/SubSyncService');
+const { PlaybackRoutes } = require('./src/routes/PlaybackRoutes');
 const { AppError } = require('./src/core/AppError');
 const watchStats = new WatchStats();
 
@@ -713,7 +578,6 @@ app.get('/api/files', async (req, res) => {
 });
 
 
-
 // ═══════════════════════════════════════════════
 // API: Torrent to TV
 // ═══════════════════════════════════════════════
@@ -935,7 +799,7 @@ new CastRoutes(appContext).mount(app);
 // API: TV — keşif, müzik / resim / M3U, kumanda (src/routes/TvRoutes.js)
 // ═══════════════════════════════════════════════
 // Kumanda tuşunun bilgisayardaki yan etkileri (oynatma durumunu PlaybackService.applyKey günceller)
-appContext.register('remoteHooks', {
+const remoteService = appContext.register('remote', new RemoteService({ tv: tvService, playback: playbackService, logger: Logger, hooks: {
     // Durdurunca arka plandaki dönüştürme de dursun (kaynak tasarrufu)
     beforeKey(command) {
         if (command === 'stop') { transcodeEngine.stopHls(); vodService.stop(); }
@@ -943,7 +807,7 @@ appContext.register('remoteHooks', {
     afterKey(command) {
         if (command === 'stop') SlideShow.stop();
     }
-});
+} }));
 new TvRoutes(appContext).mount(app);
 
 // Şu anki oynatma durumunu döndür
@@ -953,41 +817,9 @@ new TvRoutes(appContext).mount(app);
 new EpgRoutes(appContext).mount(app);
 new StatsRoutes(appContext).mount(app);
 
-app.get('/api/playback', (req, res) => {
-    res.json({
-        success: true,
-        playback: playbackService.view()
-    });
-});
+// Oynatma durumu, dakikaya git önizlemesi, intro, sonraki bölüm, altyazı hizalama (src/routes/PlaybackRoutes.js)
+new PlaybackRoutes(appContext).mount(app);
 
-// ═══════════════════════════════════════════════
-// API: Dakikaya git önizlemesi — oynatılan yerel dosyadan o saniyenin küçük karesi (JPEG).
-// Yazdığın dakikada hangi sahnenin olduğunu görmeden atlamayasın diye.
-// ═══════════════════════════════════════════════
-app.get('/api/seek/preview', async (req, res) => {
-    const pb = playbackService.current;
-    const file = pb && pb.seekable && pb.resumeKey;
-    const t = Math.max(0, Math.floor(Number(req.query.t) || 0));
-    if (!file || /^[a-z][a-z0-9+.-]*:\/\//i.test(file) || !fs.existsSync(file)) return res.status(404).end();
-    if (pb.duration && t >= pb.duration) return res.status(404).end();
-    // 5 sn hassasiyet: yakın değerler aynı kareyi paylaşır
-    const jpg = await MediaInfo.thumbnail(file, Math.floor(t / 5) * 5).catch(() => null);
-    if (!jpg) return res.status(404).end();
-    res.set({ 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=3600' }).end(jpg);
-});
-
-// Dizi bölümünün intro / jenerik bilgisi (yoksa hesaplanmaya başlanır; birkaç saniye sürer)
-app.get('/api/intro', async (req, res) => {
-    const file = String(req.query.path || '');
-    if (!file || !fs.existsSync(file)) return sendError(res, 404, 'Dosya bulunamadı.', { code: 'FILE_NOT_FOUND' });
-    const have = Intro.lookup(file);
-    if (have && have.done) return res.json({ success: true, status: 'done', intro: have.intro, credits: have.credits });
-    const job = Intro.ensure(file, introDeps).catch(() => null);
-    // Kısa bekle: sonuç hemen çıkarsa tek istekte dönsün, çıkmazsa arayüz tekrar sorar
-    const r = await Promise.race([job, new Promise(ok => setTimeout(() => ok(undefined), Number(req.query.wait) > 0 ? Math.min(20000, Number(req.query.wait)) : 0))]);
-    if (r === undefined) return res.json({ success: true, status: 'pending' });
-    res.json({ success: true, status: r ? 'done' : 'none', intro: r ? r.intro : null, credits: r ? r.credits : null });
-});
 
 // Replik ara: filmin altyazı metninde arayıp sahnenin dakikasını bulur.
 //   ?q=seni seviyorum            → oynatılan film (seçili altyazısı, altyazı kayması hesaba katılır)
@@ -1052,18 +884,6 @@ app.get('/api/transcript', async (req, res) => {
     }
 });
 
-// Kumandadaki "Intro'yu atla" düğmesi
-app.post('/api/intro/skip', async (req, res) => {
-    const pb = playbackService.current;
-    if (!pb || !pb.intro) return sendError(res, 409, 'Şu an atlanacak bir intro yok.', { code: 'NO_INTRO' });
-    try {
-        pb.introDone = true;
-        const data = await IntroSkip.skip(pb, 'düğme');
-        res.json({ success: true, playback: data.playback || playbackService.view() });
-    } catch (err) {
-        handleError(res, err, contextOf(req));
-    }
-});
 
 // "Bu kareyi kaydet": oynatılan filmin o anki karesi tam boy JPEG olarak indirilir
 app.get('/api/snapshot', async (req, res) => {
@@ -1087,7 +907,6 @@ app.get('/api/snapshot', async (req, res) => {
     }
 });
 
-app.post('/api/autonext/cancel', (req, res) => res.json({ success: true, cancelled: AutoNext.cancel() }));
 
 // ═══════════════════════════════════════════════
 // API: Dakikaya git — oynatılan (canlı olmayan) videoyu istenen yerden yeniden başlatır.
@@ -1102,57 +921,29 @@ const seekService = appContext.register('seek', new SeekService({
 new SeekRoutes(appContext).mount(app);
 
 // ═══════════════════════════════════════════════
-// API: Otomatik altyazı senkronu — oynayan filmin sesini altyazı satırlarıyla eşleştirir,
-// kaymayı (ve kare hızı farkını) bulur, film bulunduğu dakikadan düzeltilmiş altyazıyla sürer.
+// Oynatma çevresi: intro atlama, otomatik sonraki bölüm, altyazı hizalama (uçlar: src/routes/PlaybackRoutes.js)
 // ═══════════════════════════════════════════════
-let subSyncBusy = false;
-app.post('/api/subsync', async (req, res) => {
-    const pb = playbackService.current, last = playbackService.lastCast, ss = playbackService.subSync;
-    if (!pb || !last || !ss || ss.startedAt !== pb.startedAt || !fs.existsSync(ss.subtitle)) {
-        return sendError(res, 409, 'Şu an altyazıyla oynatılan bir film yok.', {
-            code: 'SUBSYNC_UNSUPPORTED', hint: 'Otomatik hizalama, yazı altyazısıyla açılmış bir film/dizi oynarken çalışır (canlı yayında çalışmaz).'
-        });
-    }
-    if (subSyncBusy) return sendError(res, 429, 'Hizalama zaten sürüyor.', { code: 'SUBSYNC_BUSY' });
-    subSyncBusy = true;
-    const t0 = Date.now();
-    try {
-        Logger.info('SUBSYNC', `🎯 Altyazı filmin sesine hizalanıyor: ${pb.title}`);
-        const r = await SubSync.analyze(ss, ss.subtitle, { duration: ss.duration || pb.duration || 0 });
-        // Dosya önceki hız oranıyla zaten çarpılmıştı: toplam oran = yeni × önceki; kayma doğrudan geçerli
-        const rate = Math.round(r.rate * (ss.rate || 1) * 1e6) / 1e6;
-        const offset = Math.round(r.offset * 100) / 100;
-        const secs = ((Date.now() - t0) / 1000).toFixed(1);
-        const rateText = Math.abs(rate - 1) > 1e-4 ? `, hız ×${rate.toFixed(4)}` : '';
-        if (r.confidence < SubSync.MIN_CONFIDENCE) {
-            Logger.warn('SUBSYNC', `Eşleşme güvenilir değil (güven ${r.confidence.toFixed(1)}, aday kayma ${offset} sn${rateText}; ${secs} sn).`);
-            return sendError(res, 422, 'Altyazı filmin sesine güvenilir biçimde eşleştirilemedi.', {
-                code: 'SUBSYNC_UNSURE',
-                hint: 'Altyazı bu sürüme ait olmayabilir (farklı kesim, dublaj ya da reklam araları). Başka bir altyazı seçin veya gecikmeyi elle ayarlayın.'
-            });
-        }
-        Logger.success('SUBSYNC', `✅ Bulundu: kayma ${offset > 0 ? '+' : ''}${offset} sn${rateText} (güven ${r.confidence.toFixed(1)}, ${Math.round(r.coverage / 60)} dk ses, ${secs} sn).`);
-        const prevDelay = Number(last.subDelay) || 0, prevRate = Number(last.subRate) || 1;
-        if (Math.abs(offset - prevDelay) < 0.2 && Math.abs(rate - prevRate) < 1e-4) {
-            return res.json({ success: true, changed: false, offset, rate, confidence: r.confidence, playback: playbackService.view() });
-        }
-        // Film bulunduğu dakikadan (birkaç sn geriden) düzeltilmiş altyazıyla sürer
-        const at = Math.max(0, Math.floor(playbackService.position(pb)) - 3);
-        try {
-            await castService.cast({ ...last, subDelay: offset, subRate: rate !== 1 ? rate : undefined, useFfmpeg: true, startTime: at });
-        } catch (e) {
-            if (!AppError.is(e)) throw e;
-            return sendError(res, e.status, e.message || 'Film düzeltilmiş altyazıyla yeniden başlatılamadı.', { code: e.code || 'SUBSYNC_RECAST_FAILED', hint: e.hint });
-        }
-        res.json({ success: true, changed: true, offset, rate, confidence: r.confidence, positionSec: at, playback: playbackService.view() });
-    } catch (err) {
-        Logger.warn('SUBSYNC', `Hizalama yapılamadı: ${err.message}`);
-        if (/^SUBSYNC_/.test(String(err.code))) return sendError(res, 422, err.message, { code: err.code, hint: 'Başka bir altyazı seçin veya gecikmeyi elle ayarlayın.' });
-        handleError(res, err, contextOf(req));
-    } finally {
-        subSyncBusy = false;
-    }
-});
+appContext.register('frames', { thumbnail: (file, sec) => MediaInfo.thumbnail(file, sec) });
+const introService = appContext.register('intro', new IntroService({
+    playback: playbackService, config: ConfigManager, seek: seekService, store: Intro, storeDeps: introDeps, logger: Logger
+}));
+introService.start(1000);
+const autoNextService = appContext.register('autoNext', new AutoNextService({
+    playback: playbackService, config: ConfigManager, cast: castService, logger: Logger,
+    listDir: (dir) => FileBrowser.listDirectory(dir),
+    // Bitime 2 dk kala: sonraki bölümün bilgileri, anahtar kareleri ve introsu (açılınca hemen atlanabilsin)
+    warm: (file) => MediaInfo.probe(file).then(() => MediaInfo.keyframes(file)).then(() => Intro.ensure(file, introDeps)),
+    nearbySubtitles: (file) => MediaInfo.nearbySubtitles(file),
+    // Yanında altyazı yoksa önceki bölümün dilinde internetten (OpenSubtitles ayarlıysa)
+    autoFindSubtitle: (file, previousSub) => {
+        if (!subs.configured() || ConfigManager.get('subtitleAutoFind') === false) return null;
+        const lang = langOfFile(previousSub);
+        return subs.autoFind(file, lang ? [lang] : langOrder(ConfigManager.get('subtitleLang'))).then(got => (got ? got.path : null));
+    },
+    sleepUntilEnd: () => !!sleepService.untilEnd // "bu bölüm bitince kapat" seçiliyse sonraki açılmaz
+}));
+autoNextService.start(5000);
+appContext.register('subSync', new SubSyncService({ playback: playbackService, cast: castService, analyzer: SubSync, logger: Logger }));
 
 // ═══════════════════════════════════════════════
 // API: UCast Uzun URL (> 700 Karakter) Downloader
@@ -1771,7 +1562,7 @@ async function runYtdlpUpdate(reason) {
 
 async function autoUpdateYtdlpIfOld() {
     await refreshYtdlpVersion();
-    // SUNGATE_NO_AUTOUPDATE=1: test/geliştirme çalıştırmalarında yt-dlp.exe'ye dokunma
+    // SUNGATE_NO_AUTOUPDATE=1: test/geliştirme çalıştırmalarında yt-dlp'ye dokunma
     if (process.env.SUNGATE_NO_AUTOUPDATE) return;
     if (!ytdlpState.version || ConfigManager.get('autoUpdateYtdlp') === false) return;
     if (ytdlpState.ageDays === null || ytdlpState.ageDays <= YTDLP_MAX_AGE_DAYS) return;
@@ -2006,7 +1797,11 @@ const ytCast = new YouTubeCast({
     name: 'SunGate',
     getPlayback: () => playbackService.current,
     positionOf: (pb) => playbackService.position(pb),
-    handlers: { '/api/cast': (body) => castService.cast(body), '/api/seek': (body) => seekService.seek(body) }
+    handlers: {
+        '/api/cast': (body) => castService.cast(body),
+        '/api/seek': (body) => seekService.seek(body),
+        '/api/remote': (body) => remoteService.press(body.command, { tvIp: body.tvIp })
+    }
 });
 async function applyYtCast() {
     const want = ConfigManager.get('youtubeCast') !== false && !process.env.SUNGATE_NO_YTCAST;
