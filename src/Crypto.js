@@ -2,12 +2,10 @@
  * Crypto — UCast Dinamik XOR & Obfuscation Şifreleme Motoru
  * 
  * ═══════════════════════════════════════════════════════════════════
- * TERSİNE MÜHENDİSLİK ANALİZİ (libnative_lib.so / UCast APK)
+ * UCast paket biçimi (cihazla birlikte çalışabilmek için; bkz. docs/TV_Protokolu.md)
  * ═══════════════════════════════════════════════════════════════════
  * 
- * 1. Orijinal Android C++ kütüphanesi (libnative_lib.so) içindeki
- *    `U_Cast_ENcode_Buf` ve `U_Cast_Decode_Buf` fonksiyonları ARM64 
- *    ve ARMv7 assembly düzeyinde tersine mühendislikle çözüldü.
+ * 1. TV ile bilgisayar arasındaki her paket bu yöntemle kodlanır.
  * 
  * 2. Algoritmanın Çalışma Mantığı:
  *    - Şifreleme (ENCODE):

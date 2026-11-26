@@ -47,7 +47,7 @@ Başka bir cihazda denediyseniz sonucu bir issue olarak yazarsanız listeye ekle
 - **Ses / altyazı değiştir:** Bilgisayardaki film oynarken kumandadaki "Ses / altyazı değiştir" bölümünden ses dili ve altyazı (yanındaki dosya veya videonun içindeki) değiştirilir; film bulunduğu dakikanın birkaç saniye gerisinden yeni seçimle devam eder.
 - **Bozuk dosya uyarısı:** Yarım inmiş (MP4 bilgisi olmayan) veya bozuk dosya gönderilince TV'de sessizce açılmamak yerine nedeni yazar. Film bilgisi dosyanın sonunda olan MP4'ler doğrudan değil, kopyalanarak gider (kutu geç açmasın).
 - **Bu bölüm bitince kapat:** Kumandadaki uyku zamanlayıcısında dakika yerine "Bu bölüm bitince" seçilir; film ya da bölüm bitince (kapanış jeneriği biliniyorsa jenerik başlayınca) yayın durur, istenirse TV de kapanır ve sonraki bölüm açılmaz. Duraklatınca kalan süre de durur; başka bir video açılırsa kural kendiliğinden iptal olur.
-- **Ne izlesem? (TMDB):** Yeni "Ne izlesem?" sekmesi bilgisayardaki filmleri ve dizileri (İndirilenler, Videolar, Masaüstü veya seçilen klasörler) afiş, konu, tür, süre ve puanla bir vitrine dizer. "Dizipal Mr. Robot 1.Sezon 3.Bölüm izle _ Türkçe Dublaj…" gibi dağınık dosya adlarından asıl ad bulunur, bir dizinin bölümleri tek kartta toplanır ve kart sıradaki bölümü açar. "Bu akşam ne izlesem?" ruh haline (gülmek, gerilim, bilim kurgu…), süreye ve "sadece yerli" seçimine göre önce bilgisayardakileri, sonra başka filmleri önerir. "Sana göre" son izlediklerine benzeyenleri getirir. Ayrıntı penceresinde fragman tek dokunuşla TV'de açılır, benzer filmler ve Türkiye'de hangi platformda olduğu görünür. Ücretsiz TMDB API anahtarı gerekir (sekmedeki adımlar). TMDB'ye sadece film adları gider; izleme günlüğü (`watched.json`) bu bilgisayarda kalır.
+- **Ne izlesem? (TMDB):** Yeni "Ne izlesem?" sekmesi bilgisayardaki filmleri ve dizileri (İndirilenler, Videolar, Masaüstü veya seçilen klasörler) afiş, konu, tür, süre ve puanla bir vitrine dizer. "Mr.Robot.S01E03.1080p.WEB-DL.mkv", "Küçük Kadınlar izle _ Film izle" gibi dağınık dosya adlarından asıl ad bulunur, bir dizinin bölümleri tek kartta toplanır ve kart sıradaki bölümü açar. "Bu akşam ne izlesem?" ruh haline (gülmek, gerilim, bilim kurgu…), süreye ve "sadece yerli" seçimine göre önce bilgisayardakileri, sonra başka filmleri önerir. "Sana göre" son izlediklerine benzeyenleri getirir. Ayrıntı penceresinde fragman tek dokunuşla TV'de açılır, benzer filmler ve Türkiye'de hangi platformda olduğu görünür. Ücretsiz TMDB API anahtarı gerekir (sekmedeki adımlar). TMDB'ye sadece film adları gider; izleme günlüğü (`watched.json`) bu bilgisayarda kalır.
 - **Altyazıyı sese hizala (otomatik senkron):** Altyazılı bir film oynarken kumandadaki "🎯 Altyazıyı sese hizala" düğmesi filmin birkaç bölümünden sesi dinler, konuşulan anları altyazı satırlarıyla karşılaştırır ([ffsubsync](https://github.com/smacke/ffsubsync) / [alass](https://github.com/kaegi/alass) yaklaşımı) ve kaymayı bulur; altyazı başka kare hızlı bir sürüme aitse (23,976 ↔ 25 / 24 fps: film ilerledikçe giderek kayan altyazı) bunu da düzeltir. Film bulunduğu dakikadan düzeltilmiş altyazıyla sürer (15–60 sn). Eşleşmeden emin olunamazsa (altyazı başka bir kesime ya da dublaja aitse) hiçbir şey değiştirilmez. Ek program gerekmez; bilgisayardaki dosyalarda, eklentiden ve sitelerden açılan filmlerde çalışır.
 - **İnternetten altyazı (OpenSubtitles):** Dosya sekmesinde videonun altındaki "🌐 İnternetten altyazı bul: Türkçe / İngilizce" düğmeleri OpenSubtitles.com'da arar; sonuçlarda dosyaya tam uyanlar ("✓ bu dosyaya tam uyuyor", dosya parmak izinden), indirilme sayısı ve makine çevirisi görünür, "Kullan" altyazıyı indirip seçer. Yanında altyazı olmayan film seçilince Ayarlar'daki dilde (Türkçe, İngilizce ya da "Türkçe, yoksa İngilizce") kendiliğinden bulunup seçilir; videonun içinde o dilde altyazı varsa internete çıkılmaz. İndirilen altyazı videonun yanına `<video adı>.tr.srt` / `.en.srt` olarak kaydedilir (yazılamazsa `altyazilar/`), bir dahaki sefere internete gerek kalmaz. "Bölüm bitince sonrakini aç"ta sonraki bölümün altyazısı da aynı dilde bulunur. Ücretsiz OpenSubtitles API anahtarı gerekir (Ayarlar › İnternetten altyazı); kullanıcı adı ve şifre isteğe bağlıdır, girilirse günlük indirme hakkı artar. OpenSubtitles'a film adı, yıl, sezon/bölüm ve dosyanın parmak izi gider; dosya yolu gitmez.
 - **Bu kareyi kaydet:** Bilgisayardaki film oynarken kumandadaki "📸 Bu kareyi kaydet" filmin o anki karesini tam boy (en fazla 1920 px) JPEG olarak telefona/bilgisayara indirir; dosya adı film adı ve dakikasıdır.
@@ -205,7 +205,7 @@ sungate/
 │   ├── M3uParser.js       IPTV listesi ayrıştırıcı
 │   ├── FileBrowser.js     Yerel dosya gezgini
 │   └── ConfigManager.js   Ayar dosyası
-├── docs/                  Mimari rehber, kod yapısı (Kod_Yapisi.md), TV protokolü (TV_Protokolu.md) ve araştırma notları
+├── docs/                  Kod yapısı (Kod_Yapisi.md) ve TV protokolü (TV_Protokolu.md)
 └── arastirma/             Tersine mühendislik kaynakları (çalışmak için gerekmez)
     ├── UCast-5.0.1.apk, firmware .bin, VIPSTARPLUS_AK/
     ├── decompiled_ucast/  jadx çıktısı
@@ -225,7 +225,7 @@ npm test
 
 TV'ye komutlar UDP **9098** portundan `json=<şifreli veri>` biçiminde gider. TV kendini UDP **8998** üzerinden periyodik yayınla duyurur.
 
-Şifreleme (`libnative_lib.so` içindeki `U_Cast_ENcode_Buf` fonksiyonundan çözüldü):
+Şifreleme:
 
 1. Her paket için **rastgele 11 karakterlik** bir anahtar üretilir.
 2. JSON'un UTF-8 baytları bu anahtarla döngüsel XOR'lanır ve Base64'e çevrilir.
@@ -233,7 +233,7 @@ TV'ye komutlar UDP **9098** portundan `json=<şifreli veri>` biçiminde gider. T
 4. Karakter takası yapılır: `[0] ↔ [son]` ve `[2] ↔ [son-2]`.
 5. Başına `json=` eklenir.
 
-Çözme işlemi bu adımların tersidir. Ayrıntılar için [docs/SunGate_Mimari_Rehberi.md](docs/SunGate_Mimari_Rehberi.md) dosyasına bakın.
+Çözme işlemi bu adımların tersidir. Ayrıntılar için [docs/TV_Protokolu.md](docs/TV_Protokolu.md) dosyasına bakın.
 
 ## Güvenlik
 

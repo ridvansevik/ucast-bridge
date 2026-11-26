@@ -8,15 +8,15 @@ const path = require('path');
 const { Tmdb, parseName } = require('../src/Tmdb');
 const { Recommender } = require('../src/Recommender');
 
-test('dosya adından film / dizi adı (film sitesi ve torrent adları)', () => {
+test('dosya adından film / dizi adı (site ve torrent adları)', () => {
     const p = (f) => { const r = parseName(f); return [r.title, r.type, r.year, r.season, r.episode, r.alt].join('|'); };
-    assert.equal(p('Küçük Kadınlar izle _ Hdfilmcehennemi _ Film izle _ HD Film izle.mp4'), 'Küçük Kadınlar|movie|0|0|0|');
-    assert.equal(p('Apex (Apex) izle - DizipalX _ Dizipal.mp4'), 'Apex|movie|0|0|0|');
-    assert.equal(p('Bıçaklar Çekildi (Knives Out) izle - DizipalX _ Dizipal.mp4'), 'Bıçaklar Çekildi|movie|0|0|0|Knives Out');
+    assert.equal(p('Küçük Kadınlar izle _ OrnekFilm _ Film izle _ HD Film izle.mp4'), 'Küçük Kadınlar|movie|0|0|0|');
+    assert.equal(p('Apex (Apex) izle - OrnekDizi _ ornek.com.mp4'), 'Apex|movie|0|0|0|');
+    assert.equal(p('Bıçaklar Çekildi (Knives Out) izle - OrnekDizi.mp4'), 'Bıçaklar Çekildi|movie|0|0|0|Knives Out');
     assert.equal(p('Interstellar.2014.1080p.BluRay.x264.mkv'), 'Interstellar|movie|2014|0|0|');
     assert.equal(p('2001.A.Space.Odyssey.1968.720p.mkv'), '2001 A Space Odyssey|movie|1968|0|0|');
-    assert.equal(p('Dizipal Mr. Robot 1.Sezon 3.Bölüm izle _ Türkçe Dublaj & Altyazılı.mp4'), 'Mr Robot|tv|0|1|3|');
-    assert.equal(p('Better Call Saul 4. Sezon 3. Bölüm izle Dizigom.mp4'), 'Better Call Saul|tv|0|4|3|');
+    assert.equal(p('OrnekDizi Mr. Robot 1.Sezon 3.Bölüm izle _ Türkçe Dublaj & Altyazılı.mp4'), 'Mr Robot|tv|0|1|3|');
+    assert.equal(p('Better Call Saul 4. Sezon 3. Bölüm izle OrnekDizi.mp4'), 'Better Call Saul|tv|0|4|3|');
     assert.equal(p('Pluribus.S01E03.1080p.WEB-DL.mkv'), 'Pluribus|tv|0|1|3|');
     assert.equal(p('Hayrettin ile Kaos Show - 2.Sezon 1.Bölüm _ Kaos Devam Ediyor.mp4'), 'Hayrettin ile Kaos Show|tv|0|2|1|');
     assert.equal(p('30 Dakikada Bahar 57. Bölüm.mp4'), '30 Dakikada Bahar|tv|0|1|57|');
@@ -83,7 +83,7 @@ test('kütüphane, izleme günlüğü ve öneriler', async (t) => {
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     const big = (name, mb = 120) => { const f = path.join(dir, name); fs.writeFileSync(f, ''); fs.truncateSync(f, mb * 1024 * 1024); return f; };
     const inter = big('Interstellar.2014.1080p.mkv');
-    const arr = big('Arrival (Gelecekten Bir Gün) izle - Dizipal.mp4');
+    const arr = big('Arrival (Gelecekten Bir Gün) izle - OrnekFilm.mp4');
     big('kisa_video.mp4', 5);                    // küçük dosya: film sayılmaz
     big('Hiç Olmayan Film izle _ Site.mp4');     // TMDB'de yok: "tanınmayan"
     const tmdb = new Tmdb({ key: () => 'a'.repeat(32), fetchImpl: fakeTmdb(), cacheFile: null });

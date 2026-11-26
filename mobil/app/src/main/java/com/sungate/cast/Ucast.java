@@ -8,7 +8,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * UCast paket şifrelemesi (TV'deki libnative_lib.so → U_Cast_ENcode_Buf).
+ * UCast paket şifrelemesi (bkz. docs/TV_Protokolu.md).
  * 1) rastgele 11 harflik anahtar  2) UTF-8 baytlar anahtarla döngüsel XOR  3) Base64
  * 4) anahtar sona eklenir  5) [0]↔[son] ve [2]↔[son-2] takası  6) başına "json="
  * Bilgisayardaki sürüm: sungate/src/Crypto.js (birebir aynı).

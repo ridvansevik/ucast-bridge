@@ -31,11 +31,13 @@ const GENRES = {
 };
 
 // ── Dosya adından film/dizi adı ──
-// Film sitelerinden inen dosyalarda ad "Küçük Kadınlar izle _ Hdfilmcehennemi _ Film izle" gibidir;
+// Bazı sitelerden inen dosyalarda ad "Küçük Kadınlar izle _ OrnekFilm _ Film izle" gibidir;
 // torrent adlarında "Interstellar.2014.1080p.BluRay.x264". İkisinden de asıl ad ve yıl çıkarılır.
-const JUNK = /\b(izle|full ?hd|hd ?film|film ?izle|t[üu]rk[çc]e|dublaj|altyaz[ıi]l[ıi]|altyaz[ıi]|1080p|720p|480p|2160p|4k|uhd|hdr|bluray|blu-ray|brrip|bdrip|web-?dl|webrip|hdrip|dvdrip|dvdscr|hdtv|x264|x265|h\.?264|h\.?265|hevc|10bit|aac|ac3|dts|ddp?5\.?1|yify|yts|rarbg|extended|unrated|remastered|proper|repack|multi|dual)\b/i;
+const JUNK = /\b(izle|full ?hd|hd ?film|film ?izle|t[üu]rk[çc]e|dublaj|altyaz[ıi]l[ıi]|altyaz[ıi]|1080p|720p|480p|2160p|4k|uhd|hdr|bluray|blu-ray|brrip|bdrip|web-?dl|webrip|hdrip|dvdrip|dvdscr|hdtv|x264|x265|h\.?264|h\.?265|hevc|10bit|aac|ac3|dts|ddp?5\.?1|extended|unrated|remastered|proper|repack|multi|dual)\b/i;
 
-const SITE_PREFIX = /^\s*(dizipalx?|dizigom|dizibox|diziwatch|dizilla|dizimom|yabancidizi|hdfilmcehennemi|filmmodu|jetfilmizle|fullhdfilmizlesene|hdfilmizle|filmizlesene|sinewix)\b[\s._-]*/i;
+// Başa eklenmiş site adı: içinde "dizi" ya da "film" geçen bitişik tek kelime (ör. "OrnekDizi") ya da alan adı
+// (ör. "ornek.com"). Belirli site adları tutulmaz; kural geneldir.
+const SITE_PREFIX = /^\s*(?:[a-zçğıöşü]*(?:dizi|film)[a-zçğıöşü]+|[a-zçğıöşü]+(?:dizi|film)|[a-z0-9-]+\.(?:com|net|org|tv|io|co|xyz|top|club|live|me|site))\b[\s._-]+(?=\S)/i;
 
 /**
  * @param {string} file - dosya yolu ya da başlık
@@ -52,7 +54,7 @@ function parseName(file) {
     else if (ep1 && ep1[1].trim()) { base = ep1[1]; season = 1; episode = Number(ep1[2]); type = 'tv'; }
     // Site adları ayraçla eklenir: "Ad izle _ Site _ Film izle", "Ad - Site"
     base = base.split(/\s+[-_|–]\s+/)[0];
-    // Başa eklenen site adı: "Dizipal Mr. Robot 1.Sezon 1.Bölüm izle"
+    // Başa eklenen site adı: "OrnekDizi Mr. Robot 1.Sezon 1.Bölüm izle"
     base = base.replace(SITE_PREFIX, '');
     base = base.replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim();
     // Çöp kelimeden sonrası atılır

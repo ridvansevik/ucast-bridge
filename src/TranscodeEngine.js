@@ -320,7 +320,7 @@ class TranscodeEngine {
             'Accept-Language': 'en-US,en;q=0.9,tr;q=0.8',
             'Connection': 'keep-alive'
         };
-        // Dizipal vb. sitelerde hotlink korumasını (404/403 hatası) aşmak için referer şarttır.
+        // Bazı siteler videoyu yalnızca kendi sayfalarından açılınca verir (yoksa 404/403): sayfa adresi referer olarak gönderilir.
         if (data.referer) {
             hdr.Referer = String(data.referer).replace(/[\r\n]/g, '');
             try { hdr.Origin = new URL(data.referer).origin; } catch (e) { }
