@@ -32,6 +32,7 @@ Some features depend on the device: satellite channels only exist on satellite r
 - **Browser extension** (`tarayici-eklentisi/`) and a Tampermonkey script: send the video you're watching on a site to the TV with one click.
 - **Remote:** all keys, touchpad, sleep timer, keyboard shortcuts. Add it to your phone's home screen.
 - **Clear errors:** every error shows what happened, what to do and the technical detail; the **Log** button shows server logs live.
+- **Skip sponsors on YouTube (SponsorBlock):** when a YouTube video is sent to the TV, sponsor segments, self-promotion and "subscribe" reminders marked by the [SponsorBlock](https://github.com/ajayyy/SponsorBlock) community are skipped automatically. Only the first 4 characters of the video ID's SHA-256 hash are sent. Can be turned off in Settings.
 
 The full feature list is in the [Turkish README](README.md#özellikler).
 

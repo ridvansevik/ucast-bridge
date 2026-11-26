@@ -4102,6 +4102,7 @@
       $('#auto-subtitle').checked = this.data.autoSubtitle !== false;
       $('#auto-resume').checked = this.data.autoResume !== false;
       $('#auto-skip-intro').checked = this.data.autoSkipIntro !== false;
+      $('#sponsor-block').checked = this.data.sponsorBlock !== false;
       $('#os-key').value = this.data.osKey || '';
       $('#os-user').value = this.data.osUser || '';
       $('#os-pass').value = '';
@@ -4215,6 +4216,7 @@
         autoSubtitle: $('#auto-subtitle').checked,
         autoResume: $('#auto-resume').checked,
         autoSkipIntro: $('#auto-skip-intro').checked,
+        sponsorBlock: $('#sponsor-block').checked,
         epgUrl: $('#epg-url').value.trim(),
         ...this.osPayload()
       };

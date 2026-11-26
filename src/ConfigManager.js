@@ -26,6 +26,7 @@ class ConfigManager {
         autoSubtitle: true,      // yanındaki / içindeki uygun altyazıyı kendiliğinden seç
         autoResume: true,        // yarım kalan filmi kaldığı yerden aç
         autoSkipIntro: true,     // dizi bölümlerinde intro (açılış jeneriği) kendiliğinden atlansın
+        sponsorBlock: true,      // YouTube'da sponsor / tanıtım / "abone olun" kısımları atlansın (SponsorBlock)
         // ── Öneriler (TMDB) ──
         tmdbKey: '',             // themoviedb.org API anahtarı (v3) veya okuma jetonu (v4, eyJ…)
         libraryFolders: [],      // film/dizi aranacak klasörler (boşsa İndirilenler, Videolar, Masaüstü)
@@ -85,7 +86,7 @@ class ConfigManager {
         let changed = false;
         const pending = {};
         const VALID_KEYS = ['serverPort', 'defaultTvIp', 'defaultQuality', 'defaultEncoder', 'defaultMode', 'useFfmpeg', 'normalizeAudio', 'autoUpdateYtdlp', 'recordMaxGb', 'autoNextEpisode', 'youtubeCast',
-            'localMode', 'localQuality', 'preferAudio', 'autoSubtitle', 'autoResume', 'autoSkipIntro', 'tmdbKey', 'libraryFolders',
+            'localMode', 'localQuality', 'preferAudio', 'autoSubtitle', 'autoResume', 'autoSkipIntro', 'sponsorBlock', 'tmdbKey', 'libraryFolders',
             'osKey', 'osUser', 'osPass', 'subtitleLang', 'subtitleAutoFind', 'epgUrl'];
         
         for (const [key, value] of Object.entries(newConfig)) {
@@ -98,7 +99,7 @@ class ConfigManager {
                 finalValue = parseInt(value, 10);
                 if (!(finalValue >= 1 && finalValue <= 65535)) throw new Error(`Geçersiz port: ${value}`);
             }
-            if (['useFfmpeg', 'normalizeAudio', 'autoUpdateYtdlp', 'autoNextEpisode', 'youtubeCast', 'autoSubtitle', 'autoResume', 'autoSkipIntro', 'subtitleAutoFind'].includes(key)) finalValue = value === true || value === 'true';
+            if (['useFfmpeg', 'normalizeAudio', 'autoUpdateYtdlp', 'autoNextEpisode', 'youtubeCast', 'autoSubtitle', 'autoResume', 'autoSkipIntro', 'sponsorBlock', 'subtitleAutoFind'].includes(key)) finalValue = value === true || value === 'true';
             if (key === 'localMode' && !['', 'direct', 'vod', 'transcode'].includes(value)) throw new Error(`Geçersiz dosya gönderim yöntemi: ${value}`);
             if (key === 'localQuality' && !['', '1080p', '720p', '480p'].includes(value)) throw new Error(`Geçersiz dosya kalitesi: ${value}`);
             if (key === 'preferAudio' && !['tr', 'original', 'default'].includes(value)) throw new Error(`Geçersiz ses tercihi: ${value}`);

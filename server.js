@@ -269,6 +269,7 @@ const { PlaybackRoutes } = require('./src/routes/PlaybackRoutes');
 const { FilesRoutes } = require('./src/routes/FilesRoutes');
 const { RecordRoutes } = require('./src/routes/RecordRoutes');
 const { RecordService } = require('./src/services/RecordService');
+const { SponsorBlockService } = require('./src/services/SponsorBlockService');
 const { MediaFileService } = require('./src/services/MediaFileService');
 const { AppError } = require('./src/core/AppError');
 const watchStats = new WatchStats();
@@ -856,6 +857,10 @@ const introService = appContext.register('intro', new IntroService({
     playback: playbackService, config: ConfigManager, seek: seekService, store: Intro, storeDeps: introDeps, logger: Logger
 }));
 introService.start(1000);
+// YouTube'da sponsor / tanıtım / "abone olun" kısımlarını atla (SponsorBlock; ayarlardan kapatılabilir)
+const sponsorBlock = appContext.register('sponsorBlock', new SponsorBlockService({ playback: playbackService, config: ConfigManager, seek: seekService, logger: Logger }));
+playbackService.on('started', (pb) => setImmediate(() => sponsorBlock.attach(pb).catch(e => Logger.warn('SPONSOR', e.message))));
+sponsorBlock.start(1000);
 const autoNextService = appContext.register('autoNext', new AutoNextService({
     playback: playbackService, config: ConfigManager, cast: castService, logger: Logger,
     listDir: (dir) => FileBrowser.listDirectory(dir),
