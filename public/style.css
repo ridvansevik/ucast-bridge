@@ -1185,6 +1185,21 @@ select:focus { border-color: var(--accent); outline: none; }
 .quick__input { flex: 1; min-width: 0; border: 0; background: none; color: var(--text); font: inherit; padding: 8px 0; outline: none; }
 .quick__input::placeholder { color: var(--muted); }
 .quick .btn { border-radius: 999px; flex: none; }
+/* İzleme sırası */
+.local-queue { margin-top: 8px; }
+.queue__tools { display: flex; align-items: center; gap: 8px; }
+.queue__hint { margin: -4px 0 8px; font-size: 0.8rem; color: var(--muted); }
+.queue__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.queue__item {
+  display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 10px; border-radius: 12px;
+  background: var(--surface-2); border: 1px solid var(--border);
+}
+.queue__n { flex: none; width: 22px; text-align: center; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+.queue__text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.queue__title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue__src { font-size: 0.75rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue__btns { flex: none; display: flex; gap: 4px; }
+.queue__btns .seek__btn { width: 34px; padding: 0; }
 .home-status { margin-top: -16px; }
 
 .shelf { display: flex; flex-direction: column; gap: 12px; min-width: 0; }

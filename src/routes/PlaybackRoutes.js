@@ -42,7 +42,12 @@ class PlaybackRoutes extends RouteModule {
             res.json(await this.ctx.get('intro').skipCurrent());
         }));
 
-        r.post('/api/autonext/cancel', (req, res) => res.json({ success: true, cancelled: this.ctx.get('autoNext').cancel() }));
+        // Sonraki bölüm ya da izleme sırasındaki video: geri sayım iptal
+        r.post('/api/autonext/cancel', (req, res) => {
+            const a = this.ctx.get('autoNext').cancel();
+            const q = this.ctx.has && this.ctx.has('queue') ? this.ctx.get('queue').cancel() : false;
+            res.json({ success: true, cancelled: a || q });
+        });
 
         r.post('/api/subsync', this.handle(async (req, res) => {
             res.json(await this.ctx.get('subSync').run());

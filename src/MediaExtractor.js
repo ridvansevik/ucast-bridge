@@ -126,7 +126,7 @@ class MediaExtractor {
      * Videonun bilgisi (video indirilmez): altyazı listesi ve bölümler (yt-dlp -J alanları).
      * 10 dk önbellekte: altyazı gönderimden önce, bölümler oynatma başlayınca aynı bilgiden okunur.
      * @param {string} url
-     * @returns {Promise<{ subtitles: object, automatic_captions: object, chapters: object[] }>}
+     * @returns {Promise<{ title: string, subtitles: object, automatic_captions: object, chapters: object[] }>}
      */
     async videoInfo(url) {
         const cache = MediaExtractor._infoCache;
@@ -137,7 +137,7 @@ class MediaExtractor {
             { encoding: 'utf-8', timeout: 45000, windowsHide: true, maxBuffer: 64 * 1024 * 1024 })
             .then(({ stdout }) => {
                 const j = JSON.parse(stdout);
-                return { subtitles: j.subtitles || {}, automatic_captions: j.automatic_captions || {}, chapters: j.chapters || [] };
+                return { title: j.title || '', subtitles: j.subtitles || {}, automatic_captions: j.automatic_captions || {}, chapters: j.chapters || [] };
             });
         cache.set(url, { at: Date.now(), promise });
         promise.catch(() => cache.delete(url));   // hata önbellekte kalmasın

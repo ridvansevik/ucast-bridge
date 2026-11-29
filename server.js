@@ -71,7 +71,7 @@ const playbackService = new PlaybackService({
     // filmde "sonraki bölüm" yanlışlıkla açılmaz).
     positionLimit: (pb) => vodService.positionLimit(pb),
     // Sonraki bölüm geri sayımı arayüzde görünsün
-    decorate: (pb) => ({ autoNext: autoNextService.countdown(pb) })
+    decorate: (pb) => ({ autoNext: autoNextService.countdown(pb) || queueService.countdown(pb) })
 });
 
 
@@ -881,9 +881,20 @@ const autoNextService = appContext.register('autoNext', new AutoNextService({
         const lang = langOfFile(previousSub);
         return subs.autoFind(file, lang ? [lang] : langOrder(ConfigManager.get('subtitleLang'))).then(got => (got ? got.path : null));
     },
-    sleepUntilEnd: () => !!sleepService.untilEnd // "bu bölüm bitince kapat" seçiliyse sonraki açılmaz
+    sleepUntilEnd: () => !!sleepService.untilEnd, // "bu bölüm bitince kapat" seçiliyse sonraki açılmaz
+    queued: () => queueService.size() > 0          // izleme sırasında video varsa sıra öncelikli
 }));
 autoNextService.start(5000);
+// İzleme sırası: video bitince sıradaki açılır (queue.json, bütün cihazlarda ortak)
+const { QueueService } = require('./src/services/QueueService');
+const queueService = appContext.register('queue', new QueueService({
+    playback: playbackService, cast: castService, file: path.join(__dirname, 'queue.json'),
+    sleepUntilEnd: () => !!sleepService.untilEnd, logger: Logger,
+    // YouTube vb. linkin gerçek adı (aynı bilgi açılırken altyazı / bölümler için de kullanılır)
+    titleOf: (u) => (mediaExtractor.supports(u) ? mediaExtractor.videoInfo(u).then(i => i.title) : null)
+}));
+queueService.start(5000);
+new (require('./src/routes/QueueRoutes').QueueRoutes)(appContext).mount(app);
 appContext.register('subSync', new SubSyncService({ playback: playbackService, cast: castService, analyzer: SubSync, logger: Logger }));
 
 // ═══════════════════════════════════════════════
@@ -1658,6 +1669,7 @@ app.get('/api/health', (req, res) => {
         recording: recorder.status(),
         slideshow: SlideShow.status(),
         favoritesVersion: favorites.version,
+        queueVersion: queueService.version,
         sleep: sleepService.state()
     });
 });

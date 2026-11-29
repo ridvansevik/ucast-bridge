@@ -1962,6 +1962,7 @@
       $('#local-video-label').title = p;
       $('#pick-video').classList.toggle('is-set', !!p);
       $('#btn-cast-local').disabled = !p;
+      $('#btn-queue-local').disabled = !p;
       this.info = null;
       this.metaBase = undefined; // önceki dosyanın bilgisi yeni plana karışmasın
       this.thumbKey = '';
@@ -2791,6 +2792,9 @@
     },
     set(pb) {
       this.current = pb && pb.title ? { ...pb } : null;
+      // Geri sayım sürerken gelen oynatma: kalan saniyeden bitiş anı (yoksa 'NaN sn' yazıyordu)
+      const an0 = this.current && this.current.autoNext;
+      if (an0 && an0.at === undefined) this.current.autoNext = { ...an0, at: Date.now() + (Number(an0.inSec) || 0) * 1000 };
       // positionSec sadece sunucudan gelen oynatma bilgisinde bulunur (yerel kanal gezme onu içermez)
       if (pb && pb.positionSec !== undefined) this.syncedAt = pb.startedAt;
       this.posBase = this.current ? Number(this.current.positionSec ?? this.current.startOffset) || 0 : 0;
@@ -2851,7 +2855,10 @@
       $('#now-meta').textContent = `${ip}${since}`;
       const an = this.current.autoNext;
       $('#autonext').hidden = !an;
-      if (an) $('#autonext-text').textContent = `⏭ ${Math.max(0, Math.ceil((an.at - Date.now()) / 1000))} sn sonra: ${an.name.replace(/\.[^.]+$/, '')}`;
+      if (an) {
+        const left = Math.max(0, Math.ceil((an.at - Date.now()) / 1000));
+        $('#autonext-text').textContent = an.queue ? `⏭ ${left} sn sonra sıradaki: ${an.name}` : `⏭ ${left} sn sonra: ${an.name.replace(/\.[^.]+$/, '')}`;
+      }
       // Intro'nun içindeyken "Introyu atla" (otomatik atlama kapalıysa ya da beklerken)
       const intro = this.current.intro;
       const posNow = this.position();
@@ -2909,6 +2916,97 @@
       if (document.activeElement !== sel) sel.value = cur ? String(cur.start) : String(list[0].start);
       $('#chapter-next').disabled = Seek.busy || !list.some(c => c.start > pos + 1);
       $('#chapter-prev').disabled = Seek.busy;
+    }
+  };
+
+  // ── İzleme sırası: çalan video bitince sıradaki açılır (sunucuda, bütün cihazlarda ortak) ──
+  const Queue = {
+    items: [], version: -1,
+    init() {
+      $('#home-quick-queue').addEventListener('click', () => {
+        const input = $('#home-quick-url');
+        const v = input.value.trim();
+        if (!v) { input.focus(); return; }
+        const kind = classifyUrl(v)?.kind;
+        if (kind === 'magnet' || kind === 'playlist') {
+          toast('warn', 'Bu link sıraya eklenemez', { text: 'Torrent ve kanal listeleri sıraya eklenmez; "TV\'de aç" ile açın.' });
+          return;
+        }
+        const body = { videoUrl: v };   // ad sunucuda bulunur (YouTube'da videonun kendi adı)
+        this.add(body, $('#home-quick-queue')).then(ok => { if (ok) input.value = ''; });
+      });
+      $('#btn-queue-local').addEventListener('click', () => {
+        if (Local.video) this.add({ videoUrl: Local.video, title: baseName(Local.video).replace(/\.[^.]+$/, '') }, $('#btn-queue-local'));
+      });
+      $('#queue-list').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-act]');
+        const row = b && b.closest('[data-id]');
+        if (!row) return;
+        const id = row.dataset.id;
+        if (b.dataset.act === 'play') this.play(id, b);
+        else if (b.dataset.act === 'up') this.call(`/api/queue/${encodeURIComponent(id)}/move`, 'POST', { to: Math.max(0, Number(row.dataset.i) - 1) }, 'Sırayı değiştirme');
+        else if (b.dataset.act === 'remove') this.call(`/api/queue/${encodeURIComponent(id)}`, 'DELETE', undefined, 'Sıradan çıkarma');
+      });
+      $('#queue-next').addEventListener('click', () => this.play(undefined, $('#queue-next')));
+      $('#queue-clear').addEventListener('click', () => {
+        if (confirm(`Sıradaki ${this.items.length} video çıkarılsın mı?`)) this.call('/api/queue', 'DELETE', undefined, 'Sırayı temizleme');
+      });
+      this.load();
+    },
+    apply(data) {
+      if (!data || !Array.isArray(data.items)) return;
+      this.items = data.items;
+      this.version = data.version;
+      this.render();
+    },
+    async load() {
+      try { this.apply(await api('/api/queue', { label: 'İzleme sırası', quiet: true })); } catch { /* sonra yeniden denenir */ }
+    },
+    async call(url, method, body, label) {
+      try { this.apply(await api(url, { method, body, label })); }
+      catch (err) { toast('error', 'Sıra değiştirilemedi', { text: err.message, hint: err.hint }); this.load(); }
+    },
+    async add(body, btn) {
+      const restore = busy(btn, 'Ekleniyor…');
+      try {
+        const r = await api('/api/queue', { method: 'POST', body, label: 'Sıraya ekleme' });
+        this.apply(r);
+        toast('success', `Sıraya eklendi (${r.items.length}. sırada)`, { text: NowPlaying.current ? r.item.title : `${r.item.title} · Şu an bir şey oynamıyor; "Sıradakini aç" ile başlatabilirsin.` });
+        return true;
+      } catch (err) {
+        toast('error', 'Sıraya eklenemedi', { text: err.message, hint: err.hint });
+        return false;
+      } finally { restore(); }
+    },
+    async play(id, btn) {
+      const restore = busy(btn, 'Açılıyor…');
+      try {
+        const r = await api('/api/queue/play', { method: 'POST', body: id ? { id } : {}, timeout: 150000, label: 'Sıradakini açma' });
+        this.apply(r.queue);
+        if (r.playback) NowPlaying.set(r.playback);
+        toast('success', `"${r.item.title}" TV'ye gönderildi`);
+      } catch (err) {
+        toast('error', 'Sıradaki video açılamadı', { text: err.message, hint: err.hint });
+      } finally { restore(); }
+    },
+    /** Linkin kaynağı: "youtube.com" ya da "Dosya · klasör" */
+    source(v) {
+      if (isLocalPath(v)) return `Dosya · ${v.replace(/[\\/][^\\/]*$/, '')}`;
+      try { return new URL(v).hostname.replace(/^www\./, ''); } catch { return v; }
+    },
+    render() {
+      const n = this.items.length;
+      $('#shelf-queue').hidden = !n;
+      $('#queue-count').textContent = n ? String(n) : '';
+      $('#queue-list').innerHTML = this.items.map((x, i) => `<li class="queue__item" data-id="${escapeHtml(x.id)}" data-i="${i}">
+        <span class="queue__n">${i + 1}</span>
+        <span class="queue__text"><span class="queue__title" title="${escapeHtml(x.title)}">${escapeHtml(x.title)}</span><span class="queue__src" title="${escapeHtml(x.videoUrl)}">${escapeHtml(this.source(x.videoUrl))}</span></span>
+        <span class="queue__btns">
+          <button class="seek__btn" type="button" data-act="play" title="Şimdi aç" aria-label="Şimdi aç">▶</button>
+          ${i ? '<button class="seek__btn" type="button" data-act="up" title="Bir öne al" aria-label="Bir öne al">↑</button>' : ''}
+          <button class="seek__btn" type="button" data-act="remove" title="Sıradan çıkar" aria-label="Sıradan çıkar">✕</button>
+        </span>
+      </li>`).join('');
     }
   };
 
@@ -4310,6 +4408,7 @@
         if (recordable !== Record.recordable) { Record.recordable = recordable; Record.render(); }
         // Favoriler başka cihazda değiştiyse çek
         if (typeof this.last.favoritesVersion === 'number' && this.last.favoritesVersion !== Favorites.version) Favorites.load();
+        if (typeof this.last.queueVersion === 'number' && this.last.queueVersion !== Queue.version) Queue.load();
         // Uyku zamanlayıcısı başka cihazdan kurulduysa / süresi dolduysa eşitle
         const s = this.last.sleep;
         const localActive = !!Sleep.state;
@@ -4826,6 +4925,7 @@
   Seek.init();
   NextEpisode.init();
   Chapters.init();
+  Queue.init();
   Tracks.init();
   SubSyncUI.init();
   Scenes.init();

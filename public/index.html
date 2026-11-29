@@ -142,9 +142,22 @@
         <form class="quick" id="home-quick">
           <svg class="ic quick__ic"><use href="#i-send"/></svg>
           <input type="url" id="home-quick-url" class="quick__input" placeholder="Link yapıştır: YouTube, film sitesi, .m3u8, X canlı yayın…" autocomplete="off" spellcheck="false" aria-label="Video linki">
+          <button class="btn btn--secondary quick__queue" type="button" id="home-quick-queue" title="Çalan video bitince sırayla açılır" aria-label="Sıraya ekle"><svg class="ic"><use href="#i-list"/></svg><span class="btn__label">Sıraya ekle</span></button>
           <button class="btn btn--primary" type="submit"><svg class="ic"><use href="#i-tv"/></svg><span class="btn__label">TV'de aç</span></button>
         </form>
         <div class="status home-status" id="home-status" role="status" aria-live="polite" hidden></div>
+
+        <section class="shelf queue" id="shelf-queue" hidden>
+          <div class="shelf__head">
+            <h2>İzleme sırası <small id="queue-count"></small></h2>
+            <div class="queue__tools">
+              <button class="btn btn--primary btn--sm" type="button" id="queue-next"><span class="btn__label">▶ Sıradakini aç</span></button>
+              <button class="shelf__more" type="button" id="queue-clear">Temizle</button>
+            </div>
+          </div>
+          <p class="queue__hint">Çalan video bitince sıradaki 20 sn içinde kendiliğinden açılır (kumandadan iptal edilebilir).</p>
+          <ol class="queue__list" id="queue-list"></ol>
+        </section>
 
         <section class="shelf" id="shelf-continue" hidden>
           <div class="shelf__head"><h2>İzlemeye devam et</h2><button class="shelf__more" type="button" data-goto="local">Dosyalar ›</button></div>
@@ -703,6 +716,7 @@
           <button class="btn btn--primary btn--lg btn--block" id="btn-cast-local" type="button" disabled>
             <svg class="ic"><use href="#i-tv"/></svg><span class="btn__label">TV'de aç</span>
           </button>
+          <button class="btn btn--secondary btn--block local-queue" id="btn-queue-local" type="button" disabled title="Çalan video bitince sırayla açılır"><span class="btn__label">＋ Sıraya ekle</span></button>
           <div class="status" id="local-status" hidden></div>
         </div>
 

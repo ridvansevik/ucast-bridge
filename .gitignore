@@ -28,6 +28,8 @@ schedules.json.tmp
 kayitlar/
 favorites.json
 favorites.json.tmp
+queue.json
+queue.json.tmp
 resume.json
 resume.json.tmp
 watched.json

@@ -31,13 +31,14 @@ class AutoNextService {
      *   nearbySubtitles?: (file: string) => Promise<Array<{ path: string, match: boolean }>>,
      *   autoFindSubtitle?: (file: string, previousSub: string) => (Promise<string|null>|null),
      *   sleepUntilEnd?: () => boolean,                          "bu bölüm bitince kapat" seçili mi
+     *   queued?: () => boolean,                                 izleme sırasında video var mı (varsa sıra açılır)
      *   now?: () => number, timers?: { setInterval: Function, clearInterval: Function },
      *   countdownMs?: number, findTimeoutMs?: number, logger?: object
      * }} deps
      */
     constructor(deps) {
         const d = {
-            warm: async () => {}, nearbySubtitles: async () => [], autoFindSubtitle: () => null, sleepUntilEnd: () => false,
+            warm: async () => {}, nearbySubtitles: async () => [], autoFindSubtitle: () => null, sleepUntilEnd: () => false, queued: () => false,
             now: () => Date.now(), timers: { setInterval, clearInterval }, countdownMs: 20000, findTimeoutMs: 20000,
             logger: console, ...deps
         };
@@ -78,6 +79,7 @@ class AutoNextService {
         const pb = this.playback.current;
         if (!pb || !this.config.get('autoNextEpisode')) { this.pending = null; return; }
         if (this.sleepUntilEnd()) { this.pending = null; return; } // "bu bölüm bitince kapat" seçili
+        if (this.queued()) { this.pending = null; return; }        // izleme sırası öncelikli (QueueService)
         if (this.handled === pb.startedAt) return;
         const key = pb.resumeKey;
         if (!pb.isPlaying || !pb.seekable || !pb.duration || !key || isUrl(key)) return;
