@@ -55,14 +55,14 @@ test('MediaFileService: video bilgisi + oynatma planı ayardan; anahtar kareler 
     assert.strictEqual(info.duration, 2700);
     assert.deepStrictEqual(info.plan, { mode: 'copy' });
     assert.strictEqual(info.nearby.length, 1);
-    assert.deepStrictEqual(calls.plan, { ext: '.mkv', burnSubtitle: false, forceFfmpeg: false, forceTranscode: false });
+    assert.deepStrictEqual(calls.plan, { ext: '.mkv', burnSubtitle: false, forceFfmpeg: false, forceTranscode: false, caps: {} });
     await tick();
     assert.strictEqual(calls.keyframes, 1);
 
     const t = fakes({ mode: 'transcode' });
     const ti = await t.svc.info(ep(1).path);
     assert.deepStrictEqual(ti.plan, { mode: 'transcode' });
-    assert.deepStrictEqual(t.calls.plan, { ext: '.mkv', burnSubtitle: false, forceFfmpeg: true, forceTranscode: true });
+    assert.deepStrictEqual(t.calls.plan, { ext: '.mkv', burnSubtitle: false, forceFfmpeg: true, forceTranscode: true, caps: {} });
     await tick();
     assert.strictEqual(t.calls.keyframes, 0, 'dönüştürülecek filmde anahtar kare okunmaz');
 });

@@ -14,7 +14,8 @@ const path = require('path');
 const { AppError } = require('../core/AppError');
 
 class MediaFileService {
-    constructor({ browser, mediaInfo, config, exists = fs.existsSync } = {}) {
+    constructor({ browser, mediaInfo, config, exists = fs.existsSync, caps = () => ({}) } = {}) {
+        this.caps = caps;   // cihaz testi: TV'nin açtığı ek biçimler (src/DeviceProfile.js)
         if (!browser || !mediaInfo) throw new TypeError('MediaFileService: browser ve mediaInfo gerekli');
         this.browser = browser;
         this.mediaInfo = mediaInfo;
@@ -61,7 +62,7 @@ class MediaFileService {
         const mode = this.config.localMode();
         const plan = info.error ? null : mi.planLocal(info, {
             ext: path.extname(file), burnSubtitle: false,
-            forceFfmpeg: mode !== 'direct', forceTranscode: mode === 'transcode'
+            forceFfmpeg: mode !== 'direct', forceTranscode: mode === 'transcode', caps: this.caps()
         });
         // Gönder'e basılmadan anahtar kareler arka planda okunsun: kopyalanarak gidecek filmde
         // TV'ye anında, sarılabilir tam liste verilebilsin (sonuç önbelleğe alınır)

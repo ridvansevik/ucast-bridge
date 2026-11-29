@@ -88,22 +88,30 @@ function planLocal(info, o) {
     if (o.forceTranscode) return { mode: 'transcode', reason: 'ayarlarda "her zaman dönüştür" seçili' };
     if (!v) return { mode: o.forceFfmpeg ? 'transcode' : 'direct', reason: 'görüntü bilgisi okunamadı' };
     const prof = String(v.profile).toLowerCase();
+    // Cihaz testinde "açılıyor" denen biçimler (src/DeviceProfile.js); test yapılmadıysa hepsi kapalı
+    const caps = o.caps || {};
     // Kutunun kod çözücüsü (Sunplus) en fazla 1080p30 / H.264 seviye 4.1 açar. 1080p50/60, 1920'den
     // geniş (2560x1080 gibi) ve seviye 4.2+ (genelde 16 referans kareli yüksek bit hızlı kopyalar)
     // dosyalar kutuda takılarak, bozuk karelerle veya siyah ekranla oynuyordu.
-    const tooFast = (v.height || 0) > 720 && (v.fps || 0) > 31;
+    // Cihaz testinde 1080p 60 kare açıldıysa 60 kareye ve seviye 4.2'ye (1080p60'ın seviyesi) izin verilir.
+    const tooFast = (v.height || 0) > 720 && (v.fps || 0) > (caps.fps60 ? 61 : 31);
     const tooWide = (v.width || 0) > 1920;
-    const tooHighLevel = (v.level || 0) > 41;
-    const videoOk = v.codec === 'h264' && /^yuvj?420p$/.test(v.pixFmt || 'yuv420p')
-        && !/10|4:2:2|4:4:4/.test(prof) && (v.height || 0) <= 1088 && !tooFast && !tooWide && !tooHighLevel;
+    const tooHighLevel = (v.level || 0) > (caps.fps60 ? 42 : 41);
+    const tenBit = /10/.test(prof) || /p10|p12/.test(v.pixFmt || '');
+    const h264Ok = v.codec === 'h264' && /^yuvj?420p$/.test(v.pixFmt || 'yuv420p') && !/10|4:2:2|4:4:4/.test(prof) && !tooHighLevel;
+    // H.265: sadece cihaz testinde açıldıysa (10 bit ayrıca denenir); 4:2:2 / 4:4:4 hiçbir zaman
+    const hevcOk = v.codec === 'hevc' && caps.hevc && (!tenBit || caps.hevc10) && /^yuv420p(10le)?$/.test(v.pixFmt || 'yuv420p') && !/4:2:2|4:4:4|rext/.test(prof);
+    const videoOk = (h264Ok || hevcOk) && (v.height || 0) <= 1088 && !tooFast && !tooWide;
     // Döndürme bilgisi kopyalamada kaybolur (TV dik videoyu yan gösterir); dönüştürmede FFmpeg düzeltir
     if (videoOk && v.rotation) return { mode: 'transcode', reason: 'dik çekilmiş video döndürülecek' };
     if (!videoOk) {
-        const why = v.codec !== 'h264' ? `${String(v.codec).toUpperCase()} görüntü`
+        const why = v.codec === 'hevc' && !caps.hevc ? 'H.265 (HEVC) görüntü; Ayarlar › Cihaz testi ile TV\'nin açıp açmadığı denenebilir'
+            : v.codec === 'hevc' && tenBit && !caps.hevc10 ? 'H.265 10 bit görüntü'
+            : v.codec !== 'h264' && v.codec !== 'hevc' ? `${String(v.codec).toUpperCase()} görüntü`
             : v.height > 1088 ? `${v.height}p (TV en fazla 1080p)`
             : tooWide ? `${v.width} piksel genişlik (TV en fazla 1920)`
-            : tooFast ? `${v.height}p ${Math.round(v.fps)} kare (TV 1080p'de en fazla 30 kare)`
-            : tooHighLevel ? `H.264 seviye ${(v.level / 10).toFixed(1)} (TV en fazla 4.1)`
+            : tooFast ? `${v.height}p ${Math.round(v.fps)} kare (TV 1080p'de en fazla ${caps.fps60 ? 60 : 30} kare)`
+            : tooHighLevel ? `H.264 seviye ${(v.level / 10).toFixed(1)} (TV en fazla ${caps.fps60 ? '4.2' : '4.1'})`
             : '10 bit / özel renk biçimi';
         return { mode: 'transcode', reason: `TV bu dosyayı açamayabilir: ${why}` };
     }
@@ -112,11 +120,13 @@ function planLocal(info, o) {
     const simple = !o.forceFfmpeg && !(o.startTime > 0) && o.audioIndex === undefined;
     // MP4'ün film bilgisi (moov) dosyanın sonundaysa kutu ağ üzerinden açarken önce dosyanın sonuna
     // gitmek zorunda kalır: çok gecikir ya da hiç açamaz. Kopyalama bunu dert etmez (işlemci harcamaz).
-    if (simple && audioOk && TV_CONTAINERS.has(String(o.ext).toLowerCase()) && !info.moovAtEnd) return { mode: 'direct', reason: 'TV dosyayı doğrudan açabilir' };
+    // H.265 cihaz testinde parça parça (MPEG-TS) yoldan denendi; dosyayı doğrudan (MKV/MP4) açması denenmedi
+    if (simple && audioOk && v.codec !== 'hevc' && TV_CONTAINERS.has(String(o.ext).toLowerCase()) && !info.moovAtEnd) return { mode: 'direct', reason: 'TV dosyayı doğrudan açabilir' };
     return {
         mode: 'remux',
         reason: !audioOk ? `görüntü kopyalanıyor, ses (${String(audio.codec).toUpperCase()}) TV için çevriliyor`
             : simple && info.moovAtEnd ? 'MP4 bilgisi dosyanın sonunda (TV geç açar); görüntü yeniden kodlanmadan kopyalanıyor'
+            : v.codec === 'hevc' ? 'H.265 görüntü yeniden kodlanmadan kopyalanıyor (cihaz testine göre TV açıyor)'
             : 'görüntü yeniden kodlanmadan kopyalanıyor'
     };
 }
@@ -237,16 +247,17 @@ async function extractTextSubtitle(file, index, codec) {
  * 1080p'de 30 kareye kadar açar; 720p60 açılır.
  * @param {{ vcodec?: string, height?: number, fps?: number }} v
  */
-function remoteCopyOk(v) {
+/** @param {{ fps60?: boolean }} [caps] cihaz testi sonucu (1080p 60 kare açılıyorsa onlar da kopyalanır) */
+function remoteCopyOk(v, caps = {}) {
     const m = /^avc1\.([0-9a-f]{2})[0-9a-f]{2}([0-9a-f]{2})$/i.exec(String((v && v.vcodec) || ''));
     if (!m) return false;
     const profile = parseInt(m[1], 16), level = parseInt(m[2], 16);
     if (![66, 77, 88, 100].includes(profile)) return false;   // Baseline, Main, Extended, High (10 bit değil)
-    if (level > 41) return false;
+    if (level > (caps.fps60 ? 42 : 41)) return false;
     const h = Number(v.height) || 0, fps = Number(v.fps) || 0;
     if (!h || h > 1088) return false;
     // 720p üstünde kare hızı bilinmiyorsa kopyalanmaz (1080p50 olabilir)
-    if (h > 720 && !(fps > 0 && fps <= 31)) return false;
+    if (h > 720 && !(fps > 0 && fps <= (caps.fps60 ? 61 : 31))) return false;
     return true;
 }
 

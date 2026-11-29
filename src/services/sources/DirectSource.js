@@ -25,7 +25,7 @@ class DirectSource extends SourceResolver {
         if (blocked || !hlsInfo || !hlsInfo.chosen) return false;
         const c = hlsInfo.chosen;
         const vcodec = (String(c.codecs || '').match(/avc1\.[0-9a-f]{6}/i) || [''])[0];
-        const ok = this.env.MediaInfo.remoteCopyOk({ vcodec, height: c.height, fps: c.fps });
+        const ok = this.env.MediaInfo.remoteCopyOk({ vcodec, height: c.height, fps: c.fps }, this.env.deviceCaps ? this.env.deviceCaps() : {});
         if (ok) this.env.logger.info('SERVER', `🎞️ Yayın görüntüsü kopyalanacak (${vcodec}, ${c.height}p${c.fps ? ' ' + c.fps + ' kare' : ''}): yeniden kodlama yok, işlemci boşta.`);
         return ok;
     }
@@ -120,7 +120,8 @@ class DirectSource extends SourceResolver {
                 // Ayarlar › Bilgisayardaki dosyalar: doğrudan / parça parça / her zaman dönüştür
                 // (Konuşma netleştirme sesi işlemeyi gerektirir → doğrudan değil, kopyalama)
                 forceFfmpeg: ConfigManager.localMode() !== 'direct' || dialogBoost || !!audioDelay,
-                forceTranscode: ConfigManager.localMode() === 'transcode'
+                forceTranscode: ConfigManager.localMode() === 'transcode',
+                caps: this.env.deviceCaps ? this.env.deviceCaps() : {}   // cihaz testi (H.265, 60 kare)
             });
             // Dosyalar için ayrı kalite (yerel ağda bant genişliği derdi yok; kutu 1080p açar)
             if (ConfigManager.get('localQuality')) ({ targetHeight, maxrate, bufsize } = qualityParams(ConfigManager.get('localQuality')));

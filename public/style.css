@@ -898,6 +898,13 @@ select:focus { border-color: var(--accent); outline: none; }
 .settings-section:last-child { border-bottom: 0; }
 .settings-section h3 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
 .settings-section .help { margin-top: 0; }
+/* Cihaz testi */
+.devtest__state { margin: 0; font-size: 0.88rem; }
+.devtest__actions, .devtest__answers { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.devtest__step { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--bg-raised); border: 1px solid var(--border); }
+.devtest__count { margin: 0; font-size: 0.75rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.devtest__title { margin: 0; font-weight: 700; }
+.devtest__q { margin: 0; font-size: 0.88rem; color: var(--text-2); }
 
 .health { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .health__item { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--bg-raised); border: 1px solid var(--border); font-size: 0.88rem; }

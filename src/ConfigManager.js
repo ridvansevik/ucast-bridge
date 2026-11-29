@@ -26,6 +26,7 @@ class ConfigManager {
         autoSubtitle: true,      // yanındaki / içindeki uygun altyazıyı kendiliğinden seç
         autoResume: true,        // yarım kalan filmi kaldığı yerden aç
         autoSkipIntro: true,     // dizi bölümlerinde intro (açılış jeneriği) kendiliğinden atlansın
+        tvProfile: null,         // cihaz testi sonucu (src/DeviceProfile.js): TV'nin açtığı ek biçimler
         youtubeSubtitles: false, // YouTube videosuna ayarlardaki dilde YouTube altyazısı eklensin (görüntüye yazılır)
         sponsorBlock: true,      // YouTube'da sponsor / tanıtım / "abone olun" kısımları atlansın (SponsorBlock)
         // ── Öneriler (TMDB) ──
@@ -87,7 +88,7 @@ class ConfigManager {
         let changed = false;
         const pending = {};
         const VALID_KEYS = ['serverPort', 'defaultTvIp', 'defaultQuality', 'defaultEncoder', 'defaultMode', 'useFfmpeg', 'normalizeAudio', 'autoUpdateYtdlp', 'recordMaxGb', 'autoNextEpisode', 'youtubeCast',
-            'localMode', 'localQuality', 'preferAudio', 'autoSubtitle', 'autoResume', 'autoSkipIntro', 'sponsorBlock', 'youtubeSubtitles', 'tmdbKey', 'libraryFolders',
+            'localMode', 'localQuality', 'preferAudio', 'autoSubtitle', 'autoResume', 'autoSkipIntro', 'sponsorBlock', 'youtubeSubtitles', 'tvProfile', 'tmdbKey', 'libraryFolders',
             'osKey', 'osUser', 'osPass', 'subtitleLang', 'subtitleAutoFind', 'epgUrl'];
         
         for (const [key, value] of Object.entries(newConfig)) {
@@ -134,6 +135,7 @@ class ConfigManager {
                 finalValue = String(value || '').trim();
                 if (finalValue && (!/^https?:\/\/\S+$/i.test(finalValue) || finalValue.length > 500)) throw new Error('TV rehberi adresi http:// veya https:// ile başlamalı.');
             }
+            if (key === 'tvProfile') finalValue = require('./DeviceProfile').normalize(value);
             if (key === 'subtitleLang' && !['tr', 'en', 'tr,en', 'en,tr'].includes(value)) throw new Error(`Geçersiz altyazı dili: ${value}`);
             if (key === 'libraryFolders') {
                 const list = Array.isArray(value) ? value : String(value || '').split(/\r?\n/);

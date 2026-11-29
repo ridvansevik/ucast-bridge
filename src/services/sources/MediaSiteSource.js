@@ -45,7 +45,7 @@ class MediaSiteSource extends SourceResolver {
             };
             job.syncSource = { input: mediaData.video, audio: mediaData.audio, referer: mediaData.referer };
             // Kutunun açabildiği H.264 ise görüntü kopyalanır (altyazı yazılmayacaksa)
-            if (!localSubtitlePath && imageSubIndex === undefined && !streams.audioOnly && MediaInfo.remoteCopyOk(streams)) {
+            if (!localSubtitlePath && imageSubIndex === undefined && !streams.audioOnly && MediaInfo.remoteCopyOk(streams, this.env.deviceCaps ? this.env.deviceCaps() : {})) {
                 mediaData.videoCopy = true;
                 Logger.info('SERVER', `🎞️ Görüntü kopyalanacak (${streams.vcodec}, ${streams.height}p): yeniden kodlama yok.`);
             }

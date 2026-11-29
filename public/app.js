@@ -2919,6 +2919,102 @@
     }
   };
 
+  // ── Cihaz testi: TV'de test videoları açılır, kullanıcı görüntü geldi mi der (Ayarlar) ──
+  const DevTest = {
+    tests: [], profile: null, run: null,
+    init() {
+      $('#devtest-start').addEventListener('click', () => this.start());
+      $('#devtest-yes').addEventListener('click', () => this.answer(true));
+      $('#devtest-no').addEventListener('click', () => this.answer(false));
+      $('#devtest-again').addEventListener('click', () => this.playCurrent());
+      $('#devtest-cancel').addEventListener('click', () => this.finish(null));
+      $('#devtest-reset').addEventListener('click', async () => {
+        try { this.apply(await api('/api/profile', { method: 'DELETE', label: 'Cihaz testi sonucunu silme' })); toast('info', 'Cihaz testi sonucu silindi', { text: 'Varsayılan (güvenli) kurallar kullanılıyor.' }); }
+        catch (err) { toast('error', 'Silinemedi', { text: err.message }); }
+      });
+      $('#btn-settings').addEventListener('click', () => this.load());
+      this.load();
+    },
+    async load() {
+      try { this.apply(await api('/api/profile', { label: 'Cihaz testi', quiet: true })); } catch { /* bölüm eski haliyle kalır */ }
+    },
+    apply(data) {
+      if (!data) return;
+      if (Array.isArray(data.tests)) this.tests = data.tests;
+      this.profile = data.profile || null;
+      this.renderState();
+    },
+    renderState() {
+      const p = this.profile;
+      $('#devtest-reset').hidden = !p;
+      $('.btn__label', $('#devtest-start')).textContent = p ? 'Yeniden test et' : 'Testi başlat';
+      if (!p) { $('#devtest-state').textContent = 'Henüz test edilmedi: H.265 ve 60 karelik videolar dönüştürülerek gönderiliyor.'; return; }
+      const names = (ok) => this.tests.filter(x => !x.control && p.results[x.id] === ok).map(x => t(x.label)).join(', ');
+      const yes = names(true), no = names(false);
+      const when = p.testedAt ? new Date(p.testedAt).toLocaleDateString(document.documentElement.lang || undefined) : '';
+      $('#devtest-state').textContent = [
+        when ? t('Son test: {0}.', when) : '',
+        yes ? t("TV'nin açtıkları (dönüştürülmeden gider): {0}.", yes) : t('Yeni bir biçim açılmadı.'),
+        no ? t('Açmadıkları (dönüştürülür): {0}.', no) : ''
+      ].filter(Boolean).join(' ');
+    },
+    start() {
+      if (!this.tests.length) return toast('error', 'Test listesi alınamadı', { text: 'Sayfayı yenileyip tekrar deneyin.' });
+      this.run = { i: 0, results: {} };
+      $('#devtest-step').hidden = false;
+      $('#devtest-start').disabled = true;
+      this.playCurrent();
+    },
+    async playCurrent() {
+      const run = this.run;
+      if (!run) return;
+      const test = this.tests[run.i];
+      $('#devtest-count').textContent = `Test ${run.i + 1} / ${this.tests.length}`;
+      $('#devtest-title').textContent = `${t(test.label)} · ${t(test.detail)}`;
+      $('#devtest-q').textContent = 'TV\'de açılıyor… (ilk seferde test videosu birkaç saniyede hazırlanır)';
+      ['#devtest-yes', '#devtest-no', '#devtest-again'].forEach(s => { $(s).disabled = true; });
+      try {
+        await api('/api/profile/play', { method: 'POST', body: { id: test.id, tvIp: Settings.tvIp() || undefined }, timeout: 150000, label: 'Test videosunu açma' });
+        if (this.run !== run) return;
+        $('#devtest-q').textContent = `TV'de renkli çubuklar, "SUNGATE TEST ${run.i + 1}/${this.tests.length}" yazısı ve bip sesi takılmadan geliyor mu? Video 12 saniye sürer; açılması 10 saniyeyi bulabilir.`;
+      } catch (err) {
+        if (this.run !== run) return;
+        $('#devtest-q').textContent = `Test videosu gönderilemedi: ${err.message}`;
+      } finally {
+        if (this.run === run) ['#devtest-yes', '#devtest-no', '#devtest-again'].forEach(s => { $(s).disabled = false; });
+      }
+    },
+    answer(ok) {
+      const run = this.run;
+      if (!run) return;
+      const test = this.tests[run.i];
+      run.results[test.id] = ok;
+      // Kontrol videosu bile açılmadıysa sorun biçimde değil bağlantıdadır: sonuç kaydedilmez
+      if (test.control && !ok) {
+        this.finish(null);
+        toast('warn', 'TV, kesin açtığı videoyu da göstermedi', { text: 'Sorun biçimde değil, bağlantıda görünüyor. Ayarlar\'daki TV adresini kontrol edip normal bir videoyla deneyin; sonra testi yeniden başlatın.' });
+        return;
+      }
+      run.i++;
+      if (run.i < this.tests.length) return this.playCurrent();
+      this.finish(run.results);
+    },
+    async finish(results) {
+      this.run = null;
+      $('#devtest-step').hidden = true;
+      $('#devtest-start').disabled = false;
+      if (!results) return;
+      try {
+        const r = await api('/api/profile', { method: 'POST', body: { results, tvIp: Settings.tvIp() || undefined }, label: 'Cihaz testini kaydetme' });
+        this.profile = r.profile;
+        this.renderState();
+        toast('success', 'Cihaz testi kaydedildi', { text: $('#devtest-state').textContent });   // metin t() ile hazır
+      } catch (err) {
+        toast('error', 'Cihaz testi kaydedilemedi', { text: err.message, hint: err.hint });
+      }
+    }
+  };
+
   // ── İzleme sırası: çalan video bitince sıradaki açılır (sunucuda, bütün cihazlarda ortak) ──
   const Queue = {
     items: [], version: -1,
@@ -2949,7 +3045,7 @@
       });
       $('#queue-next').addEventListener('click', () => this.play(undefined, $('#queue-next')));
       $('#queue-clear').addEventListener('click', () => {
-        if (confirm(`Sıradaki ${this.items.length} video çıkarılsın mı?`)) this.call('/api/queue', 'DELETE', undefined, 'Sırayı temizleme');
+        if (confirm(t('Sıradaki {0} video çıkarılsın mı?', this.items.length))) this.call('/api/queue', 'DELETE', undefined, 'Sırayı temizleme');
       });
       this.load();
     },
@@ -4926,6 +5022,7 @@
   NextEpisode.init();
   Chapters.init();
   Queue.init();
+  DevTest.init();
   Tracks.init();
   SubSyncUI.init();
   Scenes.init();

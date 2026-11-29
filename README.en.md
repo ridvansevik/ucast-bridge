@@ -36,6 +36,7 @@ Some features depend on the device: satellite channels only exist on satellite r
 - **YouTube subtitles:** with "Add subtitles to YouTube videos" on in Settings, YouTube videos go to the TV with subtitles in the **Subtitle language**: the video's own subtitles first, then YouTube's automatic captions, then auto-translation. The subtitles are burned into the picture, so the video is converted; off by default.
 - **Chapters while playing:** if the YouTube video or the movie file has chapters, the remote shows a chapter list under "go to minute"; pick one or use ⏮ / ⏭ to jump.
 - **Up next queue:** add links or files with **Add to queue**; when the current video ends, the next one starts after a 20-second countdown that can be cancelled from the remote. The queue is shared across devices.
+- **Device test:** Settings › Device test plays four 12-second test videos on the TV (H.264 1080p control, H.264 1080p 60 fps, H.265 1080p, H.265 10-bit) and asks whether each plays fine. Formats the TV plays are saved, and matching movie files and 60 fps YouTube videos are then copied instead of re-encoded: less CPU load, no quality loss. Without a test the safe defaults stay in place; the result can be deleted in Settings.
 
 The full feature list is in the [Turkish README](README.md#özellikler).
 

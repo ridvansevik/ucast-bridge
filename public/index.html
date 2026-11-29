@@ -1322,6 +1322,27 @@
           <p class="help">Port değişikliği sunucu yeniden başlatılınca geçerli olur.</p>
         </section>
 
+        <section class="settings-section" id="devtest">
+          <h3>Cihaz testi</h3>
+          <p class="help">TV'de birkaç saniyelik test videoları açılır, sen de görüntünün gelip gelmediğini söylersin. TV'nin açabildiği biçimlerdeki filmler (H.265, 60 kare) artık dönüştürülmeden gider: bilgisayar daha az çalışır, görüntü daha net olur. Yaklaşık 2 dakika sürer; TV'de oynayan video durur.</p>
+          <p class="devtest__state" id="devtest-state">Henüz test edilmedi.</p>
+          <div class="devtest__actions">
+            <button class="btn btn--secondary btn--sm" type="button" id="devtest-start"><span class="btn__label">Testi başlat</span></button>
+            <button class="shelf__more" type="button" id="devtest-reset" hidden>Sonucu sil</button>
+          </div>
+          <div class="devtest__step" id="devtest-step" hidden>
+            <p class="devtest__count" id="devtest-count"></p>
+            <p class="devtest__title" id="devtest-title"></p>
+            <p class="devtest__q" id="devtest-q"></p>
+            <div class="devtest__answers">
+              <button class="btn btn--primary btn--sm" type="button" id="devtest-yes" disabled><span class="btn__label">Evet, düzgün</span></button>
+              <button class="btn btn--secondary btn--sm" type="button" id="devtest-no" disabled><span class="btn__label">Hayır / bozuk</span></button>
+              <button class="shelf__more" type="button" id="devtest-again" disabled>TV'de yeniden aç</button>
+              <button class="shelf__more" type="button" id="devtest-cancel">Vazgeç</button>
+            </div>
+          </div>
+        </section>
+
         <section class="settings-section">
           <h3>Dosyalar</h3>
           <div class="grid-2">

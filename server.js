@@ -151,6 +151,12 @@ setTimeout(() => { try { require('./src/VodHls').VodSession.cleanupDirs(path.joi
 const { isLanAddress, isTrustedHost, signPath, verifyPath, hashPin, checkPin, sessionToken, LoginLimiter, isLoopback, isWebUrl } = require('./src/Security');
 
 /** TV'ye verilecek yerel dosya adresi (imzalı: ağdaki başka cihaz başka dosya isteyemez) */
+/** Cihaz testinde TV'nin açtığı ek biçimler (H.265, 1080p 60 kare); test yapılmadıysa hepsi kapalı */
+function deviceCaps() {
+    const DeviceProfile = require('./src/DeviceProfile');
+    try { return DeviceProfile.caps(DeviceProfile.normalize(ConfigManager.get('tvProfile'))); } catch (e) { return {}; }
+}
+
 function localFileUrl(host, filePath) {
     return `http://${host}:${PORT}/api/stream-local?path=${encodeURIComponent(filePath)}&t=${signPath(filePath)}`;
 }
@@ -499,7 +505,7 @@ new XtreamRoutes(appContext).mount(app);
 // API: Bilgisayardaki dosyalar, video bilgisi, kaldığın yer
 //   (src/routes/FilesRoutes.js, src/services/MediaFileService.js)
 // ═══════════════════════════════════════════════
-appContext.register('mediaFiles', new MediaFileService({ browser: FileBrowser, mediaInfo: MediaInfo, config: ConfigManager }));
+appContext.register('mediaFiles', new MediaFileService({ browser: FileBrowser, mediaInfo: MediaInfo, config: ConfigManager, caps: deviceCaps }));
 // Okumadan önce şu an oynayan filmin en güncel konumu kaydedilir
 appContext.register('resume', {
     get: (key) => { saveResume(); return resumeStore.get(key); },
@@ -703,7 +709,8 @@ function explainedError(err, context, logModule = 'SERVER', status = 500) {
 const castSources = (() => {
     const env = {
         mediaExtractor, videoSniffer, transcodeEngine, proxyManager, hlsBridge, vod: vodService, config: ConfigManager, logger: Logger, port: PORT,
-        explainError, explainedError, qualityParams, localFileUrl, fmtClock, isPrivateHost: (h) => VideoSniffer.isPrivateHost(h), HlsTools, MediaInfo
+        explainError, explainedError, qualityParams, localFileUrl, fmtClock, isPrivateHost: (h) => VideoSniffer.isPrivateHost(h), HlsTools, MediaInfo,
+        deviceCaps
     };
     return { media: new MediaSiteSource(env), page: new PageSource(env), direct: new DirectSource(env) };
 })();
@@ -895,6 +902,16 @@ const queueService = appContext.register('queue', new QueueService({
 }));
 queueService.start(5000);
 new (require('./src/routes/QueueRoutes').QueueRoutes)(appContext).mount(app);
+// Cihaz testi: TV'de test videoları açılır, açtığı biçimler kaydedilir (dönüştürme yerine kopyalama)
+const { DeviceProfileService } = require('./src/services/DeviceProfileService');
+appContext.register('deviceProfile', new DeviceProfileService({
+    tv: tvService, playback: playbackService, config: ConfigManager, logger: Logger, port: PORT,
+    workDir: path.join(require('os').tmpdir(), 'sungate-cihaz-testi'),
+    runFfmpeg: (args) => new Promise((resolve, reject) => {
+        require('child_process').execFile('ffmpeg', args, { windowsHide: true, timeout: 120000 }, (err, so, se) => (err ? reject(new Error(String(se || err.message).trim().split('\n').pop())) : resolve()));
+    })
+}));
+new (require('./src/routes/ProfileRoutes').ProfileRoutes)(appContext).mount(app);
 appContext.register('subSync', new SubSyncService({ playback: playbackService, cast: castService, analyzer: SubSync, logger: Logger }));
 
 // ═══════════════════════════════════════════════
