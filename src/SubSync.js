@@ -297,6 +297,10 @@ async function analyze(src, subtitleFile, { duration = 0, onProgress } = {}) {
     const speech = windows.map(w => ({ start: w.start, speech: voiceActivity(frameEnergy(w.pcm), fraction) }));
     const r = align(speech, cues, { duration });
     if (!r) throw Object.assign(new Error('Hizalama için yeterli ses okunamadı.'), { code: 'SUBSYNC_NO_AUDIO' });
+    // Ses ayrı listedeyse ve görüntüyle arasındaki başlangıç farkı dönüştürmede kaydırıldıysa (audioOffset)
+    // altyazı da aynı kadar kaydırılır: hizalama sesin kendi zamanına göre bulundu.
+    const aOff = src.audio ? Number(src.audioOffset) || 0 : 0;
+    if (aOff) r.offset = Math.round((r.offset + aOff) * 1000) / 1000;
     r.cues = cues.length;
     return r;
 }

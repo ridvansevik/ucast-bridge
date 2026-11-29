@@ -186,6 +186,14 @@ class DirectSource extends SourceResolver {
                 referer,
                 title: title || 'SunGate Video'
             };
+            // Ayrı görüntü/ses listeleri farklı anda başlıyorsa (ör. görüntü 10.6, ses 10.0 sn) ses o kadar kayar: fark ölçülür
+            if (!isLive && isRemote && proxyData.audio && proxyData.audioIsHls && this.env.MediaInfo.listStartGap) {
+                const gap = await this.env.MediaInfo.listStartGap(proxyData.video, proxyData.audio, { referer });
+                if (gap) {
+                    proxyData.audioOffset = gap;
+                    Logger.info('SERVER', `🔊 Ses listesi görüntüden ${Math.abs(gap).toFixed(2)} sn farklı başlıyor; ses buna göre kaydırıldı.`);
+                }
+            }
             // Film / dizi sitesinin HLS'i: FFmpeg siteye aracı üzerinden gider. Site "çok fazla istek" (429)
             // derse aracı bekleyip yeniden dener; FFmpeg kendi başına beklemeden deneyip parçayı atlıyordu.
             // Sunucunun ön kontrolü siteye ulaşamadıysa (çoğu zaman Cloudflare 403) aracı da ulaşamaz: FFmpeg doğrudan gider
@@ -194,7 +202,7 @@ class DirectSource extends SourceResolver {
                 if (proxyData.audio && proxyData.audioIsHls && /^https?:\/\//i.test(proxyData.audio)) proxyData.audio = this.env.hlsRelay.wrap(proxyData.audio, { referer, title });
             }
             syncSource = {
-                input: proxyData.video, audio: proxyData.audio, referer: proxyData.referer, isHls: proxyData.isHls,
+                input: proxyData.video, audio: proxyData.audio, audioOffset: proxyData.audioOffset, referer: proxyData.referer, isHls: proxyData.isHls,
                 audioIndex: hasValue(audioIndex) ? Number(audioIndex) : undefined
             };
 

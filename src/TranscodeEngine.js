@@ -391,6 +391,10 @@ class TranscodeEngine {
                 args.push('-extension_picky', '0', '-http_persistent', '0');
                 if (!data.audio.includes('m3u8')) args.push('-f', 'hls');
             }
+            // Ayrı görüntü/ses listeleri farklı zamanda başlıyorsa (ör. görüntü 10.6, ses 10.0) FFmpeg her girdiyi kendi
+            // başlangıcından sayar ve aradaki fark kaybolur: ses o kadar kayar. Fark ses girdisine geri eklenir.
+            const aOff = Number(data.audioOffset);
+            if (Number.isFinite(aOff) && aOff !== 0) args.push('-itsoffset', String(aOff));
             args.push('-i', data.audio, '-map', '0:v:0', '-map', '1:a:0');
         } else {
             // Ses ve görüntü tek dosyada.

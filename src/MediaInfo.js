@@ -381,21 +381,49 @@ async function thumbnail(file, t, { full = false } = {}) {
 }
 
 /**
- * Uzak HLS listesinin toplam süresi (sn) — FFmpeg'in kendisiyle okunur (bazı siteler sunucunun
- * isteğini reddedip FFmpeg'inkini kabul ediyor). Canlı yayın / okunamazsa 0. Sadece liste ve ilk parça istenir.
+ * Uzak HLS listesinin format bilgisi (ffprobe format=<entries>) — FFmpeg'in kendisiyle okunur.
+ * Okunamazsa boş nesne.
  */
-function remoteDuration(url, { referer = '', isHls = true, timeoutMs = 15000 } = {}) {
+function remoteFormat(url, entries, { referer = '', isHls = true, timeoutMs = 15000 } = {}) {
     const base = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36', 'Accept': '*/*' };
     if (referer) { base.Referer = String(referer).replace(/[\r\n]/g, ''); try { base.Origin = new URL(referer).origin; } catch (e) { /* geçersiz */ } }
     const args = ['-v', 'error', '-headers', MediaHeaders.toFfmpeg(MediaHeaders.merge(base, url)), '-rw_timeout', '10000000'];
     if (isHls) args.push('-extension_picky', '0', '-http_persistent', '0', ...(/m3u8/i.test(url) ? [] : ['-f', 'hls']));
-    args.push('-show_entries', 'format=duration', '-of', 'csv=p=0', url);
+    args.push('-show_entries', `format=${entries}`, '-of', 'json', url);
     return new Promise((resolve) => {
         execFile('ffprobe', args, { timeout: timeoutMs, windowsHide: true }, (err, stdout) => {
-            const d = Number(String(stdout || '').trim());
-            resolve(!err && Number.isFinite(d) && d > 0 ? d : 0);
+            if (err) return resolve({});
+            try { resolve(JSON.parse(String(stdout)).format || {}); } catch (e) { resolve({}); }
         });
     });
+}
+
+/**
+ * Uzak HLS listesinin toplam süresi (sn) — FFmpeg'in kendisiyle okunur (bazı siteler sunucunun
+ * isteğini reddedip FFmpeg'inkini kabul ediyor). Canlı yayın / okunamazsa 0. Sadece liste ve ilk parça istenir.
+ */
+async function remoteDuration(url, opts = {}) {
+    const d = Number((await remoteFormat(url, 'duration', opts)).duration);
+    return Number.isFinite(d) && d > 0 ? d : 0;
+}
+
+/** Uzak HLS listesinin ilk zaman damgası (sn); okunamazsa null */
+async function remoteStart(url, opts = {}) {
+    const v = (await remoteFormat(url, 'start_time', opts)).start_time;
+    const s = Number(v);
+    return v !== undefined && Number.isFinite(s) ? s : null;
+}
+
+/**
+ * Ayrı görüntü ve ses listelerinin başlangıç farkı (sn, ses − görüntü). FFmpeg her girdiyi kendi başlangıcından
+ * saydığı için bu fark kaybolur ve ses o kadar kayar; dönüştürmede ses girdisine geri eklenir (-itsoffset).
+ * Fark çok küçükse (< 40 ms) ya da akla yatmayacak kadar büyükse (> 5 sn, liste hatası) 0.
+ */
+async function listStartGap(videoUrl, audioUrl, opts = {}) {
+    const [v, a] = await Promise.all([remoteStart(videoUrl, opts), remoteStart(audioUrl, opts)]);
+    if (v === null || a === null) return 0;
+    const gap = Math.round((a - v) * 1000) / 1000;
+    return Math.abs(gap) >= 0.04 && Math.abs(gap) <= 5 ? gap : 0;
 }
 
 /** Dosyanın HDR bilgisi (dönüştürmede renk çevirme için): { transfer, peak } ya da null */
@@ -404,4 +432,4 @@ function hdrOf(video) {
     return transfer ? { transfer, peak: HdrTonemap.peakOf(video) } : null;
 }
 
-module.exports = { probe, thumbnail, hdrOf, remoteDuration, probeErrorText, moovAtEnd, keyframes, parseKeyframes, remoteCopyOk, summarize, planLocal, rankSubtitles, nearbySubtitles, extractTextSubtitle, langName, SUB_EXTS };
+module.exports = { probe, thumbnail, hdrOf, remoteDuration, remoteStart, listStartGap, probeErrorText, moovAtEnd, keyframes, parseKeyframes, remoteCopyOk, summarize, planLocal, rankSubtitles, nearbySubtitles, extractTextSubtitle, langName, SUB_EXTS };
