@@ -16,6 +16,7 @@ const fs = require('fs');
 const Logger = require('./Logger');
 const MediaHeaders = require('./MediaHeaders');
 const HdrTonemap = require('./HdrTonemap');
+const { HlsRelay } = require('./HlsRelay');
 const os = require('os');
 const ConfigManager = require('./ConfigManager');
 
@@ -342,13 +343,16 @@ class TranscodeEngine {
             try { hdr.Origin = new URL(data.referer).origin; } catch (e) { }
         }
         // Tarayıcı eklentisinin bildirdiği gerçek başlıklar (oturum çerezi vb.) varsayılanların yerine geçer
-        const browserHeaders = MediaHeaders.toFfmpeg(isHttp(data.video) ? MediaHeaders.merge(hdr, data.video) : hdr);
+        // Film aracısına (127.0.0.1/relay) sitenin Referer/Origin/çerezi gönderilmez: aracı siteye giderken kendisi ekler.
+        // (Origin başlığı olan istek sunucunun "başka siteden gelen istek" korumasına takılıyordu.)
+        const headersFor = (url) => (HlsRelay.isRelayUrl(url) ? { 'User-Agent': hdr['User-Agent'] } : MediaHeaders.merge(hdr, url));
+        const browserHeaders = MediaHeaders.toFfmpeg(isHttp(data.video) ? headersFor(data.video) : hdr);
 
         // Eğer video bir ağ akışı ise kopmaları önlemek için reconnect ekle ve HTTP başlıklarını bas
         if (isHttp(data.video)) {
             args.push(
                 '-headers', browserHeaders,
-                '-rw_timeout', '15000000', // 15 saniye zaman aşımı
+                '-rw_timeout', HlsRelay.isRelayUrl(data.video) ? '75000000' : '15000000', // 15 sn; film aracısında 75 sn (aracı bekleyip yeniden dener)
                 '-reconnect', '1', 
                 '-reconnect_streamed', '1', 
                 '-reconnect_delay_max', '5'
@@ -375,8 +379,8 @@ class TranscodeEngine {
             if (isHttp(data.audio)) {
                 // Ses başka bir sunucudaysa o adrese ait çerez/Referer kullanılır
                 args.push(
-                    '-headers', MediaHeaders.toFfmpeg(MediaHeaders.merge(hdr, data.audio)),
-                    '-rw_timeout', '15000000', // 15 saniye zaman aşımı
+                    '-headers', MediaHeaders.toFfmpeg(headersFor(data.audio)),
+                    '-rw_timeout', HlsRelay.isRelayUrl(data.audio) ? '75000000' : '15000000', // 15 sn; film aracısında 75 sn
                     '-reconnect', '1', 
                     '-reconnect_streamed', '1', 
                     '-reconnect_delay_max', '5'

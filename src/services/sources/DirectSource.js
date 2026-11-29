@@ -176,6 +176,12 @@ class DirectSource extends SourceResolver {
                 referer,
                 title: title || 'SunGate Video'
             };
+            // Film / dizi sitesinin HLS'i: FFmpeg siteye aracı üzerinden gider. Site "çok fazla istek" (429)
+            // derse aracı bekleyip yeniden dener; FFmpeg kendi başına beklemeden deneyip parçayı atlıyordu.
+            if (!isLive && isRemote && this.env.hlsRelay) {
+                if (proxyData.isHls) proxyData.video = this.env.hlsRelay.wrap(proxyData.video, { referer, title });
+                if (proxyData.audio && proxyData.audioIsHls && /^https?:\/\//i.test(proxyData.audio)) proxyData.audio = this.env.hlsRelay.wrap(proxyData.audio, { referer, title });
+            }
             syncSource = {
                 input: proxyData.video, audio: proxyData.audio, referer: proxyData.referer, isHls: proxyData.isHls,
                 audioIndex: hasValue(audioIndex) ? Number(audioIndex) : undefined

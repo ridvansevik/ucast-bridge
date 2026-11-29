@@ -111,6 +111,8 @@ function qualityParams(q) {
 // ─── Express Kurulumu ───
 const app = express();
 const PORT = process.env.PORT || ConfigManager.get('serverPort');
+// Film sitesi HLS'i FFmpeg'e bu aracıyla verilir: 429'da bekleyip yeniden dener, parça atlanmaz (src/HlsRelay.js)
+const hlsRelay = new (require('./src/HlsRelay').HlsRelay)({ port: PORT, logger: Logger, mediaHeaders: require('./src/MediaHeaders') });
 
 // ─── Bekleme Videosu Oluşturucu ───
 function ensureLoadingVideo() {
@@ -200,7 +202,8 @@ Auth.load();
 // TV'nin (şifre giremeyen cihaz) okuduğu adresler ve giriş sayfası: şifre sorulmaz.
 // Bunlar ya imzalı/rastgele adreslerdir (stream-local, down, media, kayıt) ya da sadece o an
 // TV'ye gönderilen yayını verir (proxy, hls).
-const AUTH_FREE = [/^\/proxy\//, /^\/hls\//, /^\/vod\//, /^\/down\//, /^\/media\//, /^\/api\/stream-local$/, /^\/api\/dvb\/stream\//,
+// /relay/: FFmpeg'in film sitesine aracısı; kendisi sadece bu bilgisayardan gelen isteği kabul eder
+const AUTH_FREE = [/^\/proxy\//, /^\/hls\//, /^\/relay\//, /^\/vod\//, /^\/down\//, /^\/media\//, /^\/api\/stream-local$/, /^\/api\/dvb\/stream\//,
     /^\/api\/torrent\/stream\//, /^\/api\/dvb\/playlist\.m3u$/, /^\/dvb\//, /^\/api\/health$/, /^\/api\/login$/, /^\/giris$/,
     /^\/(app\.js|style\.css|giris\.js|i18n\/(en|i18n)\.js|favicon\.ico|loading\.mp4|manifest\.webmanifest|icon[\w-]*\.(png|svg)|SunGate-Mobil\.apk)$/];
 const SubtitlePrep = require('./src/SubtitlePrep');
@@ -490,6 +493,7 @@ app.post('/api/settings', (req, res) => {
 // ─── Proxy Route Kaydı ───
 proxyManager.registerRoute(app);
 hlsBridge.registerRoutes(app);
+hlsRelay.registerRoutes(app);
 
 // ═══════════════════════════════════════════════
 // API: IPTV — M3U ayrıştırma, kanal kontrolü (src/routes/IptvRoutes.js)
@@ -708,7 +712,7 @@ function explainedError(err, context, logModule = 'SERVER', status = 500) {
 /** Kaynak türleri (src/services/sources/): ortak bağımlılıklarla bir kez kurulur */
 const castSources = (() => {
     const env = {
-        mediaExtractor, videoSniffer, transcodeEngine, proxyManager, hlsBridge, vod: vodService, config: ConfigManager, logger: Logger, port: PORT,
+        mediaExtractor, videoSniffer, transcodeEngine, proxyManager, hlsBridge, hlsRelay, vod: vodService, config: ConfigManager, logger: Logger, port: PORT,
         explainError, explainedError, qualityParams, localFileUrl, fmtClock, isPrivateHost: (h) => VideoSniffer.isPrivateHost(h), HlsTools, MediaInfo,
         deviceCaps
     };

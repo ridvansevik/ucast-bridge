@@ -14,6 +14,7 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const SubtitlePrep = require('./SubtitlePrep');
 const MediaHeaders = require('./MediaHeaders');
+const { HlsRelay } = require('./HlsRelay');
 
 const SR = 8000;              // ses örnekleme (konuşma için yeterli, okuması hızlı)
 const FRAME = 0.05;           // 50 ms dilim
@@ -210,7 +211,8 @@ function readPcm(src, start, dur, timeoutMs = 120000) {
         const args = ['-hide_banner', '-v', 'error', '-nostdin'];
         if (http) {
             const base = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36' };
-            if (src.referer) { base.Referer = src.referer; try { base.Origin = new URL(src.referer).origin; } catch (e) { /* geçersiz */ } }
+            // Film aracısına (127.0.0.1/relay) Referer/Origin gönderilmez: aracı siteye giderken kendisi ekler
+            if (src.referer && !HlsRelay.isRelayUrl(input)) { base.Referer = src.referer; try { base.Origin = new URL(src.referer).origin; } catch (e) { /* geçersiz */ } }
             args.push('-headers', MediaHeaders.toFfmpeg(MediaHeaders.merge(base, input)), '-rw_timeout', '15000000');
             if (src.isHls || /m3u8/i.test(input)) {
                 args.push('-extension_picky', '0', '-http_persistent', '0');
