@@ -15,6 +15,8 @@ const path = require('path');
 const fs = require('fs');
 const Logger = require('./Logger');
 const MediaHeaders = require('./MediaHeaders');
+const HdrTonemap = require('./HdrTonemap');
+const os = require('os');
 const ConfigManager = require('./ConfigManager');
 
 /**
@@ -200,6 +202,20 @@ class TranscodeEngine {
             } catch (e) { TranscodeEngine._readRate = false; }
         }
         return TranscodeEngine._readRate;
+    }
+
+    /** HDR → SDR filtre parçası; renk tablosu yazılamazsa null (renk çevrilmeden devam edilir) */
+    static hdrFilter(hdr) {
+        const transfer = hdr && hdr.transfer;
+        if (transfer !== 'pq' && transfer !== 'hlg') return null;
+        try {
+            const lut = HdrTonemap.cubeFile(path.join(os.tmpdir(), 'sungate-hdr'), transfer, Number(hdr.peak) || 1000);
+            Logger.info('FFMPEG', `HDR (${transfer === 'pq' ? 'HDR10' : 'HLG'}, ${Number(hdr.peak) || 1000} nit) görüntü: renkler SDR'ye çevriliyor.`);
+            return HdrTonemap.filter(lut);
+        } catch (e) {
+            Logger.warn('FFMPEG', `HDR renk tablosu yazılamadı, renkler çevrilmeden gönderiliyor: ${e.message}`);
+            return null;
+        }
     }
 
     /** İstenen encoder çalışmıyorsa CPU'ya (libx264) düşer. */
@@ -396,6 +412,10 @@ class TranscodeEngine {
         const srcFps = Number(data.sourceFps) || 0;
         const fpsFilter = srcFps > 31 ? `,fps=${Math.round((srcFps / 2) * 1000) / 1000}` : '';
         let vfFilter = `${deint}${fpsFilter},` + (data.isFile ? `scale=-2:min(${height}\\,ih)` : `scale=-2:${height}`);
+        // HDR → SDR: ölçeklemeden sonra (tablo 4K'da değil hedef boyutta uygulanır), altyazıdan önce
+        // (altyazı renkleri bozulmasın). Tablo yazılamazsa renk çevrilmeden devam edilir.
+        const hdrVf = !data.videoCopy && data.hdr && TranscodeEngine.hdrFilter(data.hdr);
+        if (hdrVf) vfFilter += `,${hdrVf}`;
         if (data.subtitle) {
             // Altyazı dosya yolunu mutlak path'e çevir (FFmpeg göreceli yolları bazen bulamıyor)
             let subFilePath = data.subtitle;

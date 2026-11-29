@@ -1505,6 +1505,7 @@
     "ayarlarda \"her zaman dönüştür\" seçili": "\"always convert\" is selected in settings",
     "görüntü bilgisi okunamadı": "couldn't read video info",
     "dik çekilmiş video döndürülecek": "portrait video will be rotated",
+    "HDR görüntü: renkler TV için çevriliyor": "HDR video: colours are converted for the TV",
     "{0} görüntü": "{0} video",
     "{0} piksel genişlik (TV en fazla 1920)": "{0} pixels wide (TV max 1920)",
     "10 bit / özel renk biçimi": "10-bit / special colour format",

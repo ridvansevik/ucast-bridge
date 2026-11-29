@@ -155,6 +155,8 @@ class DirectSource extends SourceResolver {
                 videoCopy: !!(localPlan && localPlan.mode === 'remux') || this.hlsCopyOk(hlsInfo, localPlan || localSubtitlePath || imageSubIndex !== undefined),
                 isFile: !!localPlan,
                 sourceFps: (localInfo && localInfo.video && localInfo.video.fps) || 0,
+                // HDR dosya: renkler TV'nin anladığı SDR'ye çevrilir (src/HdrTonemap.js)
+                hdr: (localInfo && this.env.MediaInfo.hdrOf) ? this.env.MediaInfo.hdrOf(localInfo.video) : null,
                 dialogBoost,
                 audioDelay,
                 // Seçilen ses parçasının kanal sayısı (5.1'de konuşma orta kanaldan alınır)

@@ -8,6 +8,7 @@
  */
 
 const fs = require('fs');
+const HdrTonemap = require('./HdrTonemap');
 const path = require('path');
 const { execFile, spawn } = require('child_process');
 const TranscodeEngine = require('./TranscodeEngine');
@@ -36,12 +37,19 @@ function summarize(probe) {
         const tags = s.tags || {}, disp = s.disposition || {};
         if (s.codec_type === 'video' && !video && !disp.attached_pic) {
             const [num, den] = String(s.avg_frame_rate || s.r_frame_rate || '0/1').split('/').map(Number);
+            const side = s.side_data_list || [];
+            const pick = (k) => (side.find(d => d[k] !== undefined) || {})[k];
+            const ratio = (x) => { const [a, b] = String(x || '').split('/').map(Number); return b ? a / b : (Number(a) || 0); };
             video = {
                 codec: s.codec_name, width: s.width || 0, height: s.height || 0,
                 pixFmt: s.pix_fmt || '', profile: s.profile || '', level: Number(s.level) || 0,
                 fps: den ? Math.round((num / den) * 1000) / 1000 : 0,
                 // Telefonla dik çekilen videolarda görüntü yan kaydedilip "döndür" bilgisi eklenir
-                rotation: Math.abs(Number(tags.rotate) || Number(((s.side_data_list || []).find(d => d.rotation !== undefined) || {}).rotation) || 0) % 360
+                rotation: Math.abs(Number(tags.rotate) || Number(pick('rotation')) || 0) % 360,
+                // HDR: parlaklık eğrisi (smpte2084 = HDR10, arib-std-b67 = HLG), renk alanı, tepe parlaklık (nit)
+                colorTransfer: s.color_transfer || '', colorPrimaries: s.color_primaries || '',
+                maxCll: Number(pick('max_content')) || 0, masterPeak: Math.round(ratio(pick('max_luminance'))),
+                dvProfile: pick('dv_profile') !== undefined ? Number(pick('dv_profile')) : null
             };
         } else if (s.codec_type === 'audio') {
             audio.push({
@@ -104,6 +112,8 @@ function planLocal(info, o) {
     const videoOk = (h264Ok || hevcOk) && (v.height || 0) <= 1088 && !tooFast && !tooWide;
     // Döndürme bilgisi kopyalamada kaybolur (TV dik videoyu yan gösterir); dönüştürmede FFmpeg düzeltir
     if (videoOk && v.rotation) return { mode: 'transcode', reason: 'dik çekilmiş video döndürülecek' };
+    // HDR görüntü kopyalanırsa (TV HDR göstermez) renkler soluk ve gri görünür: renkleri çevrilerek gider
+    if (videoOk && HdrTonemap.detect(v)) return { mode: 'transcode', reason: 'HDR görüntü: renkler TV için çevriliyor' };
     if (!videoOk) {
         const why = v.codec === 'hevc' && !caps.hevc ? 'H.265 (HEVC) görüntü; Ayarlar › Cihaz testi ile TV\'nin açıp açmadığı denenebilir'
             : v.codec === 'hevc' && tenBit && !caps.hevc10 ? 'H.265 10 bit görüntü'
@@ -161,7 +171,7 @@ function probeErrorText(stderr, err) {
 function probeUncached(file) {
     return new Promise((resolve, reject) => {
         execFile('ffprobe', ['-v', 'error', '-show_entries',
-            'format=duration,format_name:stream=index,codec_type,codec_name,channels,width,height,pix_fmt,profile,level,avg_frame_rate,r_frame_rate:stream_tags=language,title,rotate:stream_side_data=rotation:stream_disposition=default,forced,attached_pic',
+            'format=duration,format_name:stream=index,codec_type,codec_name,channels,width,height,pix_fmt,profile,level,avg_frame_rate,r_frame_rate,color_transfer,color_primaries:stream_tags=language,title,rotate:stream_side_data=rotation,max_content,max_luminance,dv_profile:stream_disposition=default,forced,attached_pic',
             '-show_chapters', '-of', 'json', file], { timeout: 15000, windowsHide: true, maxBuffer: 4 * 1024 * 1024 },
         (err, stdout, stderr) => {
             if (err) return reject(Object.assign(new Error(probeErrorText(String(stderr || ''), err)), { code: 'PROBE_FAILED' }));
@@ -369,4 +379,10 @@ async function thumbnail(file, t, { full = false } = {}) {
     return buf;
 }
 
-module.exports = { probe, thumbnail, probeErrorText, moovAtEnd, keyframes, parseKeyframes, remoteCopyOk, summarize, planLocal, rankSubtitles, nearbySubtitles, extractTextSubtitle, langName, SUB_EXTS };
+/** Dosyanın HDR bilgisi (dönüştürmede renk çevirme için): { transfer, peak } ya da null */
+function hdrOf(video) {
+    const transfer = HdrTonemap.detect(video);
+    return transfer ? { transfer, peak: HdrTonemap.peakOf(video) } : null;
+}
+
+module.exports = { probe, thumbnail, hdrOf, probeErrorText, moovAtEnd, keyframes, parseKeyframes, remoteCopyOk, summarize, planLocal, rankSubtitles, nearbySubtitles, extractTextSubtitle, langName, SUB_EXTS };
