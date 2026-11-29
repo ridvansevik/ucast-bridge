@@ -162,3 +162,16 @@ test('FFmpeg aracı adresinde 75 sn bekler (aracı beklerken pes etmesin), sited
     const direct = e._buildArgs({ video: 'https://a.com/i.m3u8', isHls: true, encoder: 'libx264', height: 720 });
     assert.equal(direct[direct.indexOf('-rw_timeout') + 1], '15000000');
 });
+
+test('film listesi: siteye doğrudan giden HLS daha yavaş okunur (429 riski), aracı ve yerel dosya hızlı', (t) => {
+    if (!TranscodeEngine.supportsReadRate()) return t.skip('FFmpeg -readrate_initial_burst desteklemiyor');
+    const e = new TranscodeEngine();
+    const vod = { pattern: 'C:/x/r1_%05d.ts', list: 'C:/x/r1.csv', readRate: 3, startNumber: 0, offset: 0, times: [] };
+    const rates = (data) => {
+        const a = e._buildArgs({ encoder: 'libx264', height: 720, vod: true, ...data }, vod);
+        return a.map((x, i) => (x === '-readrate' ? `${a[i + 1]}/${a[i + 3]}` : null)).filter(Boolean);
+    };
+    assert.deepEqual(rates({ video: 'https://cdn/stream?id=7', isHls: true, audio: 'https://cdn/tr?id=7', audioIsHls: true }), ['2/10', '2/10']);
+    assert.deepEqual(rates({ video: 'http://127.0.0.1:3000/relay/ab12/list.m3u8?u=x', isHls: true }), ['3/30']);
+    assert.deepEqual(rates({ video: 'C:/film.mkv', isFile: true }), ['3/30']);
+});

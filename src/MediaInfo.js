@@ -12,6 +12,7 @@ const HdrTonemap = require('./HdrTonemap');
 const path = require('path');
 const { execFile, spawn } = require('child_process');
 const TranscodeEngine = require('./TranscodeEngine');
+const MediaHeaders = require('./MediaHeaders');
 
 const SUB_EXTS = new Set(['.srt', '.vtt', '.ass', '.ssa']);
 const IMAGE_SUB_CODECS = new Set(['hdmv_pgs_subtitle', 'dvd_subtitle', 'dvb_subtitle', 'xsub']);
@@ -379,10 +380,28 @@ async function thumbnail(file, t, { full = false } = {}) {
     return buf;
 }
 
+/**
+ * Uzak HLS listesinin toplam süresi (sn) — FFmpeg'in kendisiyle okunur (bazı siteler sunucunun
+ * isteğini reddedip FFmpeg'inkini kabul ediyor). Canlı yayın / okunamazsa 0. Sadece liste ve ilk parça istenir.
+ */
+function remoteDuration(url, { referer = '', isHls = true, timeoutMs = 15000 } = {}) {
+    const base = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36', 'Accept': '*/*' };
+    if (referer) { base.Referer = String(referer).replace(/[\r\n]/g, ''); try { base.Origin = new URL(referer).origin; } catch (e) { /* geçersiz */ } }
+    const args = ['-v', 'error', '-headers', MediaHeaders.toFfmpeg(MediaHeaders.merge(base, url)), '-rw_timeout', '10000000'];
+    if (isHls) args.push('-extension_picky', '0', '-http_persistent', '0', ...(/m3u8/i.test(url) ? [] : ['-f', 'hls']));
+    args.push('-show_entries', 'format=duration', '-of', 'csv=p=0', url);
+    return new Promise((resolve) => {
+        execFile('ffprobe', args, { timeout: timeoutMs, windowsHide: true }, (err, stdout) => {
+            const d = Number(String(stdout || '').trim());
+            resolve(!err && Number.isFinite(d) && d > 0 ? d : 0);
+        });
+    });
+}
+
 /** Dosyanın HDR bilgisi (dönüştürmede renk çevirme için): { transfer, peak } ya da null */
 function hdrOf(video) {
     const transfer = HdrTonemap.detect(video);
     return transfer ? { transfer, peak: HdrTonemap.peakOf(video) } : null;
 }
 
-module.exports = { probe, thumbnail, hdrOf, probeErrorText, moovAtEnd, keyframes, parseKeyframes, remoteCopyOk, summarize, planLocal, rankSubtitles, nearbySubtitles, extractTextSubtitle, langName, SUB_EXTS };
+module.exports = { probe, thumbnail, hdrOf, remoteDuration, probeErrorText, moovAtEnd, keyframes, parseKeyframes, remoteCopyOk, summarize, planLocal, rankSubtitles, nearbySubtitles, extractTextSubtitle, langName, SUB_EXTS };

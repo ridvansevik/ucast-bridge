@@ -205,3 +205,44 @@ test('DirectSource: yerel dosya — doğrudan, kopyalama VOD, bozuk dosya, süre
     assert.strictEqual(job.videoUrl, 'http://10.0.0.2:3999/hls/playlist.m3u8');
     assert.strictEqual(job.vodStarted, null);
 });
+
+test('DirectSource: site sunucuyu reddederse (Cloudflare 403) aracı kullanılmaz; süre listeden okunur, film canlı sanılmaz', async () => {
+    const relay = { wrapped: [], wrap(u) { this.wrapped.push(u); return `http://127.0.0.1:3999/relay/r1/list.m3u8?u=${encodeURIComponent(u)}`; } };
+    const asked = [];
+    const blocked = () => mkEnv({
+        hlsRelay: relay,
+        HlsTools: { resolve: async () => { throw new Error('HTTP 403'); } },
+        MediaInfo: { remoteCopyOk: () => false, remoteDuration: async (u, o) => { asked.push([u, o.referer]); return 9420; } }
+    });
+    // Tarayıcı süre bildirmedi: FFmpeg'le listeden okunur → film listesi (VOD), aracısız
+    let r = blocked();
+    let job = mkJob({ videoUrl: 'https://cdn/stream?id=7', streamType: 'hls', audioUrl: 'https://cdn/tr?id=7', referer: 'https://site/izle', fromBrowser: true });
+    await new DirectSource(r.env).resolve(job);
+    assert.deepStrictEqual(asked, [['https://cdn/stream?id=7', 'https://site/izle']]);
+    assert.strictEqual(r.log.vod.length, 1);
+    assert.strictEqual(job.duration, 9420);
+    assert.strictEqual(job.seekable, true);
+    assert.strictEqual(r.log.vod[0].data.video, 'https://cdn/stream?id=7');
+    assert.strictEqual(r.log.vod[0].data.audio, 'https://cdn/tr?id=7');
+    assert.deepStrictEqual(relay.wrapped, []);
+
+    // Süre okunamadı (canlı yayın): eskisi gibi sürekli akış
+    r = mkEnv({ hlsRelay: relay, HlsTools: { resolve: async () => { throw new Error('HTTP 403'); } }, MediaInfo: { remoteCopyOk: () => false, remoteDuration: async () => 0 } });
+    job = mkJob({ videoUrl: 'https://cdn/canli?id=1', streamType: 'hls', fromBrowser: true });
+    await new DirectSource(r.env).resolve(job);
+    assert.strictEqual(job.seekable, false);
+    assert.strictEqual(r.log.vod.length, 0);
+
+    // Tarayıcı süreyi bildirdiyse sorulmaz
+    asked.length = 0;
+    r = blocked();
+    await new DirectSource(r.env).resolve(mkJob({ videoUrl: 'https://cdn/stream?id=8', streamType: 'hls', duration: 600, fromBrowser: true }));
+    assert.deepStrictEqual(asked, []);
+    assert.strictEqual(r.log.vod.length, 1);
+
+    // Sunucu siteye ulaşabiliyorsa (ön kontrol başarılı) film aracı üzerinden okunur
+    r = mkEnv({ hlsRelay: relay, HlsTools: { resolve: async () => ({ isLive: false, variantUrl: 'https://cdn/v720.m3u8', duration: 5400, chosen: { height: 720 } }) } });
+    await new DirectSource(r.env).resolve(mkJob({ videoUrl: 'https://cdn/master.m3u8', useFfmpeg: true }));
+    assert.match(r.log.vod[0].data.video, /^http:\/\/127\.0\.0\.1:3999\/relay\//);
+    assert.deepStrictEqual(relay.wrapped, ['https://cdn/v720.m3u8']);
+});

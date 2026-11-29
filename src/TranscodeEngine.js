@@ -558,8 +558,12 @@ class TranscodeEngine {
             // Kaynağı gerçek zamanın birkaç katı hızında oku: tüm film bir anda kodlanıp işlemciyi ve
             // diski boşa yormasın (TV sararsa zaten o noktadan yeniden başlanır). İlk 30 sn hızlı.
             if (s.readRate && TranscodeEngine.supportsReadRate()) {
+                // Film sitesine doğrudan (aracısız) giden HLS: site "çok fazla istek" (429) deyince FFmpeg beklemeden
+                // deneyip parçayı atlıyor. Başlangıç hızlı okuması ve okuma hızı düşürülür: siteye daha seyrek istek gider.
+                const directHls = (data.isHls || data.audioIsHls) && [data.video, data.audio].some(u => isHttp(u) && !HlsRelay.isRelayUrl(u));
+                const rate = directHls ? Math.min(Number(s.readRate), 2) : s.readRate;
                 for (let i = args.length - 1; i >= 0; i--) {
-                    if (args[i] === '-i') args.splice(i, 0, '-readrate', String(s.readRate), '-readrate_initial_burst', '30');
+                    if (args[i] === '-i') args.splice(i, 0, '-readrate', String(rate), '-readrate_initial_burst', directHls ? '10' : '30');
                 }
             }
             args.push('-max_muxing_queue_size', '2048', '-output_ts_offset', String(s.offset || 0),

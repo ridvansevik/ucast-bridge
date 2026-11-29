@@ -82,11 +82,21 @@ class DirectSource extends SourceResolver {
         // Ayrı ses listesi sadece HLS yayınlarında anlamlı
         if (!hlsInfo && !(looksHls && isRemote)) audioUrl = '';
         else if (!hlsInfo && audioUrl) Logger.info('SERVER', '🔊 Seçilen ses dili ayrı listeden eklenecek.');
+        // Liste incelenemedi (site sunucuyu reddetti) ve tarayıcı süre bildirmedi: süreyi FFmpeg'le listeden oku.
+        // Film listelerinde toplam süre yazar, canlı yayında yazmaz. Bu olmadan film "canlı yayın" sanılıp sarılamayan,
+        // sesi görüntüden önce gelebilen sürekli akışla gönderiliyordu.
+        if (!hlsInfo && isRemote && looksHls && !(Number(duration) > 0) && MediaInfo.remoteDuration) {
+            const d = await MediaInfo.remoteDuration(videoUrl, { referer, isHls: true });
+            if (d > 0) {
+                duration = d;
+                Logger.info('SERVER', `🎞️ Sürenin listeden okunduğu film: ${fmtClock(d)} (canlı yayın değil, her yere sarılabilir).`);
+            }
+        }
         // Canlı mı? HLS incelemesi söylüyorsa onu kullan; değilse dosya uzantısı olmayan uzak akışları (IPTV .ts) canlı say
         const isLive = hlsInfo ? hlsInfo.isLive
             : streamType === 'file' ? false
             // Liste incelenemedi ama tarayıcı videonun süresini bildirdi: film/dizi, canlı değil
-            : streamType === 'hls' && Number(duration) > 0 ? false
+            : looksHls && Number(duration) > 0 ? false
             : isRemote && !FILE_EXT.test(videoUrl);
         if (isLive && isRemote) job.recordSource = videoUrl; // henüz TV adresine çevrilmedi: asıl yayın
         job.seekable = !isLive;
@@ -178,7 +188,8 @@ class DirectSource extends SourceResolver {
             };
             // Film / dizi sitesinin HLS'i: FFmpeg siteye aracı üzerinden gider. Site "çok fazla istek" (429)
             // derse aracı bekleyip yeniden dener; FFmpeg kendi başına beklemeden deneyip parçayı atlıyordu.
-            if (!isLive && isRemote && this.env.hlsRelay) {
+            // Sunucunun ön kontrolü siteye ulaşamadıysa (çoğu zaman Cloudflare 403) aracı da ulaşamaz: FFmpeg doğrudan gider
+            if (!isLive && isRemote && hlsInfo && this.env.hlsRelay) {
                 if (proxyData.isHls) proxyData.video = this.env.hlsRelay.wrap(proxyData.video, { referer, title });
                 if (proxyData.audio && proxyData.audioIsHls && /^https?:\/\//i.test(proxyData.audio)) proxyData.audio = this.env.hlsRelay.wrap(proxyData.audio, { referer, title });
             }
