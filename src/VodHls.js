@@ -23,7 +23,12 @@ const SEGMENT_SEC = 6;
 const LOOKAHEAD = 4;          // çalışan FFmpeg'in bu kadar parça ilerisi istenirse beklenir, yeniden başlatılmaz
 const KEEP_BEHIND = 60;       // izlenen yerin 6 dakika gerisindeki parçalar silinir (disk dolmasın)
 const WAIT_MS = 60000;
-const IDLE_MS = 180000;       // 3 dk parça istenmezse kodlayıcı durdurulur        // bir parçanın hazırlanması için en fazla bekleme
+const IDLE_MS = 180000;       // 3 dk parça istenmezse kodlayıcı durdurulur
+// Site bir parçayı vermeyince (çoğu zaman 429) FFmpeg ~11 kez beklemeden deneyip o parçayı atlıyor ve boşluğu
+// donmuş kareyle dolduruyor: film ileri sıçrıyor. Bu satır görülünce kodlayıcı durdurulur, beklenip o noktadan
+// yeniden başlatılır. Aynı yerde en fazla 3 deneme (artan bekleme); sonra atlanır.
+const SKIP_RE = /failed too many times, skipping/i;
+const REPAIR_WAIT_MS = [6000, 12000, 20000];
 
 /**
  * Parça başlangıç saniyeleri (saf fonksiyon: test edilebilir).
@@ -81,6 +86,8 @@ class VodSession {
      * @param {number[]|null} [o.keyframes] - görüntü kopyalanıyorsa anahtar kareler
      * @param {number} [o.startTime] - başlangıç dakikası (sn)
      * @param {(sec: number) => void} [o.onSeek] - TV kendi kumandasıyla sarınca çağrılır
+     * @param {() => { waits: number, recovered: number, failed: number }} [o.relayStats] - film aracısının sayaçları (özet için)
+     * @param {number[]} [o.repairWaitMs] - atlanan parçanın yeniden denemeden önceki beklemeleri (testte kısaltılır)
      */
     constructor(o) {
         this.id = crypto.randomBytes(6).toString('hex');
@@ -101,6 +108,16 @@ class VodSession {
         this.lastReq = -1;
         this.closed = false;
         this.lastReqAt = Date.now();
+        // Atlanan parçanın yeniden denenmesi: bu parçadan itibaren holdUntil'e kadar kodlayıcı başlatılmaz
+        this.repairs = new Map();     // parça → deneme sayısı
+        this.repairWaitMs = o.repairWaitMs || REPAIR_WAIT_MS;
+        this.holdUntil = 0;
+        this.holdFrom = Infinity;
+        this._resume = null;
+        // Film sonu özeti için sayaçlar
+        this.stats = { served: new Set(), seeks: 0, skips: 0, repaired: 0, lost: 0, crashes: 0 };
+        this.relayStats = o.relayStats || null;
+        this.relayAt = this.relayStats ? { ...this.relayStats() } : null;
         // TV uzun süre parça istemezse (duraklatıldı / kapatıldı) kodlayıcı boşa çalışmasın.
         // Devam edince sıradaki parça istenir ve kodlayıcı oradan yeniden başlar.
         this._idle = setInterval(() => {
@@ -141,9 +158,66 @@ class VodSession {
             const m = /_(\d+)\.ts,/.exec(line);
             if (!m) continue;
             const i = Number(m[1]);
+            // Atlama yakalandıktan sonra bu kodlayıcının ürettiği parçalar boşluk içerebilir: kullanılmaz
+            if (run.cutFrom !== undefined && i >= run.cutFrom) continue;
             if (!this.done.has(i)) this.done.set(i, path.join(this.dir, line.split(',')[0]));
             if (i + 1 > run.next) run.next = i + 1;
         }
+        // Yeniden deneme o noktayı atlamadan geçtiyse
+        if (run.repairOf !== undefined && !run.repairCounted && (run.next > run.repairOf + 3 || run.next >= this.count)) {
+            run.repairCounted = true;
+            this.stats.repaired++;
+            Logger.success('VOD', `✅ ${fmt(this.starts[run.repairOf])} civarındaki parça bu sefer alındı; film atlamadan sürüyor.`);
+        }
+    }
+
+    /** Bu parçanın yakınında (±3) daha önce kaç kez yeniden denendi */
+    _repairCount(i) {
+        let n = 0;
+        for (const [k, c] of this.repairs) if (Math.abs(k - i) <= 3) n = Math.max(n, c);
+        return n;
+    }
+
+    /** Kodlayıcı bu parçayı şu an yeniden deneme beklemesinde mi (başlatılmamalı) */
+    _held(i) {
+        return Date.now() < this.holdUntil && i >= this.holdFrom;
+    }
+
+    /**
+     * FFmpeg sitenin vermediği bir parçayı atladı. Boşluk, okunan yerin hemen ilerisindedir: henüz bitmemiş
+     * ilk parçada (bir öncekini de garanti için). Kodlayıcı durdurulur, o parçalar atılır, beklenip
+     * oradan yeniden başlatılır.
+     */
+    _onSkip(run) {
+        if (run !== this.run || run.exited || run.cutFrom !== undefined || this.closed) return;
+        this._scan(run);
+        const k = Math.max(run.start, run.next - 1);
+        const tries = this._repairCount(k) + 1;
+        if (tries === 1) this.stats.skips++;   // aynı yerin yeniden denemeleri tek sayılır
+        if (tries > this.repairWaitMs.length) {
+            this.stats.lost++;
+            run.repairCounted = true;          // bu kodlayıcı o yeri artık "alındı" saymasın
+            this.repairs.set(k, tries);
+            Logger.warn('VOD', `Site ${fmt(this.starts[k])} civarındaki parçayı ${this.repairWaitMs.length} denemede de vermedi; o birkaç saniye atlanıyor.`);
+            return;
+        }
+        this.repairs.set(k, tries);
+        const wait = this.repairWaitMs[tries - 1];
+        run.cutFrom = k;
+        for (const i of [...this.done.keys()]) {
+            if (i >= k && path.basename(this.done.get(i)).startsWith(`r${run.no}_`)) this.done.delete(i);
+        }
+        this.holdUntil = Date.now() + wait;
+        this.holdFrom = k;
+        Logger.warn('VOD', `⏸️ Site ${fmt(this.starts[k])} civarındaki parçayı vermedi (çok fazla istek olabilir); ${wait / 1000} sn sonra o noktadan yeniden denenecek, film atlamayacak.`);
+        this._stopRun();
+        clearTimeout(this._resume);
+        this._resume = setTimeout(() => {
+            this._resume = null;
+            if (this.closed || (this.run && !this.run.exited)) return; // TV bu arada başka yere sardı
+            this._startRun(k, { repair: true });
+        }, wait);
+        if (this._resume.unref) this._resume.unref();
     }
 
     _inWindow(i) {
@@ -172,8 +246,12 @@ class VodSession {
         } else cleanup();
     }
 
-    _startRun(i) {
+    /** @param {number} i @param {{ repair?: boolean }} [o] - repair: atlanan parçanın yeniden denenmesi */
+    _startRun(i, { repair = false } = {}) {
         this._stopRun();
+        // Kodlayıcı yeniden başladı (bekleme bitti ya da TV başka yere sardı): bekletme kalkar
+        this.holdUntil = 0;
+        this.holdFrom = Infinity;
         const no = ++this.runNo;
         const start = this.starts[i];
         // Kopyalamada FFmpeg, verilen saniyeden biraz ÖNCEKİ anahtar kareye gider; 0,2 sn ileri
@@ -201,23 +279,32 @@ class VodSession {
             Logger.error('VOD', TE._describeSpawnError(err));
         });
         proc.stderr.on('data', TE._watchStderr('Film'));
+        if (repair) run.repairOf = i;
+        let tail = '';
+        proc.stderr.on('data', (c) => {
+            const text = tail + c;
+            tail = text.slice(-200);
+            if (SKIP_RE.test(text)) { tail = ''; this._onSkip(run); }
+        });
         proc.on('close', (code) => {
             TE._activeProcesses.delete(proc);
             run.code = code;
             this._scan(run);
             run.exited = true;
             if (code !== 0 && code !== 255 && code !== null && this.run === run) {
+                this.stats.crashes++;
                 Logger.warn('VOD', `Film kodlayıcısı ${i}. parçadan başladıktan sonra kapandı (${TE._describeExit(code)}).`);
             }
         });
-        if (i !== this.first || no > 1) Logger.info('VOD', `⏩ TV ${fmt(start)} noktasına sardı; film oradan hazırlanıyor.`);
+        if (repair) Logger.info('VOD', `🔁 Film ${fmt(start)} noktasından yeniden hazırlanıyor.`);
+        else if (i !== this.first || no > 1) Logger.info('VOD', `⏩ TV ${fmt(start)} noktasına sardı; film oradan hazırlanıyor.`);
     }
 
     /** TV sırayla değil de uzak bir parça istediyse kumandadan sarmıştır */
     _noteRequest(i) {
         const last = this.lastReq;
         // Sıradaki parça (veya aynı parçanın yeniden denenmesi) normal; uzak bir parça = sarma
-        if (last !== -1 && (i < last - 1 || i > last + 3)) this.onSeek(this.starts[i]);
+        if (last !== -1 && (i < last - 1 || i > last + 3)) { this.stats.seeks++; this.onSeek(this.starts[i]); }
         if (last === -1 || i > last || i < last - 1) this.lastReq = i;
     }
 
@@ -245,22 +332,26 @@ class VodSession {
             return f && fs.existsSync(f) ? f : null;
         };
         let f = ready();
-        if (f) { this._prune(i); this._ensureAhead(i); return f; }
+        if (f) { this._prune(i); this._ensureAhead(i); this.stats.served.add(i); return f; }
 
         const gen = ++this.reqGen;
-        if (!this._inWindow(i)) this._startRun(i);
-        const deadline = Date.now() + WAIT_MS;
+        // Atlanan parça yeniden denenmeyi bekliyorsa kodlayıcı hemen başlatılmaz (site soğusun)
+        if (!this._inWindow(i) && !this._held(i) && !this._resume) this._startRun(i);
+        const deadline = Date.now() + WAIT_MS + (this._held(i) ? this.holdUntil - Date.now() : 0);
         let restarted = false;
         while (!this.closed && Date.now() < deadline) {
             await new Promise(r => setTimeout(r, 200));
             this._scan();
             f = ready();
-            if (f) { this._prune(i); return f; }
+            if (f) { this._prune(i); this.stats.served.add(i); return f; }
             if (!this._inWindow(i)) {
                 // Daha yeni bir istek FFmpeg'i başka yere taşıdıysa bu eski istek beklemesin
                 if (gen !== this.reqGen) return null;
+                // Bekleme sürüyor ya da bitip yeniden deneme başlamak üzere: o başlatır
+                if (this._held(i) || this._resume) continue;
                 const r = this.run;
-                if (r && r.exited && r.code !== 0 && restarted) return null; // aynı yerde ikinci kez çöktü
+                // Atlama yüzünden durdurulan kodlayıcı çökmüş sayılmaz
+                if (r && r.exited && r.code !== 0 && restarted && r.cutFrom === undefined) return null; // aynı yerde ikinci kez çöktü
                 if (r && r.exited && r.code === 0 && i >= r.next) return null; // film bitti, parça yok
                 restarted = true;
                 this._startRun(i);
@@ -272,16 +363,42 @@ class VodSession {
     /** Hazır parça veriliyorsa ama kodlayıcı durmuşsa (ör. sarıp geri dönülünce) önden üretmeyi sürdür */
     _ensureAhead(i) {
         const want = i + 1;
-        if (want >= this.count || this.done.has(want) || this._inWindow(want)) return;
+        if (want >= this.count || this.done.has(want) || this._inWindow(want) || this._held(want)) return;
         if (this.run && !this.run.exited) return; // başka bölgeyi üretiyor; o parça istenince gelinir
         this._startRun(want);
+    }
+
+    /**
+     * Film bitince / durdurulunca Günlük'e yazılan özet satırları. TV birkaç parçadan azını aldıysa boş.
+     * @returns {string[]}
+     */
+    summary() {
+        const st = this.stats;
+        if (st.served.size < 3) return [];
+        let sent = 0;
+        for (const i of st.served) sent += (i + 1 < this.count ? this.starts[i + 1] : this.duration) - this.starts[i];
+        const lines = [`📋 Film özeti: TV'ye ${fmt(sent)} gönderildi, TV ${st.seeks} kez sardı.`];
+        if (st.skips) lines.push(`📋 Site ${st.skips} kez film parçası vermedi: ${st.repaired} tanesi yeniden denenerek alındı, ${st.lost} tanesi atlandı.`);
+        const r = this.relayStats ? this.relayStats() : null;
+        if (r && this.relayAt) {
+            const waits = r.waits - this.relayAt.waits, recovered = r.recovered - this.relayAt.recovered, failed = r.failed - this.relayAt.failed;
+            if (waits > 0) lines.push(`📋 Aracı siteyi ${waits} kez bekledi; ${recovered} parça bekledikten sonra alındı, ${failed} parça alınamadı.`);
+        }
+        const aOff = Number(this.data.audioOffset);
+        if (this.data.audio && aOff) lines.push(`📋 Ses ayrı listedeydi ve görüntüye göre ${Math.abs(aOff).toFixed(2)} sn kaydırıldı.`);
+        if (this.data.hdr) lines.push('📋 HDR görüntü TV için SDR renklere çevrildi.');
+        if (st.crashes) lines.push(`📋 Film kodlayıcısı ${st.crashes} kez beklenmedik şekilde kapandı ve yeniden başlatıldı.`);
+        if (!st.lost && !st.crashes && !(r && this.relayAt && r.failed > this.relayAt.failed)) lines.push('📋 Atlanan parça olmadı.');
+        return lines;
     }
 
     stop() {
         if (this.closed) return;
         this.closed = true;
         clearInterval(this._idle);
+        clearTimeout(this._resume);
         this._stopRun();
+        try { for (const line of this.summary()) Logger.info('VOD', line); } catch (e) { /* özet yazılamadı: önemsiz */ }
         // Süreç kapanınca dosyalar serbest kalır; biraz bekleyip klasörü sil
         setTimeout(() => { try { fs.rmSync(this.dir, { recursive: true, force: true }); } catch (e) { } }, 1500);
     }

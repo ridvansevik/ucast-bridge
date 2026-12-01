@@ -684,6 +684,7 @@ app.get('/hls/:segment', (req, res) => {
 const vodService = appContext.register('vod', new VodService({
     Session: VodSession, engine: transcodeEngine, port: PORT, logger: Logger,
     keyframes: (file) => MediaInfo.keyframes(file),
+    relayStats: () => hlsRelay.stats,
     // Yeni film başlarken eski HLS / sürekli akış boşa çalışmasın
     beforeStart: () => { transcodeEngine.stopHls(); proxyManager.remove('stream.ts'); },
     // TV kendi kumandasıyla sardı: konum tahmini (kaldığın yer, sonraki bölüm) yeni noktaya taşınsın

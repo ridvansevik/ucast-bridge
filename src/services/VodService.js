@@ -20,10 +20,11 @@ class VodService {
      *   keyframes?: (file: string) => Promise<number[]|null>,
      *   onSeek?: (session: object, sec: number) => void,   TV kendi kumandasıyla sardı
      *   keyframeWaitMs?: number,
+ *   relayStats?: () => { waits: number, recovered: number, failed: number },   film aracısının sayaçları (film sonu özeti)
      *   logger?: object
      * }} deps
      */
-    constructor({ Session, engine, port, beforeStart = () => {}, keyframes = async () => null, onSeek = () => {}, keyframeWaitMs = 4000, logger = console }) {
+    constructor({ Session, engine, port, beforeStart = () => {}, keyframes = async () => null, onSeek = () => {}, keyframeWaitMs = 4000, logger = console, relayStats = null }) {
         this.Session = Session;
         this.engine = engine;
         this.port = port;
@@ -32,6 +33,7 @@ class VodService {
         this.onSeek = onSeek;
         this.keyframeWaitMs = keyframeWaitMs;
         this.logger = logger;
+        this.relayStats = relayStats;
         /** @type {import('../VodHls').VodSession|null} */
         this._session = null;
     }
@@ -88,7 +90,7 @@ class VodService {
         fs.mkdirSync(baseDir, { recursive: true });
         if (typeof this.Session.cleanupDirs === 'function') this.Session.cleanupDirs(baseDir);
         const s = new this.Session({
-            engine: this.engine, data: { ...data, startTime: 0 }, baseDir, duration, keyframes, startTime,
+            engine: this.engine, data: { ...data, startTime: 0 }, baseDir, duration, keyframes, startTime, relayStats: this.relayStats,
             onSeek: (sec) => this.onSeek(s, sec)
         });
         this._session = s;
