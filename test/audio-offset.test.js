@@ -98,16 +98,26 @@ test('MediaInfo.listStartGap: gerçek listelerde ses − görüntü farkı; kü�
             '-hls_segment_filename', path.join(dir, `${name}%02d.ts`), path.join(dir, `${name}.m3u8`)]);
         hls('v', 10.6, 'color=black:s=160x90:r=25:d=4');
         hls('a', 10, 'sine=f=1000:sample_rate=48000:d=4');
+        const hits = {};
         const srv = http.createServer((q, res) => {
-            const f = path.join(dir, path.basename(q.url.split('?')[0]));
+            const name = path.basename(q.url.split('?')[0]);
+            hits[name] = (hits[name] || 0) + 1;
+            const f = path.join(dir, name);
             if (!fs.existsSync(f)) { res.writeHead(404); return res.end(); }
             res.writeHead(200); fs.createReadStream(f).pipe(res);
         });
         await new Promise(ok => srv.listen(0, '127.0.0.1', ok));
         const b = `http://127.0.0.1:${srv.address().port}`;
         try {
-            const gap = await MediaInfo.listStartGap(`${b}/v.m3u8`, `${b}/a.m3u8`, { referer: 'https://site/izle' });
+            // Film açılışındaki sıra: fark önden başlatılır, süre aynı anda sorulur → görüntü listesi bir kez açılır
+            const gapP = MediaInfo.listStartGap(`${b}/v.m3u8`, `${b}/a.m3u8`, { referer: 'https://site/izle' });
+            const dur = await MediaInfo.remoteDuration(`${b}/v.m3u8`, { referer: 'https://site/izle', isHls: true });
+            const gap = await gapP;
+            assert.ok(Math.abs(dur - 4) < 0.1, String(dur));
             assert.ok(gap < -0.55 && gap > -0.7, String(gap));
+            assert.strictEqual(hits['v.m3u8'], 1, JSON.stringify(hits));
+            assert.strictEqual(await MediaInfo.listStartGap(`${b}/v.m3u8`, `${b}/a.m3u8`, { referer: 'https://site/izle' }), gap);
+            assert.strictEqual(hits['v.m3u8'], 1);
             assert.strictEqual(await MediaInfo.listStartGap(`${b}/v.m3u8`, `${b}/v.m3u8`), 0);
             assert.strictEqual(await MediaInfo.listStartGap(`${b}/v.m3u8`, `${b}/yok.m3u8`), 0);
         } finally { srv.close(); }

@@ -86,6 +86,8 @@ class DirectSource extends SourceResolver {
         // Film listelerinde toplam süre yazar, canlı yayında yazmaz. Bu olmadan film "canlı yayın" sanılıp sarılamayan,
         // sesi görüntüden önce gelebilen sürekli akışla gönderiliyordu.
         if (!hlsInfo && isRemote && looksHls && !(Number(duration) > 0) && MediaInfo.remoteDuration) {
+            // Ayrı ses listesinin başlangıcı aynı anda okunmaya başlar (aşağıda fark hesaplanırken hazır olur)
+            if (audioUrl && MediaInfo.listStartGap) MediaInfo.listStartGap(videoUrl, audioUrl, { referer }).catch(() => { });
             const d = await MediaInfo.remoteDuration(videoUrl, { referer, isHls: true });
             if (d > 0) {
                 duration = d;
@@ -167,6 +169,8 @@ class DirectSource extends SourceResolver {
                 sourceFps: (localInfo && localInfo.video && localInfo.video.fps) || 0,
                 // HDR dosya: renkler TV'nin anladığı SDR'ye çevrilir (src/HdrTonemap.js)
                 hdr: (localInfo && this.env.MediaInfo.hdrOf) ? this.env.MediaInfo.hdrOf(localInfo.video) : null,
+                // Dosyanın görüntü biçimi: 4K / HEVC ekran kartıyla çözülebilir (TranscodeEngine.gpuDecodeFor)
+                srcVideo: localInfo && localInfo.video ? { codec: localInfo.video.codec, pixFmt: localInfo.video.pixFmt, height: localInfo.video.height } : null,
                 dialogBoost,
                 audioDelay,
                 // Seçilen ses parçasının kanal sayısı (5.1'de konuşma orta kanaldan alınır)

@@ -271,7 +271,7 @@ class VodSession {
         const proc = spawn('ffmpeg', args, { windowsHide: true });
         const TE = this.engine.constructor;
         TE._activeProcesses.add(proc);
-        const run = { no, proc, start: i, next: i, exited: false, code: null, list: path.join(this.dir, `r${no}.csv`) };
+        const run = { no, proc, start: i, next: i, exited: false, code: null, list: path.join(this.dir, `r${no}.csv`), gpu: args.includes('-hwaccel') };
         this.run = run;
         proc.on('error', (err) => {
             TE._activeProcesses.delete(proc);
@@ -293,6 +293,8 @@ class VodSession {
             run.exited = true;
             if (code !== 0 && code !== 255 && code !== null && this.run === run) {
                 this.stats.crashes++;
+                // Ekran kartıyla çözme bu dosyada hiç parça çıkaramadıysa bir daha denenmez: yeniden başlatma işlemciyle olur
+                if (run.gpu && run.next === run.start) TE.noteGpuDecodeFailure();
                 Logger.warn('VOD', `Film kodlayıcısı ${i}. parçadan başladıktan sonra kapandı (${TE._describeExit(code)}).`);
             }
         });

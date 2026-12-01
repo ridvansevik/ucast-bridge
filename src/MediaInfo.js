@@ -384,12 +384,29 @@ async function thumbnail(file, t, { full = false } = {}) {
  * Uzak HLS listesinin format bilgisi (ffprobe format=<entries>) — FFmpeg'in kendisiyle okunur.
  * Okunamazsa boş nesne.
  */
-function remoteFormat(url, entries, { referer = '', isHls = true, timeoutMs = 15000 } = {}) {
+// Aynı listenin süresi ve başlangıcı tek ffprobe ile okunur; sonuç kısa süre saklanır (film açılırken
+// süre ve ses farkı ayrı ayrı soruluyordu: aynı liste iki kez açılıyordu)
+const remoteCache = new Map();
+const REMOTE_TTL_MS = 120000;
+
+function remoteFormat(url, opts = {}) {
+    const key = [url, opts.referer || '', opts.isHls !== false].join(' | ');
+    const hit = remoteCache.get(key);
+    if (hit && Date.now() - hit.at < REMOTE_TTL_MS) return hit.p;
+    const p = probeRemoteFormat(url, opts);
+    remoteCache.set(key, { p, at: Date.now() });
+    // Okunamadıysa saklanmaz: bir sonraki deneme yeniden sorar
+    p.then((f) => { if (!Object.keys(f).length && remoteCache.get(key) && remoteCache.get(key).p === p) remoteCache.delete(key); });
+    while (remoteCache.size > 20) remoteCache.delete(remoteCache.keys().next().value);
+    return p;
+}
+
+function probeRemoteFormat(url, { referer = '', isHls = true, timeoutMs = 15000 } = {}) {
     const base = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36', 'Accept': '*/*' };
     if (referer) { base.Referer = String(referer).replace(/[\r\n]/g, ''); try { base.Origin = new URL(referer).origin; } catch (e) { /* geçersiz */ } }
     const args = ['-v', 'error', '-headers', MediaHeaders.toFfmpeg(MediaHeaders.merge(base, url)), '-rw_timeout', '10000000'];
     if (isHls) args.push('-extension_picky', '0', '-http_persistent', '0', ...(/m3u8/i.test(url) ? [] : ['-f', 'hls']));
-    args.push('-show_entries', `format=${entries}`, '-of', 'json', url);
+    args.push('-show_entries', 'format=duration,start_time', '-of', 'json', url);
     return new Promise((resolve) => {
         execFile('ffprobe', args, { timeout: timeoutMs, windowsHide: true }, (err, stdout) => {
             if (err) return resolve({});
@@ -403,13 +420,13 @@ function remoteFormat(url, entries, { referer = '', isHls = true, timeoutMs = 15
  * isteğini reddedip FFmpeg'inkini kabul ediyor). Canlı yayın / okunamazsa 0. Sadece liste ve ilk parça istenir.
  */
 async function remoteDuration(url, opts = {}) {
-    const d = Number((await remoteFormat(url, 'duration', opts)).duration);
+    const d = Number((await remoteFormat(url, opts)).duration);
     return Number.isFinite(d) && d > 0 ? d : 0;
 }
 
 /** Uzak HLS listesinin ilk zaman damgası (sn); okunamazsa null */
 async function remoteStart(url, opts = {}) {
-    const v = (await remoteFormat(url, 'start_time', opts)).start_time;
+    const v = (await remoteFormat(url, opts)).start_time;
     const s = Number(v);
     return v !== undefined && Number.isFinite(s) ? s : null;
 }

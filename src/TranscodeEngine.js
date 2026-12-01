@@ -50,6 +50,8 @@ class TranscodeEngine {
 
     /** Donanım encoder'larının gerçekten çalışıp çalışmadığı (null = henüz test edilmedi) */
     static _encoderSupport = { nvenc: null, qsv: null };
+    /** NVIDIA ekran kartıyla çözme + küçültme (NVDEC + scale_cuda): null = bilinmiyor, true/false */
+    static _gpuDecode = null;
     static _ffmpegAvailable = null;
 
     /**
@@ -135,6 +137,56 @@ class TranscodeEngine {
      * (ffmpeg -encoders listesi yetmez: nvenc listede olsa da NVIDIA kart yoksa çalışmaz.)
      * @returns {Promise<boolean>}
      */
+    /**
+     * NVIDIA ekran kartıyla çözme denemesi: küçük bir H.264 parçası ekran kartında çözülüp küçültülür
+     * (-hwaccel cuda + scale_cuda + hwdownload). Kart, sürücü ya da FFmpeg desteği yoksa false.
+     * @returns {Promise<boolean>}
+     */
+    static _testGpuDecode() {
+        return new Promise((resolve) => {
+            let enc, dec;
+            try {
+                enc = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=s=320x240:r=25:d=0.4',
+                    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-f', 'h264', 'pipe:1'], { windowsHide: true });
+                dec = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda',
+                    '-f', 'h264', '-i', 'pipe:0', '-vf', 'scale_cuda=-2:120:format=nv12,hwdownload,format=nv12', '-f', 'null', '-'], { windowsHide: true });
+            } catch (e) { return resolve(false); }
+            enc.stdout.pipe(dec.stdin);
+            dec.stdin.on('error', () => { });
+            const timer = setTimeout(() => { killTree(enc); killTree(dec); resolve(false); }, 15000);
+            enc.on('error', () => { clearTimeout(timer); resolve(false); });
+            dec.on('error', () => { clearTimeout(timer); resolve(false); });
+            dec.on('close', (code) => { clearTimeout(timer); resolve(code === 0); });
+        });
+    }
+
+    /**
+     * Bilgisayardaki dosyada görüntü ekran kartıyla mı çözülüp küçültülsün? 4K / HEVC filmde işlemcinin en
+     * ağır işi çözme ve 4K kareyi küçültmektir: ekran kartında ~3 kat hızlı, işlemciye ~5 kat az yük.
+     * Sadece kod çözücünün kesin açtığı biçimler (H.264 / HEVC / VP9, 4:2:0, 8 ya da 10 bit) ve film
+     * (VOD) modu: hata olursa VodHls kodlayıcıyı işlemciyle yeniden başlatır.
+     * @returns {{ fmt: string }|null} fmt: ekran kartından alınan kare biçimi
+     */
+    static gpuDecodeFor(data, height) {
+        const v = data && data.srcVideo;
+        if (TranscodeEngine._gpuDecode !== true || !v || !data.isFile || !data.vod || data.videoCopy) return null;
+        if (data.imageSubIndex !== undefined && data.imageSubIndex !== null && data.imageSubIndex !== '') return null;
+        const pix = String(v.pixFmt || '');
+        const ok = (v.codec === 'h264' && /^yuvj?420p$/.test(pix))
+            || ((v.codec === 'hevc' || v.codec === 'vp9') && /^yuv420p(10le)?$/.test(pix));
+        if (!ok) return null;
+        // 1080p ve altı H.264'ü işlemci zaten rahat çözer; kazanç küçültme ve ağır kodekte
+        if (v.codec === 'h264' && !(Number(v.height) > height)) return null;
+        return { fmt: /10le$/.test(pix) ? 'p010le' : 'nv12' };
+    }
+
+    /** Ekran kartıyla çözme bir dosyada çalışmadıysa: bu açılışta bir daha denenmez */
+    static noteGpuDecodeFailure() {
+        if (TranscodeEngine._gpuDecode === false) return;
+        TranscodeEngine._gpuDecode = false;
+        Logger.warn('FFMPEG', '🎮 Ekran kartıyla çözme bu dosyada çalışmadı; film işlemciyle hazırlanıyor (sunucu yeniden başlayana kadar ekran kartı kullanılmayacak).');
+    }
+
     static _testEncoder(codec) {
         return new Promise((resolve) => {
             let proc;
@@ -172,6 +224,9 @@ class TranscodeEngine {
             TranscodeEngine._testEncoder('h264_qsv')
         ]);
         TranscodeEngine._encoderSupport = { nvenc, qsv };
+        // NVIDIA kartı varsa çözme de denenir (kodlayıcı hangisi seçilirse seçilsin işe yarar)
+        TranscodeEngine._gpuDecode = nvenc ? await TranscodeEngine._testGpuDecode() : false;
+        if (TranscodeEngine._gpuDecode) Logger.info('FFMPEG', '🎮 4K / HEVC dosyalar ekran kartıyla çözülüp küçültülecek (işlemci daha az yorulur).');
         Logger.info('FFMPEG', `🔧 Encoder desteği → NVIDIA (nvenc): ${nvenc ? '✅' : '❌'}, Intel (qsv): ${qsv ? '✅' : '❌'}, CPU (libx264): ${libx ? '✅' : '❌'}`);
         return TranscodeEngine._encoderSupport;
     }
@@ -369,6 +424,9 @@ class TranscodeEngine {
             args.push('-ss', String(data.startTime));
         }
 
+        // 4K / HEVC dosya: ekran kartı çözer, kareler ekran kartında kalır (küçültme de orada yapılır)
+        const gpu = TranscodeEngine.gpuDecodeFor(data, data.height || this.height);
+        if (gpu) args.push('-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda');
         args.push('-i', data.video);
 
         // Ses ayrı dosyadaysa (YouTube) onu da ekle ve map et
@@ -420,6 +478,8 @@ class TranscodeEngine {
         const srcFps = Number(data.sourceFps) || 0;
         const fpsFilter = srcFps > 31 ? `,fps=${Math.round((srcFps / 2) * 1000) / 1000}` : '';
         let vfFilter = `${deint}${fpsFilter},` + (data.isFile ? `scale=-2:min(${height}\\,ih)` : `scale=-2:${height}`);
+        // Ekran kartında küçültülüp hedef boyutta işlemciye alınır (4K kare hiç kopyalanmaz); gerisi aynı
+        if (gpu) vfFilter = `scale_cuda=-2:min(${height}\\,ih):format=${gpu.fmt}:interp_algo=bicubic,hwdownload,format=${gpu.fmt},${deint}${fpsFilter}`;
         // HDR → SDR: ölçeklemeden sonra (tablo 4K'da değil hedef boyutta uygulanır), altyazıdan önce
         // (altyazı renkleri bozulmasın). Tablo yazılamazsa renk çevrilmeden devam edilir.
         const hdrVf = !data.videoCopy && data.hdr && TranscodeEngine.hdrFilter(data.hdr);
