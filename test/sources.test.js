@@ -93,6 +93,33 @@ test('MediaSiteSource: kayıtlı video VOD olur, canlı yayın kaydedilebilir s�
     await assert.rejects(new MediaSiteSource(mkEnv().env).resolve(mkJob()), (e) => e.code === 'WRAPPED_ytdlp');
 });
 
+test('MediaSiteSource: biçimi bilinmeyen canlı yayın (X) okunur, H.264 ise görüntü kopyalanır', async () => {
+    const { remoteCopyOk } = require('../src/MediaInfo');
+    const asked = [];
+    const mk = (fmt, streams) => mkEnv({
+        mediaExtractor: { resolve: async () => ({ video: 'https://pscp/live.m3u8', isLive: true, height: 720, ...streams }) },
+        MediaInfo: { remoteCopyOk, remoteVideoFormat: async (u, o) => { asked.push([u, o.referer]); return fmt; } }
+    });
+    const a = mk({ vcodec: 'avc1.64001F', height: 720, fps: 30 });
+    await new MediaSiteSource(a.env).resolve(mkJob({ referer: 'https://x.com/i/broadcasts/1' }));
+    assert.equal(a.log.pipe[0].data.videoCopy, true);
+    assert.deepEqual(asked, [['https://pscp/live.m3u8', 'https://x.com/i/broadcasts/1']]);
+    // Okunamadı ya da H.264 değil: eskisi gibi dönüştürülür
+    const b = mk({ vcodec: '', height: 0, fps: 0 });
+    await new MediaSiteSource(b.env).resolve(mkJob());
+    assert.equal(b.log.pipe[0].data.videoCopy, undefined);
+    // Seçilen kaliteden (720p) büyük akış kopyalanmaz
+    const d = mk({ vcodec: 'avc1.640028', height: 1080, fps: 30 });
+    await new MediaSiteSource(d.env).resolve(mkJob());
+    assert.equal(d.log.pipe[0].data.videoCopy, undefined);
+    // yt-dlp biçimi zaten biliyorsa (Twitch, YouTube) akış ayrıca okunmaz
+    asked.length = 0;
+    const c = mk({ vcodec: 'x' }, { vcodec: 'avc1.4D401F', fps: 30 });
+    await new MediaSiteSource(c.env).resolve(mkJob());
+    assert.equal(asked.length, 0);
+    assert.equal(c.log.pipe[0].data.videoCopy, true);
+});
+
 test('PageSource: video bulunamazsa 422, bulunan HLS film VOD olur', async () => {
     await assert.rejects(new PageSource(mkEnv().env).resolve(mkJob()), (e) => e instanceof AppError && e.code === 'SNIFF_NOT_FOUND' && e.status === 422);
 

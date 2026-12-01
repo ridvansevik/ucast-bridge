@@ -35,7 +35,7 @@ test('canlı yayın bitti mi: biten liste (ENDLIST) evet; süren canlı liste ve
     if (spawnSync('ffmpeg', ['-version']).status !== 0) return t.skip('FFmpeg yok');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'liveend-'));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-    execFileSync('ffmpeg', ['-hide_banner', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=s=160x90:r=25:d=6', '-c:v', 'libx264',
+    execFileSync('ffmpeg', ['-hide_banner', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=s=160x90:r=25:d=6', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
         '-f', 'hls', '-hls_time', '2', '-hls_list_size', '0', '-hls_segment_filename', path.join(dir, 's%d.ts'), path.join(dir, 'x.m3u8')]);
     const seg = '#EXTINF:2.0,\ns0.ts\n#EXTINF:2.0,\ns1.ts\n';
     const lists = {
@@ -56,4 +56,21 @@ test('canlı yayın bitti mi: biten liste (ENDLIST) evet; süren canlı liste ve
     assert.equal(await TranscodeEngine.liveSourceEnded({ video: `${b}/canli.m3u8` }), false);
     assert.equal(await TranscodeEngine.liveSourceEnded({ video: `${b}/yok.m3u8` }), false);
     assert.equal(await TranscodeEngine.liveSourceEnded({ video: 'C:/dosya.ts' }), false);
+    // yt-dlp'nin bildirmediği görüntü biçimi akışın kendisinden okunur (X canlı yayını)
+    const MediaInfo = require('../src/MediaInfo');
+    const f = await MediaInfo.remoteVideoFormat(`${b}/canli.m3u8`, { referer: 'https://x.com/i/broadcasts/1' });
+    assert.match(f.vcodec, /^avc1.64[0-9A-F]{4}$/);
+    assert.deepEqual([f.height, f.fps], [90, 25]);
+    assert.equal((await MediaInfo.remoteVideoFormat(`${b}/yok.m3u8`)).vcodec, '');
+});
+
+test('ffprobe görüntü bilgisi yt-dlp biçimine çevrilir', () => {
+    const { videoFormatOf, remoteCopyOk } = require('../src/MediaInfo');
+    const x = videoFormatOf({ codec_name: 'h264', profile: 'High', level: 31, height: 720, avg_frame_rate: '30/1' });
+    assert.deepEqual(x, { vcodec: 'avc1.64001F', height: 720, fps: 30 });
+    assert.equal(remoteCopyOk(x), true);
+    assert.equal(videoFormatOf({ codec_name: 'h264', profile: 'Constrained Baseline', level: 30, height: 360, avg_frame_rate: '0/0', r_frame_rate: '25/1' }).vcodec, 'avc1.42001E');
+    assert.equal(videoFormatOf({ codec_name: 'h264', profile: 'High 10', level: 40, height: 1080 }).vcodec, '');
+    assert.equal(videoFormatOf({ codec_name: 'hevc', profile: 'Main', level: 120, height: 1080 }).vcodec, '');
+    assert.deepEqual(videoFormatOf(null), { vcodec: '', height: 0, fps: 0 });
 });
