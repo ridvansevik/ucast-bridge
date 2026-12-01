@@ -52,6 +52,14 @@ class TranscodeEngine {
     static _encoderSupport = { nvenc: null, qsv: null };
     /** NVIDIA ekran kartıyla çözme + küçültme (NVDEC + scale_cuda): null = bilinmiyor, true/false */
     static _gpuDecode = null;
+    /** NVIDIA kodlayıcının yeni nesil kalite ayarları (p5 + hq + uyarlamalı nicemleme) çalışıyor mu */
+    static _nvencHq = null;
+    /**
+     * Film / dosyada NVIDIA kodlayıcı ayarları. Gerçek bir filmde ölçüldü (aynı bant tavanında): eski "fast" + sabit
+     * bit hızına göre 720p'de +0.7 dB, 1080p'de +0.3 dB SSIM; 720p'de x264 veryfast'tan da iyi, işlemci ~1/4.
+     * Bit hızı kalite hedefiyle (cq) belirlenir, tavanı yine maxrate'tir.
+     */
+    static NVENC_HQ = ['-tune', 'hq', '-rc', 'vbr', '-cq', '23', '-spatial_aq', '1', '-temporal_aq', '1', '-rc-lookahead', '20'];
     static _ffmpegAvailable = null;
 
     /**
@@ -187,14 +195,14 @@ class TranscodeEngine {
         Logger.warn('FFMPEG', '🎮 Ekran kartıyla çözme bu dosyada çalışmadı; film işlemciyle hazırlanıyor (sunucu yeniden başlayana kadar ekran kartı kullanılmayacak).');
     }
 
-    static _testEncoder(codec) {
+    static _testEncoder(codec, extra = []) {
         return new Promise((resolve) => {
             let proc;
             try {
                 proc = spawn('ffmpeg', [
                     '-hide_banner', '-loglevel', 'error',
                     '-f', 'lavfi', '-i', 'color=c=black:s=256x256:d=0.1',
-                    '-frames:v', '1', '-c:v', codec, '-f', 'null', '-'
+                    '-frames:v', '1', '-c:v', codec, ...extra, '-f', 'null', '-'
                 ], { windowsHide: true });
             } catch (e) {
                 return resolve(false);
@@ -224,6 +232,8 @@ class TranscodeEngine {
             TranscodeEngine._testEncoder('h264_qsv')
         ]);
         TranscodeEngine._encoderSupport = { nvenc, qsv };
+        // Eski kart / sürücü p1–p7 ön ayarlarını ya da zamansal uyarlamayı bilmeyebilir: o zaman eski ayar kalır
+        TranscodeEngine._nvencHq = nvenc ? await TranscodeEngine._testEncoder('h264_nvenc', ['-preset', 'p5', ...TranscodeEngine.NVENC_HQ, '-b:v', '0']) : false;
         // NVIDIA kartı varsa çözme de denenir (kodlayıcı hangisi seçilirse seçilsin işe yarar)
         TranscodeEngine._gpuDecode = nvenc ? await TranscodeEngine._testGpuDecode() : false;
         if (TranscodeEngine._gpuDecode) Logger.info('FFMPEG', '🎮 4K / HEVC dosyalar ekran kartıyla çözülüp küçültülecek (işlemci daha az yorulur).');
@@ -553,10 +563,12 @@ class TranscodeEngine {
         let hwPreset = preset;
         let useTune = true;
         const encoder = TranscodeEngine.resolveEncoder(data.encoder);
+        // Film / dosya + NVIDIA: yeni nesil kalite ayarları (canlı yayın eski, gecikmesiz ayarla kalır)
+        const nvHq = encoder === 'nvenc' && (data.vod || data.isFile) && TranscodeEngine._nvencHq === true;
 
         if (encoder === 'nvenc') {
             vcodec = 'h264_nvenc';
-            hwPreset = 'fast';
+            hwPreset = nvHq ? 'p5' : 'fast';
             useTune = false;
         } else if (encoder === 'qsv') {
             vcodec = 'h264_qsv';
@@ -573,6 +585,7 @@ class TranscodeEngine {
             args.push('-c:v', 'copy');
         } else {
             args.push('-c:v', vcodec, '-preset', hwPreset);
+            if (nvHq) args.push(...TranscodeEngine.NVENC_HQ);
             // Film / dosya: kalite hedefi crf 21 (varsayılan 23). Bit hızı yine TV'nin tavanını (maxrate) aşamaz;
             // tavanın altında kalan sahnelerde görüntü daha net olur. Canlı yayına dokunulmaz.
             if (vcodec === 'libx264' && (data.vod || data.isFile)) args.push('-crf', '21');
@@ -594,7 +607,8 @@ class TranscodeEngine {
                 // Donanım kodlayıcıları hedef bit hızı verilmezse kendi varsayılanını (2 Mbps) kullanır:
                 // 1080p'de bulanık, 480p'de gereksiz yüksek. Tavanın %75'i hedeflenir.
                 const kbps = parseInt(maxrate, 10) || 2000;
-                args.push('-b:v', `${Math.round(kbps * 0.75)}k`);
+                // (NVIDIA yeni ayarında hedef kalite belirler: -b:v 0)
+                args.push('-b:v', nvHq ? '0' : `${Math.round(kbps * 0.75)}k`);
                 // NVIDIA: B-kare piramidi eski kutu kod çözücülerinde takılmaya yol açabiliyor
                 if (vcodec === 'h264_nvenc') args.push('-b_ref_mode', 'disabled');
             }

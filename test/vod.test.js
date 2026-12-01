@@ -121,3 +121,26 @@ test('kalite: film/dosyada veryfast + crf 21 (tavan yine maxrate), canlı yayın
     const chosen = e._buildArgs({ video: 'C:/f.mkv', isFile: true, encoder: 'libx264', height: 720, preset: 'superfast' });
     assert.equal(chosen[chosen.indexOf('-preset') + 1], 'superfast');
 });
+
+test('NVIDIA kodlayıcı: film/dosyada yeni nesil kalite ayarı (kart destekliyorsa), canlı yayında eski ayar', (t) => {
+    const saved = [TranscodeEngine._nvencHq, TranscodeEngine._encoderSupport.nvenc];
+    t.after(() => { [TranscodeEngine._nvencHq, TranscodeEngine._encoderSupport.nvenc] = saved; });
+    TranscodeEngine._encoderSupport.nvenc = true;
+    const e = new TranscodeEngine();
+    const film = { video: 'C:/f.mkv', isFile: true, vod: true, encoder: 'nvenc', height: 720, maxrate: '2000k', bufsize: '4000k' };
+    const val = (a, k) => a[a.indexOf(k) + 1];
+
+    TranscodeEngine._nvencHq = true;
+    let a = e._buildArgs(film);
+    assert.deepStrictEqual([val(a, '-preset'), val(a, '-tune'), val(a, '-cq'), val(a, '-b:v'), val(a, '-maxrate')], ['p5', 'hq', '23', '0', '2000k']);
+    assert.ok(a.includes('-temporal_aq') && a.includes('-spatial_aq'));
+    assert.equal(val(a, '-b_ref_mode'), 'disabled');
+    assert.equal(a.includes('-crf'), false);                      // crf x264'e özgü
+    // Canlı yayın: gecikmesiz eski ayar
+    a = e._buildArgs({ video: 'http://x/c.m3u8', isLive: true, encoder: 'nvenc', height: 720, maxrate: '2000k' });
+    assert.deepStrictEqual([val(a, '-preset'), val(a, '-b:v'), a.includes('-cq')], ['fast', '1500k', false]);
+    // Kart yeni ayarı desteklemiyorsa eski ayar
+    TranscodeEngine._nvencHq = false;
+    a = e._buildArgs(film);
+    assert.deepStrictEqual([val(a, '-preset'), val(a, '-b:v'), a.includes('-cq')], ['fast', '1500k', false]);
+});
