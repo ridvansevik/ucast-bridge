@@ -26,3 +26,34 @@ test('normal video görüntüsü değişmez; X/Twitter linkleri tanınır', () =
     assert.ok(!m.supports('https://max.com/video'));
     assert.deepEqual(m.cookieArgs(), []); // cookies.txt yoksa parametre eklenmez
 });
+
+test('canlı yayın bitti mi: biten liste (ENDLIST) evet; süren canlı liste ve okunamayan adres hayır', { timeout: 60000 }, async (t) => {
+    const http = require('http');
+    const fs = require('fs');
+    const os = require('os');
+    const { execFileSync, spawnSync } = require('child_process');
+    if (spawnSync('ffmpeg', ['-version']).status !== 0) return t.skip('FFmpeg yok');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'liveend-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    execFileSync('ffmpeg', ['-hide_banner', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=s=160x90:r=25:d=6', '-c:v', 'libx264',
+        '-f', 'hls', '-hls_time', '2', '-hls_list_size', '0', '-hls_segment_filename', path.join(dir, 's%d.ts'), path.join(dir, 'x.m3u8')]);
+    const seg = '#EXTINF:2.0,\ns0.ts\n#EXTINF:2.0,\ns1.ts\n';
+    const lists = {
+        'bitti.m3u8': `#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:0\n${seg}#EXT-X-ENDLIST\n`,
+        'canli.m3u8': `#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:0\n${seg}`
+    };
+    const srv = http.createServer((q, res) => {
+        const b = path.basename(q.url.split('?')[0]);
+        if (lists[b]) { res.writeHead(200); return res.end(lists[b]); }
+        const f = path.join(dir, b);
+        if (!fs.existsSync(f)) { res.writeHead(404); return res.end(); }
+        res.writeHead(200); fs.createReadStream(f).pipe(res);
+    });
+    await new Promise(ok => srv.listen(0, '127.0.0.1', ok));
+    t.after(() => srv.close());
+    const b = `http://127.0.0.1:${srv.address().port}`;
+    assert.equal(await TranscodeEngine.liveSourceEnded({ video: `${b}/bitti.m3u8`, referer: 'https://x.com/i/broadcasts/1' }), true);
+    assert.equal(await TranscodeEngine.liveSourceEnded({ video: `${b}/canli.m3u8` }), false);
+    assert.equal(await TranscodeEngine.liveSourceEnded({ video: `${b}/yok.m3u8` }), false);
+    assert.equal(await TranscodeEngine.liveSourceEnded({ video: 'C:/dosya.ts' }), false);
+});

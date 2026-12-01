@@ -195,6 +195,38 @@ class TranscodeEngine {
         Logger.warn('FFMPEG', '🎮 Ekran kartıyla çözme bu dosyada çalışmadı; film işlemciyle hazırlanıyor (sunucu yeniden başlayana kadar ekran kartı kullanılmayacak).');
     }
 
+    /**
+     * Canlı yayının kaynağı bitti mi? Biten HLS yayınında liste #EXT-X-ENDLIST ile kapanır ve toplam süre
+     * belli olur (canlıyken yoktur). Okunamazsa / süre yoksa false: kopma sayılır, yeniden bağlanılır.
+     * @param {{ video: string, referer?: string, isHls?: boolean }} data
+     * @returns {Promise<boolean>}
+     */
+    static liveSourceEnded(data) {
+        const url = String((data && data.video) || '');
+        if (!/^https?:\/\//i.test(url)) return Promise.resolve(false);
+        const hdr = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36', 'Accept': '*/*' };
+        if (data.referer && !HlsRelay.isRelayUrl(url)) {
+            hdr.Referer = String(data.referer).replace(/[\r\n]/g, '');
+            try { hdr.Origin = new URL(data.referer).origin; } catch (e) { /* geçersiz */ }
+        }
+        const args = ['-v', 'error', '-headers', MediaHeaders.toFfmpeg(HlsRelay.isRelayUrl(url) ? { 'User-Agent': hdr['User-Agent'] } : MediaHeaders.merge(hdr, url)), '-rw_timeout', '10000000'];
+        if (data.isHls || /m3u8/i.test(url)) args.push('-extension_picky', '0', ...(/m3u8/i.test(url) ? [] : ['-f', 'hls']));
+        args.push('-show_entries', 'format=duration', '-of', 'csv=p=0', url);
+        return new Promise((resolve) => {
+            let proc;
+            try { proc = spawn('ffprobe', args, { windowsHide: true }); } catch (e) { return resolve(false); }
+            let out = '';
+            const timer = setTimeout(() => { killTree(proc); resolve(false); }, 15000);
+            proc.stdout.on('data', (c) => { out += c; });
+            proc.on('error', () => { clearTimeout(timer); resolve(false); });
+            proc.on('close', (code) => {
+                clearTimeout(timer);
+                const d = Number(String(out).trim());
+                resolve(code === 0 && Number.isFinite(d) && d > 0);
+            });
+        });
+    }
+
     static _testEncoder(codec, extra = []) {
         return new Promise((resolve) => {
             let proc;
@@ -814,10 +846,24 @@ class TranscodeEngine {
                 if (closed) return;
 
                 if (restarts < MAX_RESTARTS) {
-                    restarts++;
-                    const delay = Math.min(1000 * restarts, 5000);
-                    Logger.warn('FFMPEG', `Kaynak koptu (${TranscodeEngine._describeExit(code)}). TV bağlantısı açık tutuluyor, ${delay / 1000} sn sonra yeniden bağlanılıyor (deneme ${restarts}/${MAX_RESTARTS}).`);
-                    restartTimer = setTimeout(start, delay);
+                    const retry = () => {
+                        restarts++;
+                        const delay = Math.min(1000 * restarts, 5000);
+                        Logger.warn('FFMPEG', `Kaynak koptu (${TranscodeEngine._describeExit(code)}). TV bağlantısı açık tutuluyor, ${delay / 1000} sn sonra yeniden bağlanılıyor (deneme ${restarts}/${MAX_RESTARTS}).`);
+                        restartTimer = setTimeout(start, delay);
+                    };
+                    // Temiz kapanış: yayın bitmiş olabilir. X'te yayın bitince liste baştan sona kayda dönüşüyor;
+                    // yeniden bağlanmak biten yayını EN BAŞTAN oynatıyordu (30 kez). Bittiyse gönderim biter.
+                    if (code === 0) {
+                        TranscodeEngine.liveSourceEnded(currentData).then((ended) => {
+                            if (closed) return;
+                            if (!ended) return retry();
+                            Logger.info('FFMPEG', '🏁 Canlı yayın sona erdi; TV\'ye gönderim bitirildi.');
+                            finish();
+                        });
+                        return;
+                    }
+                    retry();
                     return;
                 }
                 if (code !== 0 && code !== 255 && code !== null) {
