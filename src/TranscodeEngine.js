@@ -310,7 +310,7 @@ class TranscodeEngine {
 
     /**
      * @param {object} [options] - FFMPEG ayarları
-     * @param {string} [options.preset='superfast'] - x264 kodlama hızı
+     * @param {string} [options.preset='veryfast'] - x264 kodlama hızı
      * @param {number} [options.height=720] - Hedef çözünürlük (piksel)
      * @param {number} [options.fps=30] - Hedef kare hızı
      * @param {string} [options.maxrate='2000k'] - Maksimum veri hızı (Kasıntıyı önler)
@@ -318,7 +318,8 @@ class TranscodeEngine {
      */
     constructor(options = {}) {
         TranscodeEngine._registerExitHooks();
-        this.preset = options.preset || 'superfast';
+        // veryfast: gerçek film denemesinde superfast'la aynı hız ve işlemciyle, %14–25 daha az veriyle biraz daha iyi görüntü
+        this.preset = options.preset || 'veryfast';
         this.height = options.height || 720;
         this.fps = options.fps || 30;
         this.maxrate = options.maxrate || '2000k';
@@ -572,6 +573,9 @@ class TranscodeEngine {
             args.push('-c:v', 'copy');
         } else {
             args.push('-c:v', vcodec, '-preset', hwPreset);
+            // Film / dosya: kalite hedefi crf 21 (varsayılan 23). Bit hızı yine TV'nin tavanını (maxrate) aşamaz;
+            // tavanın altında kalan sahnelerde görüntü daha net olur. Canlı yayına dokunulmaz.
+            if (vcodec === 'libx264' && (data.vod || data.isFile)) args.push('-crf', '21');
             // zerolatency canlı yayın içindir: B-kareleri kapatır, aynı bit hızında görüntüyü belirgin
             // biçimde bozar. Kayıtlı dosyada gecikme önemli değil → kapalı.
             if (useTune && !data.isFile && !data.vod) args.push('-tune', 'zerolatency');

@@ -72,7 +72,7 @@ class CastService {
      */
     normalize(body, { foreign = false, origin = '' } = {}) {
         const b = body && typeof body === 'object' ? body : {};
-        let { videoUrl, subtitleUrl, subtitleTrack, subSize, subStyle, dialogBoost, audioDelay, audioIndex, subDelay, encoder, startTime, duration, title, tvIp, useFfmpeg, quality, preset = 'superfast', referer, mode, streamType } = b;
+        let { videoUrl, subtitleUrl, subtitleTrack, subSize, subStyle, dialogBoost, audioDelay, audioIndex, subDelay, encoder, startTime, duration, title, tvIp, useFfmpeg, quality, preset = 'veryfast', referer, mode, streamType } = b;
         // Eklentinin içeriğe bakarak bildirdiği akış türü (adresten anlaşılamayan durumlar için)
         if (!STREAM_TYPES.includes(streamType)) streamType = undefined;
         // Tarayıcı eklentisi: videonun istendiği alan adlarına tarayıcının gönderdiği başlıklar (çerez, Referer…)

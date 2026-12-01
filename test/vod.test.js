@@ -108,3 +108,16 @@ test('YouTube görüntüsü kutunun açabildiği H.264 ise kopyalanır, değilse
     assert.equal(remoteCopyOk({ vcodec: 'avc1.640028', height: 1080, fps: 0 }), false);
     assert.equal(remoteCopyOk({ vcodec: 'avc1.640028', height: 720, fps: 50 }), true);    // TRT 1
 });
+
+test('kalite: film/dosyada veryfast + crf 21 (tavan yine maxrate), canlı yayında crf yok', () => {
+    const e = new TranscodeEngine();
+    const film = e._buildArgs({ video: 'http://x/f.m3u8', isHls: true, vod: true, encoder: 'libx264', height: 720 });
+    assert.equal(film[film.indexOf('-preset') + 1], 'veryfast');
+    assert.equal(film[film.indexOf('-crf') + 1], '21');
+    assert.ok(film.includes('-maxrate'));
+    const live = e._buildArgs({ video: 'http://x/c.m3u8', isLive: true, encoder: 'libx264', height: 720 });
+    assert.equal(live.includes('-crf'), false);
+    // Panelden seçilen hız ayarı geçerli kalır
+    const chosen = e._buildArgs({ video: 'C:/f.mkv', isFile: true, encoder: 'libx264', height: 720, preset: 'superfast' });
+    assert.equal(chosen[chosen.indexOf('-preset') + 1], 'superfast');
+});

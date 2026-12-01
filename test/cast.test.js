@@ -25,7 +25,7 @@ test('normalize: ayar varsayılanları ve ayıklama', () => {
     const { svc } = mk();
     const r = svc.normalize({ videoUrl: '  https://a/v.m3u8 ', tvIp: 42, subStyle: 'neon', audioDelay: '2.345', streamType: 'x', audioLang: 'TR', subRate: 5, startTime: -3, dialogBoost: 'yes' });
     assert.strictEqual(r.videoUrl, 'https://a/v.m3u8');
-    assert.deepStrictEqual([r.useFfmpeg, r.quality, r.encoder, r.mode, r.preset], [false, '720p', 'cpu', 'pipe', 'superfast']);
+    assert.deepStrictEqual([r.useFfmpeg, r.quality, r.encoder, r.mode, r.preset], [false, '720p', 'cpu', 'pipe', 'veryfast']);
     assert.strictEqual(r.tvIp, '');
     assert.strictEqual(r.subStyle, 'outline');
     assert.strictEqual(r.audioDelay, 2.35);
