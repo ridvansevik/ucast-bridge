@@ -388,8 +388,9 @@ class Bridge {
                 }
                 Logger.debug('BRIDGE', `TV parça istedi: ${u.split('?')[0].split('/').pop()}`);
                 res.setHeader('Content-Type', upstream.headers.get('content-type') || 'video/mp2t');
+                // Sıkıştırılmış (gzip) parçayı fetch açar; sıkıştırılmış uzunluk TV'ye bildirilirse yanıt bozulur
                 const len = upstream.headers.get('content-length');
-                if (len) res.setHeader('Content-Length', len);
+                if (len && !upstream.headers.get('content-encoding')) res.setHeader('Content-Length', len);
                 Readable.fromWeb(upstream.body).on('error', () => res.destroy()).pipe(res);
             } catch (e) {
                 if (e.name !== 'AbortError') Logger.warn('BRIDGE', `Parça aktarım hatası: ${e.message}`);

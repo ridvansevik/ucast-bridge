@@ -232,8 +232,10 @@ class HlsRelay {
             if (!up) return res.status(502).end();
             if (!up.ok) return res.status(up.status).end();
             res.setHeader('Content-Type', up.headers.get('content-type') || 'video/mp2t');
+            // Site parçayı sıkıştırıp (gzip/br) gönderdiyse fetch açar: başlıktaki uzunluk sıkıştırılmış hâlin
+            // uzunluğudur. Aynen iletilirse yanıt bozuluyordu (bildirilenden fazla veri) ve parça kayboluyordu.
             const len = up.headers.get('content-length');
-            if (len) res.setHeader('Content-Length', len);
+            if (len && !up.headers.get('content-encoding')) res.setHeader('Content-Length', len);
             Readable.fromWeb(up.body).on('error', () => res.destroy()).pipe(res);
         } catch (e) {
             if (e.name === 'AbortError') return;

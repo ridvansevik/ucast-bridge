@@ -56,6 +56,11 @@ test('canlı yayın bitti mi: biten liste (ENDLIST) evet; süren canlı liste ve
     assert.equal(await TranscodeEngine.liveSourceEnded({ video: `${b}/canli.m3u8` }), false);
     assert.equal(await TranscodeEngine.liveSourceEnded({ video: `${b}/yok.m3u8` }), false);
     assert.equal(await TranscodeEngine.liveSourceEnded({ video: 'C:/dosya.ts' }), false);
+    // Düz TS akışı (IPTV): boyutu belli olsa da "bitti" sayılmaz, yeniden bağlanılır
+    assert.equal(await TranscodeEngine.liveSourceEnded({ video: `${b}/s0.ts` }), false);
+    // Adı .m3u8 olmayan liste: isHls ile tanınır
+    lists['liste'] = lists['bitti.m3u8'];
+    assert.equal(await TranscodeEngine.liveSourceEnded({ video: `${b}/liste`, isHls: true }), true);
     // yt-dlp'nin bildirmediği görüntü biçimi akışın kendisinden okunur (X canlı yayını)
     const MediaInfo = require('../src/MediaInfo');
     const f = await MediaInfo.remoteVideoFormat(`${b}/canli.m3u8`, { referer: 'https://x.com/i/broadcasts/1' });

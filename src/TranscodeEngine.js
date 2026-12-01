@@ -203,14 +203,17 @@ class TranscodeEngine {
      */
     static liveSourceEnded(data) {
         const url = String((data && data.video) || '');
-        if (!/^https?:\/\//i.test(url)) return Promise.resolve(false);
+        // Sadece HLS listesi "bitti" diyebilir (#EXT-X-ENDLIST). Düz TS akışında (IPTV) ffprobe süreyi dosya boyutundan
+        // tahmin edebilir: kopan kanal "bitti" sanılıp yeniden bağlanılmazdı.
+        const hls = !!data.isHls || /m3u8/i.test(url);
+        if (!/^https?:\/\//i.test(url) || !hls) return Promise.resolve(false);
         const hdr = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36', 'Accept': '*/*' };
         if (data.referer && !HlsRelay.isRelayUrl(url)) {
             hdr.Referer = String(data.referer).replace(/[\r\n]/g, '');
             try { hdr.Origin = new URL(data.referer).origin; } catch (e) { /* geçersiz */ }
         }
         const args = ['-v', 'error', '-headers', MediaHeaders.toFfmpeg(HlsRelay.isRelayUrl(url) ? { 'User-Agent': hdr['User-Agent'] } : MediaHeaders.merge(hdr, url)), '-rw_timeout', '10000000'];
-        if (data.isHls || /m3u8/i.test(url)) args.push('-extension_picky', '0', ...(/m3u8/i.test(url) ? [] : ['-f', 'hls']));
+        args.push('-extension_picky', '0', ...(/m3u8/i.test(url) ? [] : ['-f', 'hls']));
         args.push('-show_entries', 'format=duration', '-of', 'csv=p=0', url);
         return new Promise((resolve) => {
             let proc;

@@ -175,3 +175,41 @@ test('film listesi: siteye doğrudan giden HLS daha yavaş okunur (429 riski), a
     assert.deepEqual(rates({ video: 'http://127.0.0.1:3000/relay/ab12/list.m3u8?u=x', isHls: true }), ['3/30']);
     assert.deepEqual(rates({ video: 'C:/film.mkv', isFile: true }), ['3/30']);
 });
+
+test('aracı: site parçayı sıkıştırıp (gzip) gönderirse parça bozulmadan aktarılır', async (t) => {
+    const zlib = require('zlib');
+    const body = Buffer.alloc(188 * 500, 0x47);
+    const gz = zlib.gzipSync(body);
+    const up = http.createServer((q, r) => { r.writeHead(200, { 'Content-Type': 'video/mp2t', 'Content-Encoding': 'gzip', 'Content-Length': gz.length }); r.end(gz); });
+    await new Promise(ok => up.listen(0, '127.0.0.1', ok));
+    const relay = new HlsRelay({ port: 1, logger: quiet });
+    const app = express();
+    relay.registerRoutes(app);
+    const srv = app.listen(0, '127.0.0.1');
+    await new Promise(ok => srv.once('listening', ok));
+    t.after(() => { up.close(); srv.close(); });
+    const id = relay.wrap('x').split('/relay/')[1].split('/')[0];
+    const u = `http://127.0.0.1:${srv.address().port}/relay/${id}/seg?u=${encodeURIComponent(`http://127.0.0.1:${up.address().port}/a.ts`)}`;
+    const got = await new Promise((ok, no) => http.get(u, (r) => { const c = []; r.on('data', d => c.push(d)); r.on('end', () => ok(Buffer.concat(c))); }).on('error', no));
+    assert.equal(got.length, body.length);
+    assert.ok(got.equals(body));
+});
+
+test('HLS köprüsü (FFmpeg\'siz): sıkıştırılmış parça TV\'ye bozulmadan gider', async (t) => {
+    const zlib = require('zlib');
+    const { Bridge } = require('../src/HlsTools');
+    const body = Buffer.alloc(188 * 400, 0x47);
+    const gz = zlib.gzipSync(body);
+    const up = http.createServer((q, r) => { r.writeHead(200, { 'Content-Type': 'video/mp2t', 'Content-Encoding': 'gzip', 'Content-Length': gz.length }); r.end(gz); });
+    await new Promise(ok => up.listen(0, '127.0.0.1', ok));
+    const bridge = new Bridge();
+    const app = express();
+    bridge.registerRoutes(app);
+    const srv = app.listen(0, '127.0.0.1');
+    await new Promise(ok => srv.once('listening', ok));
+    t.after(() => { up.close(); srv.close(); });
+    const id = bridge.create({ variantUrl: `http://127.0.0.1:${up.address().port}/v.m3u8`, referer: '', isLive: false, title: 't' });
+    const u = `http://127.0.0.1:${srv.address().port}/live/${id}/seg?u=${encodeURIComponent(`http://127.0.0.1:${up.address().port}/a.ts`)}`;
+    const got = await new Promise((ok, no) => http.get(u, (r) => { const c = []; r.on('data', d => c.push(d)); r.on('end', () => ok(Buffer.concat(c))); }).on('error', no));
+    assert.ok(got.equals(body));
+});
