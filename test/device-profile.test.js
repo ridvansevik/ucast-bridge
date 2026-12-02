@@ -17,7 +17,7 @@ const { ProfileRoutes } = require('../src/routes/ProfileRoutes');
 const { AppContext } = require('../src/core/AppContext');
 
 const quiet = { info() {}, warn() {}, error() {}, success() {}, debug() {} };
-const ALL = { hevc: true, hevc10: true, fps60: true };
+const ALL = { hevc: true, hevc10: true, fps60: true, smooth: true };
 
 const file = (video, audio = [{ codec: 'aac', default: true }]) => ({ duration: 3600, video, audio, subtitles: [] });
 const hevc8 = { codec: 'hevc', width: 1920, height: 1080, fps: 23.976, pixFmt: 'yuv420p', profile: 'Main', level: 120 };
@@ -34,10 +34,10 @@ test('profil: sadece bilinen testler, true/false; boşsa null; bozuksa hata', ()
 });
 
 test('izinler: kontrol testi başarısızsa hiçbiri; 10 bit için 8 bit de gerekli', () => {
-    assert.deepStrictEqual(DeviceProfile.caps(null), { hevc: false, hevc10: false, fps60: false });
+    assert.deepStrictEqual(DeviceProfile.caps(null), { hevc: false, hevc10: false, fps60: false, smooth: false });
     assert.deepStrictEqual(DeviceProfile.caps({ results: { base: true, hevc: true, hevc10: true, h264_60: true } }), ALL);
-    assert.deepStrictEqual(DeviceProfile.caps({ results: { base: false, hevc: true, h264_60: true } }), { hevc: false, hevc10: false, fps60: false });
-    assert.deepStrictEqual(DeviceProfile.caps({ results: { base: true, hevc: false, hevc10: true } }), { hevc: false, hevc10: false, fps60: false });
+    assert.deepStrictEqual(DeviceProfile.caps({ results: { base: false, hevc: true, h264_60: true } }), { hevc: false, hevc10: false, fps60: false, smooth: false });
+    assert.deepStrictEqual(DeviceProfile.caps({ results: { base: true, hevc: false, hevc10: true } }), { hevc: false, hevc10: false, fps60: false, smooth: false });
 });
 
 test('H.265 dosya: test yoksa dönüştürülür (nedeni testi önerir); açılıyorsa kopyalanır, doğrudan gönderilmez', () => {
@@ -139,13 +139,13 @@ test('cevaplar kaydedilir (cihaz adıyla), silinince varsayılana dönülür', (
     const s = setup();
     try {
         const r = s.svc.save({ base: true, hevc: true, hevc10: false, h264_60: true });
-        assert.deepStrictEqual(r.caps, { hevc: true, hevc10: false, fps60: true });
+        assert.deepStrictEqual(r.caps, { hevc: true, hevc10: false, fps60: true, smooth: true });
         assert.deepStrictEqual(s.cfg().tvProfile, { device: 'VIP Star Plus HD', testedAt: 1234, results: { base: true, h264_60: true, hevc: true, hevc10: false } });
         assert.deepStrictEqual(s.svc.caps(), r.caps);
         assert.throws(() => s.svc.save({}), /sonucu yok/);
         s.svc.reset();
         assert.strictEqual(s.svc.status().profile, null);
-        assert.deepStrictEqual(s.svc.caps(), { hevc: false, hevc10: false, fps60: false });
+        assert.deepStrictEqual(s.svc.caps(), { hevc: false, hevc10: false, fps60: false, smooth: false });
     } finally { s.cleanup(); }
 });
 
@@ -186,4 +186,22 @@ test('HTTP uçları', async () => {
         r = await call('DELETE', '/api/profile');
         assert.strictEqual(r.json.profile, null);
     } finally { server.close(); s.cleanup(); }
+});
+
+test('maç: 720p 50 kare testi; geçerse canlı yayın 720p\'de akıcı gider, 1080p için 60 kare testi gerekir', () => {
+    const t = DeviceProfile.TESTS.find(x => x.id === 'h264_50');
+    const a = DeviceProfile.ffmpegArgs(t, 'C:/tmp/x');
+    assert.ok(a.some(x => x.includes('testsrc2=s=1280x720:r=50')));
+    assert.strictEqual(a[a.indexOf('-level:v') + 1], '4.0');
+    assert.strictEqual(a[a.indexOf('-profile:v') + 1], 'main');
+    // Test edilmemiş, kaydı eski olan profiller (h264_50 yok) bozulmaz
+    const eski = DeviceProfile.caps({ results: { base: true, h264_60: false, hevc: false, hevc10: false } });
+    assert.strictEqual(eski.smooth, false);
+    const c50 = DeviceProfile.caps({ results: { base: true, h264_50: true, h264_60: false } });
+    assert.deepStrictEqual(c50, { hevc: false, hevc10: false, fps60: false, smooth: true });
+    assert.strictEqual(DeviceProfile.smoothLive(c50, 720), true);
+    assert.strictEqual(DeviceProfile.smoothLive(c50, 1080), false);
+    assert.strictEqual(DeviceProfile.smoothLive(ALL, 1080), true);
+    assert.strictEqual(DeviceProfile.smoothLive({}, 720), false);
+    assert.strictEqual(DeviceProfile.smoothLive(null, 720), false);
 });

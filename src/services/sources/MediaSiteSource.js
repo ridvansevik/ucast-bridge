@@ -56,6 +56,10 @@ class MediaSiteSource extends SourceResolver {
                 mediaData.videoCopy = true;
                 Logger.info('SERVER', `🎞️ Görüntü kopyalanacak (${streams.vcodec}, ${streams.height}p): yeniden kodlama yok.`);
             }
+            // Kaynağın kare hızı (60 kare 30'a düzenli iner) ve maç / spor için akıcı canlı yayın (cihaz testi)
+            if (Number(streams.fps) > 0) mediaData.sourceFps = Number(streams.fps);
+            if (!streams.audioOnly && this.smoothLive(mediaLive, targetHeight)) mediaData.smoothLive = true;
+            if (!mediaData.audio) await this.probeLive(mediaData);
             // Film/kayıtlı video: baştan tam liste (TV kumandasıyla sarılabilir)
             if (!mediaLive && Number(job.duration) > 30) {
                 if (await this.tryVod(job, { ...mediaData, isLive: false }, Number(job.duration))) {

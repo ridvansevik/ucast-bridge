@@ -273,3 +273,27 @@ test('DirectSource: site sunucuyu reddederse (Cloudflare 403) aracı kullanılma
     assert.match(r.log.vod[0].data.video, /^http:\/\/127\.0\.0\.1:3999\/relay\//);
     assert.deepStrictEqual(relay.wrapped, ['https://cdn/v720.m3u8']);
 });
+
+test('maç: TV 720p 50 kareyi açıyorsa canlı kanal akıcı gider; yoklama geçmeli yayını bildirir', async () => {
+    const asked = [];
+    const mk = (caps, fmt) => mkEnv({
+        deviceCaps: () => caps,
+        MediaInfo: { remoteCopyOk: () => false, remoteVideoFormat: async (u, o) => { asked.push([u, o.isHls]); return fmt; } }
+    });
+    // IPTV düz TS kanalı (uzantısız: canlı), FFmpeg ile
+    const job = () => mkJob({ videoUrl: 'https://iptv/live/u/p/7', useFfmpeg: true });
+    const a = mk({ smooth: true }, { vcodec: '', height: 1080, fps: 25, interlaced: true });
+    const j = job();
+    await new DirectSource(a.env).resolve(j);
+    const d = a.log.pipe[0].data;
+    assert.deepEqual([d.smoothLive, d.interlaced, d.sourceFps], [true, true, 25]);
+    assert.deepEqual(asked[0], ['https://iptv/live/u/p/7', false]);
+    // Test geçmediyse akıcı değil; kare hızı yine okunur (50 kare 30'a düzensiz değil 25'e düzenli iner)
+    const b = mk({ smooth: false }, { vcodec: '', height: 720, fps: 50, interlaced: false });
+    await new DirectSource(b.env).resolve(job());
+    assert.deepEqual([b.log.pipe[0].data.smoothLive, b.log.pipe[0].data.sourceFps], [false, 50]);
+    // 1080p seçiliyse 720p 50 testi yetmez
+    const c = mk({ smooth: true }, { vcodec: '', height: 1080, fps: 25, interlaced: true });
+    await new DirectSource(c.env).resolve(mkJob({ videoUrl: 'https://iptv/live/u/p/7', useFfmpeg: true, targetHeight: 1080 }));
+    assert.strictEqual(c.log.pipe[0].data.smoothLive, false);
+});

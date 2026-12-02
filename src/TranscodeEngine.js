@@ -517,12 +517,19 @@ class TranscodeEngine {
         // Geçmeli (interlaced) görüntü: uydu/IPTV yayınları çoğu zaman 1080i/576i'dir. Geçmeli kare
         // olduğu gibi küçültülünce hareketli sahnelerde "tarak" çizgileri oluşur. bwdif sadece
         // geçmeli işaretli kareleri işler (deint=1); progresif videoya dokunmaz, ek yükü yoktur.
-        const deint = 'bwdif=mode=send_frame:parity=auto:deint=interlaced';
+        // Akıcı canlı yayın (maç): TV 50 kareyi açıyorsa (cihaz testi) geçmeli yayının her alanı ayrı kare olur
+        // (1080i/576i 25 kare → 50 kare, send_field) ve 50/60 karelik kaynak yarıya indirilmez. Top, kamera
+        // dönüşü ve yazılar takılmadan akar. Progresif karelere bwdif yine dokunmaz.
+        // Alan alan açma sadece kaynağın geçmeli olduğu biliniyorsa (yayın başında okunur): filtre çıkış hızını iki katı
+        // bildirir; progresif 50 karelik yayında bu 100 sayılıp kareler çoğaltılıyordu (50 → 60, takılma).
+        const smooth = !!data.smoothLive && !!data.isLive && !data.isFile && !data.vod;
+        const deint = `bwdif=mode=${smooth && data.interlaced === true ? 'send_field' : 'send_frame'}:parity=auto:deint=interlaced`;
         // Kare hızı: canlı yayında kaynağın kare hızı korunur (Türk kanalları 25 kare; 30'a zorlanınca
         // görüntü takılarak akıyordu). 50/60 kare kaynak ikiye bölünür (25/30): TV kutusu için hafif,
-        // kare atlaması düzenli olduğu için akıcı. Kaynak hızı bilinmiyorsa -fpsmax ile 30'la sınırlanır.
+        // kare atlaması düzenli olduğu için akıcı. Kaynak hızı bilinmiyorsa -fpsmax ile 30'la sınırlanır
+        // (akıcı canlı yayında 60).
         const srcFps = Number(data.sourceFps) || 0;
-        const fpsFilter = srcFps > 31 ? `,fps=${Math.round((srcFps / 2) * 1000) / 1000}` : '';
+        const fpsFilter = srcFps > (smooth ? 61 : 31) ? `,fps=${Math.round((srcFps / 2) * 1000) / 1000}` : '';
         let vfFilter = `${deint}${fpsFilter},` + (data.isFile ? `scale=-2:min(${height}\\,ih)` : `scale=-2:${height}`);
         // Ekran kartında küçültülüp hedef boyutta işlemciye alınır (4K kare hiç kopyalanmaz); gerisi aynı
         if (gpu) vfFilter = `scale_cuda=-2:min(${height}\\,ih):format=${gpu.fmt}:interp_algo=bicubic,hwdownload,format=${gpu.fmt},${deint}${fpsFilter}`;
@@ -633,7 +640,7 @@ class TranscodeEngine {
             args.push('-profile:v', 'main', '-level:v', '4.0', ...videoFilterArgs);
             // Kaynak kare hızı bilinmiyorsa (canlı yayın) 30'dan hızlısı 30'a indirilir; 24/25 korunur.
             // (-r 30 eskiden 25 karelik yayınları 30'a çevirip takılmaya yol açıyordu.)
-            if (!fpsFilter) args.push('-fpsmax', String(this.fps));
+            if (!fpsFilter) args.push('-fpsmax', String(smooth ? 60 : this.fps));
             // Kare hızından bağımsız: 2 saniyede bir anahtar kare (TV hızlı açılsın, kanal değişiminde
             // görüntü çabuk gelsin, HLS parçaları düzgün kesilsin)
             args.push('-force_key_frames', 'expr:gte(t,n_forced*2)');
@@ -738,7 +745,9 @@ class TranscodeEngine {
     handleRequest(data, req, res) {
         Logger.info('FFMPEG', data.videoCopy
             ? 'Yayın TV\'ye aktarılıyor (görüntü kopyalanıyor, sadece ses çevriliyor)...'
-            : `Video TV için işleniyor (${data.height || this.height}p / en fazla ${this.fps} kare / ${data.maxrate || this.maxrate})...`);
+            : data.smoothLive && data.isLive
+                ? `Video TV için işleniyor (${data.height || this.height}p / ⚽ akıcı: 50-60 kare, geçmeli yayın alan alan / ${data.maxrate || this.maxrate})...`
+                : `Video TV için işleniyor (${data.height || this.height}p / en fazla ${this.fps} kare / ${data.maxrate || this.maxrate})...`);
 
         // ── DLNA SEEK DESTEĞİ (FAKE FILE SIZE) ──
         let finalStartTime = Number(data.startTime) || 0;

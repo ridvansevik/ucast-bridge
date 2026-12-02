@@ -166,7 +166,10 @@ class DirectSource extends SourceResolver {
                 // Yerel dosya: görüntü kopyalanacak mı, kaynak kare hızı (filmler 24 kare; 30'a zorlanmasın)
                 videoCopy: !!(localPlan && localPlan.mode === 'remux') || this.hlsCopyOk(hlsInfo, localPlan || localSubtitlePath || imageSubIndex !== undefined),
                 isFile: !!localPlan,
-                sourceFps: (localInfo && localInfo.video && localInfo.video.fps) || 0,
+                // (Canlı HLS'te ana listenin FRAME-RATE bilgisi: 50 karelik kanal 30'a düzensiz değil 25'e düzenli iner)
+                sourceFps: (localInfo && localInfo.video && localInfo.video.fps) || (hlsInfo && hlsInfo.chosen && Number(hlsInfo.chosen.fps)) || 0,
+                // Maç / spor: TV 50 kareyi açıyorsa canlı yayın akıcı gider (cihaz testi)
+                smoothLive: this.smoothLive(isLive, targetHeight),
                 // HDR dosya: renkler TV'nin anladığı SDR'ye çevrilir (src/HdrTonemap.js)
                 hdr: (localInfo && this.env.MediaInfo.hdrOf) ? this.env.MediaInfo.hdrOf(localInfo.video) : null,
                 // Dosyanın görüntü biçimi: 4K / HEVC ekran kartıyla çözülebilir (TranscodeEngine.gpuDecodeFor)
@@ -190,6 +193,7 @@ class DirectSource extends SourceResolver {
                 referer,
                 title: title || 'SunGate Video'
             };
+            await this.probeLive(proxyData);
             // Ayrı görüntü/ses listeleri farklı anda başlıyorsa (ör. görüntü 10.6, ses 10.0 sn) ses o kadar kayar: fark ölçülür
             if (!isLive && isRemote && proxyData.audio && proxyData.audioIsHls && this.env.MediaInfo.listStartGap) {
                 const gap = await this.env.MediaInfo.listStartGap(proxyData.video, proxyData.audio, { referer });

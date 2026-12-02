@@ -23,6 +23,7 @@
  *   isPrivateHost, HlsTools, MediaInfo
  */
 const { AppError } = require('../../core/AppError');
+const DeviceProfile = require('../../DeviceProfile');
 
 /** Sürekli akışın (pipe) proxy adı: TV http://…/proxy/stream.ts açar */
 const STATIC_STREAM_ID = 'stream.ts';
@@ -45,6 +46,30 @@ class SourceResolver {
     /** @param {object} job  @returns {Promise<void>} job yerinde güncellenir */
     async resolve(job) { // eslint-disable-line no-unused-vars
         throw new Error(`${this.kind}.resolve() yazılmamış`);
+    }
+
+    /** Canlı yayın 50/60 kare (akıcı) gidebilir mi: cihaz testinde TV 720p 50 kareyi (1080p'de 60 kareyi) açtıysa */
+    smoothLive(isLive, height) {
+        if (!isLive || !this.env.deviceCaps) return false;
+        try { return DeviceProfile.smoothLive(this.env.deviceCaps(), height); } catch (e) { return false; }
+    }
+
+    /**
+     * Canlı yayın dönüştürülecekse kaynağın görüntüsüne bir kez bakılır (~0,2 sn): kare hızı (bilinmiyorsa) ve akıcı
+     * yayında geçmeli mi (1080i: alan alan 50 kare olur). Kare hızı bilinmeyen 50 karelik kanal 30'a düzensiz iniyordu
+     * (takılma); bilinince 25'e düzenli iner. Okunamazsa geçmeli sayılmaz (kareler çoğaltılmasın).
+     */
+    async probeLive(data) {
+        const { MediaInfo, logger: Logger } = this.env;
+        if (!data.isLive || data.videoCopy || data.audioOnly || !MediaInfo.remoteVideoFormat || !/^https?:\/\//i.test(String(data.video || ''))) return;
+        if (!data.smoothLive && Number(data.sourceFps) > 0) return;
+        const isHls = !!data.isHls || /m3u8/i.test(data.video);
+        const f = await MediaInfo.remoteVideoFormat(data.video, { referer: data.referer, isHls, timeoutMs: 6000 });
+        data.interlaced = f.interlaced === true;
+        if (!(Number(data.sourceFps) > 0) && f.fps > 0) data.sourceFps = f.fps;
+        if (!data.smoothLive) return;
+        const out = data.interlaced ? Math.round(f.fps * 2) || 50 : Math.round(f.fps) || 0;
+        Logger.info('SERVER', `⚽ Akıcı canlı yayın: ${data.interlaced ? `geçmeli kaynak (${f.height || '?'}i) alan alan açılacak` : 'kaynağın kare hızı korunacak'}${out ? `, TV'ye ${out} kare` : ''}.`);
     }
 
     /** FFmpeg verisini sürekli akış (pipe) olarak yayına koyar, TV adresini döndürür */

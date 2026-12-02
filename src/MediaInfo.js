@@ -418,30 +418,33 @@ function probeRemoteFormat(url, { referer = '', isHls = true, timeoutMs = 15000 
 const H264_PROFILE = { 'constrained baseline': 66, baseline: 66, main: 77, extended: 88, high: 100 };
 
 /**
- * ffprobe'un görüntü bilgisinden yt-dlp biçiminde görüntü özeti (saf): { vcodec: 'avc1.64001F', height, fps }.
- * H.264 değilse ya da profil bilinmiyorsa vcodec boş kalır (kopyalanmaz).
+ * ffprobe'un görüntü bilgisinden yt-dlp biçiminde görüntü özeti (saf): { vcodec: 'avc1.64001F', height, fps, interlaced }.
+ * H.264 değilse ya da profil bilinmiyorsa vcodec boş kalır (kopyalanmaz). interlaced: geçmeli (1080i) mi; bilinmiyorsa null.
  */
 function videoFormatOf(st) {
-    if (!st) return { vcodec: '', height: 0, fps: 0 };
+    if (!st) return { vcodec: '', height: 0, fps: 0, interlaced: null };
     const rate = (s) => { const [n, d] = String(s || '').split('/').map(Number); return n > 0 && d > 0 ? n / d : 0; };
     const fps = Math.round((rate(st.avg_frame_rate) || rate(st.r_frame_rate)) * 100) / 100;
     const p = H264_PROFILE[String(st.profile || '').toLowerCase()];
     const lvl = Number(st.level);
     const hex = (n) => n.toString(16).toUpperCase().padStart(2, '0');
     const vcodec = st.codec_name === 'h264' && p && lvl > 0 && lvl < 256 ? `avc1.${hex(p)}00${hex(lvl)}` : '';
-    return { vcodec, height: Number(st.height) || 0, fps: fps > 0 && fps < 1000 ? fps : 0 };
+    const fo = String(st.field_order || '');
+    const interlaced = ['tt', 'bb', 'tb', 'bt'].includes(fo) ? true : fo === 'progressive' ? false : null;
+    return { vcodec, height: Number(st.height) || 0, fps: fps > 0 && fps < 1000 ? fps : 0, interlaced };
 }
 
 /**
  * Uzak HLS akışının görüntü biçimi, FFmpeg'in kendisiyle okunur (yt-dlp bazı canlı yayınlarda, ör. X, biçimi
  * bildirmiyor; o zaman görüntü H.264 olsa da hep yeniden kodlanıyordu). Okunamazsa boş özet.
  */
-function remoteVideoFormat(url, { referer = '', timeoutMs = 12000 } = {}) {
+function remoteVideoFormat(url, { referer = '', timeoutMs = 12000, isHls = /m3u8/i.test(url) } = {}) {
     const base = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36', 'Accept': '*/*' };
     if (referer) { base.Referer = String(referer).replace(/[\r\n]/g, ''); try { base.Origin = new URL(referer).origin; } catch (e) { /* geçersiz */ } }
     const args = ['-v', 'error', '-headers', MediaHeaders.toFfmpeg(MediaHeaders.merge(base, url)), '-rw_timeout', '10000000',
-        '-extension_picky', '0', '-http_persistent', '0', ...(/m3u8/i.test(url) ? [] : ['-f', 'hls']),
-        '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,profile,level,height,avg_frame_rate,r_frame_rate', '-of', 'json', url];
+        // (Düz TS akışında, ör. IPTV kanalı, 5 MB yerine 2 MB okunur: açılış uzamasın)
+        ...(isHls ? ['-extension_picky', '0', '-http_persistent', '0', ...(/m3u8/i.test(url) ? [] : ['-f', 'hls'])] : ['-probesize', '2000000', '-analyzeduration', '3000000']),
+        '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,profile,level,height,avg_frame_rate,r_frame_rate,field_order', '-of', 'json', url];
     return new Promise((resolve) => {
         execFile('ffprobe', args, { timeout: timeoutMs, windowsHide: true }, (err, stdout) => {
             if (err) return resolve(videoFormatOf(null));
