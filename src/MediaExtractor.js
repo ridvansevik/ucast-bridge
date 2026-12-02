@@ -22,12 +22,15 @@ class MediaExtractor {
     }
 
     /**
-     * Kullanılacak yt-dlp: önce proje klasöründeki (Baslat dosyası kendisi indirir), yoksa sistemde
-     * kurulu olan (PATH: brew / apt / pip). İkisi de yoksa proje klasöründeki yol döner (indirilecek yer).
+     * Kullanılacak yt-dlp: önce proje klasöründeki vendor/ (Baslat dosyası kendisi indirir; eski sürümler
+     * proje klasörünün kendisine indiriyordu), yoksa sistemde kurulu olan (PATH: brew / apt / pip).
+     * Hiçbiri yoksa vendor/ içindeki yol döner (indirilecek yer).
      */
     static defaultPath({ platform = process.platform, root = ROOT, envPath = process.env.PATH || '', exists = fs.existsSync } = {}) {
-        const local = path.join(root, MediaExtractor.localName(platform));
+        const local = path.join(root, 'vendor', MediaExtractor.localName(platform));
         if (exists(local)) return local;
+        const legacy = path.join(root, MediaExtractor.localName(platform));
+        if (exists(legacy)) return legacy;
         for (const dir of envPath.split(platform === 'win32' ? ';' : ':')) {
             if (!dir) continue;
             const p = path.join(dir, MediaExtractor.localName(platform));
@@ -42,8 +45,8 @@ class MediaExtractor {
     constructor(ytDlpPath) {
         this.ytDlpPath = ytDlpPath || MediaExtractor.defaultPath();
         // Giriş isteyen yayınlar (X/Twitter, yaş sınırlı YouTube…) için tarayıcıdan dışa aktarılmış
-        // çerez dosyası: proje klasörüne "cookies.txt" (Netscape biçimi) konursa kullanılır.
-        this.cookiesPath = path.join(ytDlpPath ? path.dirname(ytDlpPath) : ROOT, 'cookies.txt');
+        // çerez dosyası: veri/ klasörüne "cookies.txt" (Netscape biçimi) konursa kullanılır.
+        this.cookiesPath = ytDlpPath ? path.join(path.dirname(ytDlpPath), 'cookies.txt') : require('./Paths').data('cookies.txt');
     }
 
     /** cookies.txt varsa yt-dlp'ye verilecek ek parametreler */
@@ -166,7 +169,7 @@ class MediaExtractor {
     }
 
     /**
-     * yt-dlp'yi kendi resmi güncelleyicisiyle günceller (Guncelle.bat ile aynı: "yt-dlp -U").
+     * yt-dlp'yi kendi resmi güncelleyicisiyle günceller (Islemler menüsündeki "YouTube motorunu güncelle" ile aynı: "yt-dlp -U").
      * @returns {Promise<string>} güncelleyicinin çıktısı
      */
     async update() {

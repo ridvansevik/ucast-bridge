@@ -16,7 +16,7 @@ const { pathToFileURL } = require('url');
 const Logger = require('./Logger');
 
 const VENDOR = path.join(__dirname, '..', 'vendor', 'ytcr', 'node_modules', 'yt-cast-receiver', 'dist', 'index.js');
-const STORE_FILE = path.join(__dirname, '..', 'ytcast.json');
+const STORE_FILE = require('./Paths').data('ytcast.json');
 
 /** Kütüphaneyi bul: önce vendor/ytcr, sonra normal node_modules */
 async function loadLib() {
@@ -79,7 +79,7 @@ class YouTubeCast {
             this.status.available = true;
         } catch (e) {
             this.status.available = false;
-            this.status.error = 'yt-cast-receiver kurulu değil (YouTube_Yansitma_Kur.bat ile kurulur).';
+            this.status.error = 'yt-cast-receiver kurulu değil (Islemler.bat › YouTube "Yansıt" bileşenini kur).';
             Logger.warn('YTCAST', this.status.error);
             return false;
         }

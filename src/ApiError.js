@@ -62,7 +62,7 @@ function explainError(err, context = '') {
     if (context === 'ytdlp') {
         if (/Sign in to confirm|not a bot/i.test(text)) {
             return out('YTDLP_BOT_CHECK', 'YouTube bot doğrulaması istedi.',
-                'Guncelle.bat ile yt-dlp\'yi güncelleyin. Sorun sürerse bir süre bekleyip tekrar deneyin.');
+                'Islemler.bat › "YouTube motorunu güncelle" ile yt-dlp\'yi güncelleyin. Sorun sürerse bir süre bekleyip tekrar deneyin.');
         }
         if (/Video unavailable|Private video|has been removed|This live event will begin/i.test(text)) {
             return out('YTDLP_UNAVAILABLE', 'Video erişilebilir değil (silinmiş, gizli veya henüz başlamamış).',
@@ -74,10 +74,10 @@ function explainError(err, context = '') {
         }
         if (err && err.killed) {
             return out('YTDLP_TIMEOUT', 'Video linki 60 saniyede çözülemedi.',
-                'İnternet bağlantınızı kontrol edin veya Guncelle.bat ile yt-dlp\'yi güncelleyin.');
+                'İnternet bağlantınızı kontrol edin veya Islemler.bat › "YouTube motorunu güncelle" ile yt-dlp\'yi güncelleyin.');
         }
         return out('YTDLP_FAILED', 'Video linki çözülemedi.',
-            'Site kodlarını değiştirmiş olabilir: Guncelle.bat ile yt-dlp\'yi güncelleyip tekrar deneyin.');
+            'Site kodlarını değiştirmiş olabilir: Islemler.bat › "YouTube motorunu güncelle" ile yt-dlp\'yi güncelleyip tekrar deneyin.');
     }
 
     // ── Ağ hataları ──

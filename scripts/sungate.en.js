@@ -6,7 +6,8 @@
 module.exports = {
     'Telefon: {0} (aynı Wi-Fi ağında)': 'Phone:    {0}   (on the same Wi-Fi)',
     'Ayar dosyası var': 'Settings file found',
-    'Ayar dosyası oluşturuldu (config.json)': 'Settings file created (config.json)',
+    'Ayar dosyası oluşturuldu (veri/config.json)': 'Settings file created (veri/config.json)',
+    'Ayarlar ve kayıtlar veri/ klasörüne taşındı ({0} öğe)': 'Settings and saved data moved to the veri/ folder ({0} items)',
     'Paketler hazır': 'Packages ready',
     'Paketler güncelleniyor…': 'Updating packages…',
     'Paketler kuruluyor (ilk açılış; birkaç dakika sürebilir)…': 'Installing packages (first run; may take a few minutes)…',

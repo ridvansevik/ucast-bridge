@@ -3,14 +3,14 @@
  * SunGate yönetici — Windows, macOS ve Linux'ta aynı komutlar.
  *
  * Son kullanıcı bunu doğrudan çalıştırmaz; çift tıklanan dosyalar çağırır:
- *   Windows: Baslat.bat, Durdur.bat, Guncelle.bat, Otomatik_Baslat_Ac.bat …
- *   macOS:   Baslat.command, Durdur.command, SunGate_Islemler.command
- *   Linux:   baslat.sh, durdur.sh, islemler.sh
+ *   Windows: Baslat.bat, Durdur.bat, Islemler.bat (menü)
+ *   macOS:   mac-linux/Baslat.command, Durdur.command, Islemler.command
+ *   Linux:   mac-linux/baslat.sh, durdur.sh, islemler.sh
  *
  * Komutlar:
  *   baslat [--arkaplan] [--tarayici-yok] [--sorma]
  *              Eksikleri kurar (paketler, FFmpeg, yt-dlp, ayar dosyası), sunucuyu başlatır, paneli açar.
- *              Zaten çalışıyorsa sadece paneli açar. --arkaplan: pencere olmadan (günlük: logs/sunucu.log)
+ *              Zaten çalışıyorsa sadece paneli açar. --arkaplan: pencere olmadan (günlük: veri/logs/sunucu.log)
  *   durdur     Bu klasördeki SunGate sunucusunu (ve bekçisini, FFmpeg'i) kapatır
  *   guncelle   yt-dlp'yi ve paketleri günceller
  *   durum      Çalışıyor mu, adresler, bileşenler
@@ -35,7 +35,9 @@ const IS_MAC = process.platform === 'darwin';
 const SERVER = path.join(ROOT, 'server.js');
 const BEKCI = path.join(ROOT, 'scripts', 'bekci.js');
 const SELF = path.join(ROOT, 'scripts', 'sungate.js');
-const LOG_DIR = path.join(ROOT, 'logs');
+// Çalışırken oluşan dosyalar (ayarlar, günlükler, kayıtlar…) veri/ klasöründe: src/Paths.js
+const DATA_DIR = path.join(ROOT, 'veri');
+const LOG_DIR = path.join(DATA_DIR, 'logs');
 const LOG_FILE = path.join(LOG_DIR, 'sunucu.log');
 const MIN_NODE = 18;
 
@@ -94,7 +96,11 @@ function has(cmd, args = ['--version']) {
 }
 
 function readConfig() {
-    try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'config.json'), 'utf8')); } catch (e) { return {}; }
+    // Taşınmadan önce (eski sürümden ilk açılış) ayar dosyası proje klasöründe olabilir
+    for (const f of [path.join(DATA_DIR, 'config.json'), path.join(ROOT, 'config.json')]) {
+        try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { /* sıradaki */ }
+    }
+    return {};
 }
 const port = () => Number(process.env.PORT) || Number(readConfig().serverPort) || 3000;
 
@@ -167,10 +173,10 @@ function augmentPath() {
 
 // ─────────────────────────── kurulum adımları ───────────────────────────
 function ensureConfig() {
-    const cfg = path.join(ROOT, 'config.json');
+    const cfg = path.join(DATA_DIR, 'config.json');
     if (fs.existsSync(cfg)) return ok('Ayar dosyası var');
-    const ex = path.join(ROOT, 'config.example.json');
-    if (fs.existsSync(ex)) { fs.copyFileSync(ex, cfg); ok('Ayar dosyası oluşturuldu (config.json)'); }
+    const ex = path.join(DATA_DIR, 'config.example.json');
+    if (fs.existsSync(ex)) { fs.copyFileSync(ex, cfg); ok('Ayar dosyası oluşturuldu (veri/config.json)'); }
 }
 
 const npmCmd = () => (IS_WIN ? 'npm.cmd' : 'npm');
@@ -240,7 +246,7 @@ function ytDlpAsset(platform = process.platform, arch = process.arch) {
     if (arch === 'arm') return 'yt-dlp_linux_armv7l';
     return 'yt-dlp_linux';
 }
-const localYtDlp = () => path.join(ROOT, IS_WIN ? 'yt-dlp.exe' : 'yt-dlp');
+const localYtDlp = () => path.join(ROOT, 'vendor', IS_WIN ? 'yt-dlp.exe' : 'yt-dlp');
 
 function findYtDlp() {
     if (fs.existsSync(localYtDlp())) return localYtDlp();
@@ -257,6 +263,7 @@ async function download(url, dest) {
     const tmp = dest + '.indiriliyor';
     const buf = Buffer.from(await r.arrayBuffer());
     if (buf.length < 1000000) throw new Error('dosya beklenenden küçük');
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.writeFileSync(tmp, buf);
     fs.renameSync(tmp, dest);
     if (!IS_WIN) fs.chmodSync(dest, 0o755);
@@ -288,7 +295,7 @@ function ensureLinuxMenuEntry() {
     try {
         fs.mkdirSync(dir, { recursive: true });
         const icon = ['icon-512.png', 'icon-192.png', 'icon.png'].map(f => path.join(ROOT, 'public', f)).find(f => fs.existsSync(f)) || 'video-display';
-        fs.writeFileSync(file, desktopEntry({ name: 'SunGate Cast', exec: `"${path.join(ROOT, 'baslat.sh')}"`, icon, terminal: true }));
+        fs.writeFileSync(file, desktopEntry({ name: 'SunGate Cast', exec: `"${path.join(ROOT, 'mac-linux', 'baslat.sh')}"`, icon, terminal: true }));
         ok('Uygulama menüsüne "SunGate Cast" eklendi');
     } catch (e) { /* menü kısayolu olmasa da çalışır */ }
 }
@@ -305,12 +312,29 @@ async function prepare() {
         return false;
     }
     ok(`Node.js ${process.versions.node}`);
+    tidyFolder();
     ensureConfig();
     if (!ensurePackages()) return false;
     await ensureFfmpeg();
     await ensureYtDlp();
     ensureLinuxMenuEntry();
     return true;
+}
+
+/**
+ * Eski sürümün proje klasörüne yazdığı dosyaları veri/ (ve yt-dlp'yi vendor/) klasörüne taşır; otomatik
+ * başlatma kısayolu eski yerdeki arka plan dosyasını gösteriyorsa yeniler. Sunucu çalışmıyorken çağrılır.
+ */
+function tidyFolder() {
+    let moved = [];
+    try { moved = require(path.join(__dirname, '..', 'src', 'Paths.js')).migrate({ root: ROOT, dataDir: DATA_DIR }); } catch (e) { /* taşınamadı */ }
+    if (moved.length) ok(`Ayarlar ve kayıtlar veri/ klasörüne taşındı (${moved.length} öğe)`);
+    if (IS_WIN && autostartState()) {
+        // Kısayol dosyasında yol hem tek hem çift baytlık yazılabilir: ikisine de bakılır
+        let lnk = '';
+        try { const b = fs.readFileSync(autostartFiles().file); lnk = b.toString('latin1') + b.toString('utf16le'); } catch (e) { /* okunamadı */ }
+        if (lnk && !lnk.includes('arkaplan.vbs')) cmdAutostart(true).catch(() => { });
+    }
 }
 
 // ─────────────────────────── süreçler ───────────────────────────
@@ -488,7 +512,7 @@ async function cmdAutostart(on) {
         return 0;
     }
     if (IS_WIN) {
-        const vbs = path.join(ROOT, 'SunGate_Arkaplan.vbs');
+        const vbs = path.join(ROOT, 'scripts', 'arkaplan.vbs');
         const ps = [
             `$s = (New-Object -ComObject WScript.Shell).CreateShortcut('${file.replace(/'/g, "''")}');`,
             "$s.TargetPath = 'wscript.exe';",

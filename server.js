@@ -26,6 +26,11 @@
  *   GET  /proxy/:id          — Video proxy akışı (ProxyManager yönetir)
  */
 
+// Çalışırken oluşan dosyalar veri/ klasöründe (src/Paths.js). Eski sürümün proje klasörüne yazdıkları
+// ilk açılışta oraya taşınır; ayar dosyası okunmadan önce yapılmalı.
+const Paths = require('./src/Paths');
+const movedToData = Paths.migrate();
+
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
@@ -40,6 +45,7 @@ const VideoSniffer = require('./src/VideoSniffer');
 const MediaHeaders = require('./src/MediaHeaders');
 const ProxyManager = require('./src/ProxyManager');
 const Logger = require('./src/Logger');
+if (movedToData.length) Logger.info('SERVER', `📁 Ayarlar ve kayıtlar veri/ klasörüne taşındı: ${movedToData.join(', ')}`);
 const FileBrowser = require('./src/FileBrowser');
 
 const Crypto = require('./src/Crypto');
@@ -143,7 +149,7 @@ function ensureLoadingVideo() {
 ensureLoadingVideo();
 TranscodeEngine.probeEncoders().catch(() => {});
 // Önceki çalışmadan (kapanma/çökme) kalan film parçaları diski doldurmasın
-setTimeout(() => { try { require('./src/VodHls').VodSession.cleanupDirs(path.join(__dirname, 'hls_output')); } catch (e) { } }, 3000).unref();
+setTimeout(() => { try { require('./src/VodHls').VodSession.cleanupDirs(Paths.data('hls_output')); } catch (e) { } }, 3000).unref();
 // readrate desteği ilk film gönderiminde beklenmesin diye şimdiden öğrenilir
 
 // ═══════════════════════════════════════════════
@@ -164,7 +170,7 @@ function localFileUrl(host, filePath) {
 }
 
 // ── Panel şifresi (isteğe bağlı; guvenlik.json'da, scrypt ile) ──
-const AUTH_FILE = path.join(__dirname, 'guvenlik.json');
+const AUTH_FILE = Paths.data('guvenlik.json');
 const Auth = {
     pinHash: null,
     limiter: new LoginLimiter(),
@@ -730,7 +736,7 @@ const castPipeline = new CastPipeline({
     tv: tvService, playback: playbackService, vod: vodService, sources: castSources,
     mediaExtractor, videoSniffer, config: ConfigManager, logger: Logger, port: PORT, qualityParams, localFileUrl,
     MediaHeaders, MediaInfo, SubtitlePrep, SubSync, downCache, youtubeSubs,
-    workDir: __dirname, loadingVideo: path.join(__dirname, 'public', 'loading.mp4'),
+    workDir: Paths.data('gecici'), loadingVideo: path.join(__dirname, 'public', 'loading.mp4'),
     afterPlay: () => SlideShow.stop() // video açıldıysa slayt gösterisi TV'yi ele geçirmeye devam etmesin
 });
 
@@ -901,7 +907,7 @@ autoNextService.start(5000);
 // İzleme sırası: video bitince sıradaki açılır (queue.json, bütün cihazlarda ortak)
 const { QueueService } = require('./src/services/QueueService');
 const queueService = appContext.register('queue', new QueueService({
-    playback: playbackService, cast: castService, file: path.join(__dirname, 'queue.json'),
+    playback: playbackService, cast: castService, file: Paths.data('queue.json'),
     sleepUntilEnd: () => !!sleepService.untilEnd, logger: Logger,
     // YouTube vb. linkin gerçek adı (aynı bilgi açılırken altyazı / bölümler için de kullanılır)
     titleOf: (u) => (mediaExtractor.supports(u) ? mediaExtractor.videoInfo(u).then(i => i.title) : null)
@@ -1296,7 +1302,7 @@ app.get('/api/dvb/stream/:chId', async (req, res) => {
 // ═══════════════════════════════════════════════
 // API: Telefondan / tarayıcıdan dosya yükleme (fotoğraf, video, müzik)
 // ═══════════════════════════════════════════════
-const UPLOAD_DIR = path.join(__dirname, 'uploads');
+const UPLOAD_DIR = Paths.data('uploads');
 const UPLOAD_MAX_BYTES = 4 * 1024 ** 3;        // dosya başına 4 GB
 const UPLOAD_DIR_MAX_BYTES = 10 * 1024 ** 3;   // klasör toplamı 10 GB (aşarsa en eskiler silinir)
 const UPLOAD_KEEP_MS = 24 * 3600 * 1000;       // 24 saatten eski yüklemeler silinir
@@ -1738,7 +1744,7 @@ app.post('/api/ytcast/pair', (req, res) => {
     if (!ytCast.status.running) {
         return sendError(res, 409, ytCast.status.available === false ? 'YouTube yansıtma bileşeni kurulu değil.' : 'YouTube yansıtma kapalı.', {
             code: 'YTCAST_OFF',
-            hint: ytCast.status.available === false ? 'SunGate klasöründeki YouTube_Yansitma_Kur.bat dosyasını çalıştırıp SunGate\'i yeniden başlatın.' : 'Ayarlar\'dan "YouTube yansıtma"yı açın.'
+            hint: ytCast.status.available === false ? 'SunGate klasöründeki Islemler.bat ile "YouTube Yansıt bileşenini kur"u çalıştırıp SunGate\'i yeniden başlatın.' : 'Ayarlar\'dan "YouTube yansıtma"yı açın.'
         });
     }
     if (req.body && req.body.on === false) ytCast.stopPairing(); else ytCast.startPairing();

@@ -11,7 +11,6 @@
  * Hesap bilgileri xtream-account.json'da tutulur (git'e girmez); şifre panele geri gönderilmez.
  */
 const fs = require('fs');
-const path = require('path');
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 const LIST_CACHE_MS = 10 * 60 * 1000;
@@ -248,7 +247,7 @@ class XtreamClient {
 
 // ─── Hesap kaydı ───
 class XtreamStore {
-    constructor(file = path.join(__dirname, '..', 'xtream-account.json')) { this.file = file; this.acc = null; this.load(); }
+    constructor(file = require('./Paths').data('xtream-account.json')) { this.file = file; this.acc = null; this.load(); }
     load() {
         try {
             const d = JSON.parse(fs.readFileSync(this.file, 'utf8'));

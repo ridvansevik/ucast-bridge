@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SunGate (macOS / Linux): Node.js'i bulur (yoksa kurmayı önerir) ve scripts/sungate.js'i çalıştırır.
-# Çift tıklanan Baslat.command / baslat.sh vb. bunu çağırır:  bash scripts/calistir.sh <komut>
+# Çift tıklanan mac-linux/Baslat.command / baslat.sh vb. bunu çağırır:  bash scripts/calistir.sh <komut>
 cd "$(dirname "$0")/.." || exit 1
 ROOT="$(pwd)"
 

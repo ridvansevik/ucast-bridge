@@ -46,7 +46,7 @@ function classify(pb) {
 
 class WatchStats {
     /** @param {{ file?: string|null, now?: () => number }} opts  file: null → diske yazılmaz (test) */
-    constructor({ file = path.join(__dirname, '..', 'stats.json'), now = Date.now } = {}) {
+    constructor({ file = require('./Paths').data('stats.json'), now = Date.now } = {}) {
         this.file = file;
         this.now = now;
         this.data = { v: 1, days: {}, hours: new Array(24).fill(0) };

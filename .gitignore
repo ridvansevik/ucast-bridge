@@ -1,7 +1,12 @@
 # Bağımlılıklar
 node_modules/
 
-# Çalışırken oluşan dosyalar
+# Çalışırken oluşan dosyalar: ayarlar, kayıtlar, önbellekler, günlükler (src/Paths.js)
+# Örnek ayar dosyası depoda kalır
+veri/*
+!veri/config.example.json
+
+# Eski sürümlerin proje klasörüne yazdıkları (ilk açılışta veri/ klasörüne taşınır)
 hls_output/
 temp_subtitle_*
 temp_sub_range_*
@@ -45,7 +50,7 @@ xtream-account.json
 xtream-account.json.tmp
 cookies.txt
 
-# YouTube yansıtma bileşeni (YouTube_Yansitma_Kur.bat kurar) ve kimlik dosyası
+# YouTube yansıtma bileşeni (Islemler menüsünden kurulur), yt-dlp ve FFmpeg; kimlik dosyası
 vendor/
 ytcast.json
 ytcast.json.tmp

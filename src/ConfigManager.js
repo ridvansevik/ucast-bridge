@@ -3,7 +3,7 @@ const path = require('path');
 const Logger = require('./Logger');
 
 class ConfigManager {
-    static CONFIG_PATH = path.join(__dirname, '..', 'config.json');
+    static CONFIG_PATH = require('./Paths').data('config.json');
 
     static _config = {
         serverPort: 3000,

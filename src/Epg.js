@@ -9,7 +9,6 @@
  * ızgarası grid() ile birden çok kanalın saat aralığını tek seferde alır.
  */
 const fs = require('fs');
-const path = require('path');
 const zlib = require('zlib');
 
 const REFRESH_MS = 12 * 3600 * 1000;
@@ -153,7 +152,7 @@ class Epg {
     /**
      * @param {{ url: () => string, fetchImpl?: Function, cacheFile?: string|null, now?: () => number }} opts
      */
-    constructor({ url, fetchImpl = (...a) => fetch(...a), cacheFile = path.join(__dirname, '..', 'epg-cache.json'), now = Date.now } = {}) {
+    constructor({ url, fetchImpl = (...a) => fetch(...a), cacheFile = require('./Paths').data('epg-cache.json'), now = Date.now } = {}) {
         this.url = url;
         this.fetch = fetchImpl;
         this.cacheFile = cacheFile;

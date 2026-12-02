@@ -21,7 +21,7 @@ const MIN_MOVIE_BYTES = 100 * 1024 * 1024;   // daha küçükleri (kısa video, 
 const MIN_EPISODE_BYTES = 30 * 1024 * 1024;
 const MAX_DEPTH = 3;
 const MAX_FILES = 3000;
-const WATCH_FILE = path.join(__dirname, '..', 'watched.json');
+const WATCH_FILE = require('./Paths').data('watched.json');
 const WATCH_MIN_SEC = 600;                    // 10 dk izlenen "izlendi" sayılır (öneri tohumu)
 
 /** Ruh hali → TMDB türleri (film ve dizi numaraları birlikte) */

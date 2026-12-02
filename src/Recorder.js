@@ -23,7 +23,7 @@ class Recorder {
      * @param {{ dir?: string, maxBytes?: () => number }} opts
      *   maxBytes: kayıtlar klasörünün üst sınırı (0 = sınırsız). Aşılırsa en eski kayıtlar silinir.
      */
-    constructor({ dir = path.join(__dirname, '..', 'kayitlar'), maxBytes = () => 0 } = {}) {
+    constructor({ dir = require('./Paths').data('kayitlar'), maxBytes = () => 0 } = {}) {
         this.dir = dir;
         this.maxBytes = maxBytes;
         this.current = null;

@@ -156,6 +156,7 @@ class CastPipeline {
     cleanupTempSubtitles() {
         try {
             const dir = this.env.workDir;
+            fs.mkdirSync(dir, { recursive: true });
             const tempFiles = fs.readdirSync(dir).filter(f => f.startsWith('temp_subtitle_') || f.startsWith('temp_sub_range_'));
             for (const tf of tempFiles) {
                 try { fs.unlinkSync(path.join(dir, tf)); } catch (e) { }

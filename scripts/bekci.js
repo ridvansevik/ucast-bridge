@@ -1,6 +1,6 @@
 /**
  * Bekçi (supervisor): SunGate sunucusunu çalıştırır, beklenmedik şekilde kapanırsa yeniden başlatır.
- * Arka plan modunda (SunGate_Arkaplan.vbs) kullanılır.
+ * Arka plan modunda (scripts/arkaplan.vbs) kullanılır.
  *
  *  - Sunucu çökerse 2, 4, 8 … en fazla 30 sn bekleyip yeniden başlatır.
  *  - 2 dk sorunsuz çalışırsa bekleme süresi sıfırlanır.

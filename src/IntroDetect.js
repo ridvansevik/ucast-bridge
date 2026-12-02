@@ -235,7 +235,7 @@ function toSegment(m, offsetA, offsetB, maxLen) {
 }
 
 class IntroStore {
-    constructor({ file = path.join(__dirname, '..', 'intro.json') } = {}) {
+    constructor({ file = require('./Paths').data('intro.json') } = {}) {
         this.file = file;
         this.items = new Map();
         this.pending = new Map();

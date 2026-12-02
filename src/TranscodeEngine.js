@@ -375,7 +375,7 @@ class TranscodeEngine {
         /** @private */
         this._hlsProcess = null;
         /** @private */
-        this._hlsDir = path.join(__dirname, '..', 'hls_output');
+        this._hlsDir = require('./Paths').data('hls_output');
     }
 
     /**

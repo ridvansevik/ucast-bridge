@@ -51,18 +51,18 @@ Copy the folder to your computer and double-click the **Baslat** ("Start") file:
 | System | File to double-click |
 |---|---|
 | Windows | `Baslat.bat` |
-| macOS | `Baslat.command` |
-| Linux | `baslat.sh` (choose "Run" / "Run in terminal" if asked) |
+| macOS | `mac-linux/Baslat.command` |
+| Linux | `mac-linux/baslat.sh` (choose "Run" / "Run in terminal" if asked) |
 
-On first run it finds and installs what's missing, asking first each time (Enter = yes): Node.js 18+, npm packages, FFmpeg, yt-dlp and the settings file (`config.json`, created from `config.example.json`). Then it starts the server, opens the panel in the browser and prints the address to open on your phone (e.g. `http://192.168.1.20:3000`).
+On first run it finds and installs what's missing, asking first each time (Enter = yes): Node.js 18+, npm packages, FFmpeg, yt-dlp and the settings file (`veri/config.json`, created from `veri/config.example.json`). Then it starts the server, opens the panel in the browser and prints the address to open on your phone (e.g. `http://192.168.1.20:3000`).
 
-| Windows | macOS | Linux | What it does |
+| Windows | macOS (`mac-linux/`) | Linux (`mac-linux/`) | What it does |
 |---|---|---|---|
 | `Baslat.bat` | `Baslat.command` | `baslat.sh` | Installs what's missing, starts the server, opens the panel |
 | `Durdur.bat` | `Durdur.command` | `durdur.sh` | Stops the server |
-| `SunGate_Islemler.bat` | `SunGate_Islemler.command` | `islemler.sh` | Menu: background start, status, update, autostart, YouTube "Cast" |
-| `Guncelle.bat` | menu | menu | Updates yt-dlp and packages (if YouTube stops working) |
-| `Otomatik_Baslat_Ac.bat` / `_Kapat.bat` | menu | menu | Start in the background when the computer starts |
+| `Islemler.bat` | `Islemler.command` | `islemler.sh` | Menu: background start, status, update the YouTube engine (if YouTube stops working), start with the computer (on/off), install the YouTube "Cast" component |
+
+Everything SunGate creates while running (settings, resume points, watch history, recordings, phone uploads, logs, caches) lives in the `veri/` ("data") folder; downloaded tools (yt-dlp, the YouTube "Cast" component) live in `vendor/`. Files left in the main folder by older versions are moved there automatically on first start.
 
 All of these call the same script: `node scripts/sungate.js <command>` (`baslat` start, `durdur` stop, `durum` status, `guncelle` update, `otomatik ac|kapat` autostart on/off, `youtube-kur`, `islemler` menu). `npm start` only runs the server.
 

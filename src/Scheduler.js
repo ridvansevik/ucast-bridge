@@ -9,11 +9,10 @@
  */
 
 const fs = require('fs');
-const path = require('path');
 const crypto = require('crypto');
 const Logger = require('./Logger');
 
-const FILE = path.join(__dirname, '..', 'schedules.json');
+const FILE = require('./Paths').data('schedules.json');
 const DAY_NAMES = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
 const LATE_GRACE_MS = 5 * 60 * 1000; // saati en fazla bu kadar geçmiş program yine de çalıştırılır
 

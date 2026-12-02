@@ -15,7 +15,7 @@ const { norm } = require('./SceneSearch');
 
 const BASE = process.env.SUNGATE_TMDB_BASE || 'https://api.themoviedb.org/3';
 const IMG = 'https://image.tmdb.org/t/p/';
-const CACHE_FILE = path.join(__dirname, '..', 'tmdb-cache.json');
+const CACHE_FILE = require('./Paths').data('tmdb-cache.json');
 const MATCH_TTL = 60 * 24 * 3600 * 1000;    // eşleşme 60 gün geçerli (bulunamayan: 7 gün)
 const MISS_TTL = 7 * 24 * 3600 * 1000;
 const DETAIL_TTL = 30 * 24 * 3600 * 1000;

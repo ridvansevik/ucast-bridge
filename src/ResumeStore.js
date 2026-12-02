@@ -9,10 +9,9 @@
  */
 
 const fs = require('fs');
-const path = require('path');
 const Logger = require('./Logger');
 
-const FILE = path.join(__dirname, '..', 'resume.json');
+const FILE = require('./Paths').data('resume.json');
 const MAX_ITEMS = 300;
 const MIN_POS = 60;
 const END_MARGIN = 180;

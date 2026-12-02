@@ -5251,7 +5251,7 @@
       $('#ytcast-on').checked = !!y.enabled;
       const st = $('#ytcast-status');
       st.className = 'help';
-      if (y.available === false) { st.classList.add('help--warn'); st.textContent = 'Bileşen kurulu değil: SunGate klasöründeki YouTube_Yansitma_Kur.bat dosyasını çift tıklayıp çalıştırın, sonra SunGate\'i yeniden başlatın.'; }
+      if (y.available === false) { st.classList.add('help--warn'); st.textContent = 'Bileşen kurulu değil: SunGate klasöründeki Islemler.bat dosyasını çift tıklayıp "YouTube Yansıt bileşenini kur"u seçin, sonra SunGate\'i yeniden başlatın.'; }
       else if (!y.enabled) st.textContent = 'Kapalı.';
       else if (!y.running) { st.classList.add('help--warn'); st.textContent = y.error || 'Başlatılıyor…'; }
       else if (y.videoId) { st.classList.add('help--ok'); st.textContent = `● YouTube'dan oynatılıyor: ${y.title || y.videoId}`; }

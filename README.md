@@ -29,11 +29,11 @@ Başka bir cihazda denediyseniz sonucu bir issue olarak yazarsanız listeye ekle
 
 - **Ana sayfa:** Açılışta Netflix tarzı bir ekran gelir: TV'de o an oynayan şey (posteri, ilerlemesi, kumanda ve durdur düğmeleriyle), link yapıştırma kutusu ve posterli şeritler: **İzlemeye devam et**, **Sıradaki bölümler** (yarıda bıraktığın dizilerin sonraki bölümü), **Yeni bölümler** (izlediğin dizilerin yeni çıkan ve bu hafta çıkacak bölümleri), **Canlı TV** (favori kanalların, yoksa ulusal kanallar; şu an hangi programın oynadığıyla) ve **Senin için** önerileri. Menü dört bölümdür: Ana sayfa, Film & Dizi, Canlı TV, Daha fazla. Telefonda menü ekranın altına iner.
 - **TV rehberi (EPG):** Kanal kartlarında "şu an / sırada" programı ve ilerleme çubuğu görünür; takvim simgesi kanalın günlük yayın akışını açar. Rehber XMLTV dosyasından gelir (varsayılan: epgshare01 Türkiye rehberi), günde iki kez yenilenir ve `epg-cache.json`'da saklanır. Ayarlar > TV rehberi'nden başka bir XMLTV adresi girilebilir; boş bırakılırsa rehber kapanır. Kanallar tvg-id'den ya da adından eşleştirilir (ör. "TRT 1 HD" = "TRT1.tr"). Programların kısa açıklaması, bölüm numarası (S2 B5) ve resmi de gösterilir. Listedeki **TV rehberi** düğmesi tam ekran bir ızgara açar: kanallar alt alta, saatler yan yana, kırmızı "şimdi" çizgisi; ‹ 3 sa / 3 sa › ile ileri geri gidilir, programa tıklayınca açıklaması ve **Canlı izle / ⏪ Baştan izle** düğmeleri çıkar.
-- **İzleme istatistikleri:** TV'de oynayan şey her 30 saniyede bir sayılır (duraklatma sayılmaz) ve `stats.json`'a yazılır. Daha fazla > İstatistik sayfasında toplam süre, günlük ortalama, art arda izlenen gün, günlere göre grafik, en çok izlenenler, dizi/film/canlı/web dağılımı ve günün saatleri görünür. Veriler sadece bu bilgisayarda kalır; 400 günden eskileri silinir.
+- **İzleme istatistikleri:** TV'de oynayan şey her 30 saniyede bir sayılır (duraklatma sayılmaz) ve `veri/stats.json`'a yazılır. Daha fazla > İstatistik sayfasında toplam süre, günlük ortalama, art arda izlenen gün, günlere göre grafik, en çok izlenenler, dizi/film/canlı/web dağılımı ve günün saatleri görünür. Veriler sadece bu bilgisayarda kalır; 400 günden eskileri silinir.
 - **Chrome / Edge eklentisi** (`tarayici-eklentisi/`): Film/dizi sitelerinde videoyu sayfada başlatın, araç çubuğundaki SunGate simgesine basın, **TV'de aç**. Eklenti sekmenin bütün ağ trafiğini görür: gömülü oynatıcılar (iframe), Web Worker'lar ve adı `.m3u8` ile bitmeyen listeler dahil. Reklam ve önizleme videolarını geriye atar, altyazıları listeler, sayfadaki dakikadan devam ettirir. Çok dilli filmlerde ses dili seçilir (varsayılan: dublaj değil orijinal); sitedeki oynatıcının açtığı altyazı metin olarak yakalanıp TV görüntüsüne yazılır. Sitenin videoyu verirken istediği oturum çerezi ve Referer başlığı da sunucuya iletilir; sunucu o adrese giderken aynısını gönderir (sadece bellekte, birkaç saat). Kurulum: `chrome://extensions` › Geliştirici modu › **Paketlenmemiş öğe yükle** › `tarayici-eklentisi` klasörü (ayrıntılar panelde Daha fazla › Eklenti).
 - **Gönder:** Video linki yapıştırın; türü otomatik algılanır.
   - YouTube, Twitch, Vimeo ve X linkleri `yt-dlp` ile çözülür.
-  - **X (Twitter) canlı yayınları:** Canlı yayının tweet linki ya da `x.com/i/broadcasts/…` linki yapıştırılır. Canlı yayın kendiliğinden tanınır: kopunca yeniden bağlanır ve "Kaydet" ile kaydedilebilir. Sadece ses olan **X Spaces** (ve radyo/podcast linkleri) TV'de hareketli ses dalgasıyla oynar. Giriş isteyen bir yayın açılmazsa tarayıcıdan dışa aktarılan çerez dosyası proje klasörüne `cookies.txt` adıyla konur (ör. "Get cookies.txt LOCALLY" eklentisi); yt-dlp onu kullanır.
+  - **X (Twitter) canlı yayınları:** Canlı yayının tweet linki ya da `x.com/i/broadcasts/…` linki yapıştırılır. Canlı yayın kendiliğinden tanınır: kopunca yeniden bağlanır ve "Kaydet" ile kaydedilebilir. Sadece ses olan **X Spaces** (ve radyo/podcast linkleri) TV'de hareketli ses dalgasıyla oynar. Giriş isteyen bir yayın açılmazsa tarayıcıdan dışa aktarılan çerez dosyası `veri/` klasörüne `cookies.txt` adıyla konur (ör. "Get cookies.txt LOCALLY" eklentisi); yt-dlp onu kullanır.
   - YouTube'da H.264 görüntü seçilir (AV1 yerine): kutunun açabildiği biçimdeyse görüntü yeniden kodlanmadan kopyalanır; işlemci neredeyse boşta kalır, kalite kaybı olmaz.
   - Doğrudan `.m3u8`/`.mp4` akışları olduğu gibi gönderilir.
   - Film sitesi sayfalarında görünmez bir tarayıcı (Puppeteer) videoyu bulur.
@@ -43,7 +43,7 @@ Başka bir cihazda denediyseniz sonucu bir issue olarak yazarsanız listeye ekle
 - **IPTV:** M3U listesi yükler, kanallar arasında arama ve grup filtresi yapar, tek tıkla TV'de açar.
 - **Xtream Codes hesabı:** IPTV › Xtream hesabı sekmesine sağlayıcının verdiği sunucu adresi, kullanıcı adı ve şifre (ya da `get.php?username=…` linki) yazılır. Canlı kanallar, filmler ve diziler ayrı sekmelerde, sağlayıcının kategorileriyle gelir; arama tüm kategorilerde yapılır. Filmler sarılabilir video olarak açılır (süre sağlayıcıdan alınır), diziler sezon/bölüm penceresinden seçilir. Abonelik bitiş tarihi ve bağlantı sayısı gösterilir. Ayarlarda başka bir rehber adresi yoksa TV rehberi hesabın kendi rehberinden alınır. Arşivi açık kanallarda (⏪ işareti) biten programlar rehber ızgarasından **baştan izlenebilir** (catch-up). Şifre sadece `xtream-account.json`'da durur (git'e girmez) ve panele geri gönderilmez.
 - **Yerel dosya ve telefon:** Bilgisayardaki filmleri oynatır (altyazı görüntüye yazılır). Video seçilince yanındaki altyazı dosyası (`Film.srt`, `Film.tr.vtt`…) otomatik bulunur; videonun içindeki ses dilleri (Türkçe dublaj / orijinal) ve gömülü altyazılar (yazı veya Blu-ray resim altyazı) listeden seçilir. Altyazı boyutu ve kayması (sn) ayarlanabilir. Gönderirken dosyanın içine bakılır: TV'nin açabildiği dosya **doğrudan** gider (işlemci harcamaz); dakika veya ses dili seçildiyse görüntü **kopyalanır**, sadece ses çevrilir (kalite kaybı yok, saniyeler içinde hazır); HEVC, 10 bit, 4K, dik telefon videosu veya altyazı varsa **dönüştürülür**. Hangisinin uygulanacağı dosya seçilince yazar. `.srt`, `.vtt` ve `.ass` desteklenir; Windows'ta kaydedilmiş Türkçe altyazılar (ş, ğ, ı) ve YouTube/Netflix'ten çıkan VTT'ler de doğru okunur. Telefondan fotoğraf, video veya müzik yükleyip TV'de açar; yüklemeler 24 saat sonra silinir.
-- **Kaldığın yerden devam:** Yarım bırakılan filmlerin konumu (`resume.json`) saklanır; Dosya bölümündeki **İzlemeye devam et** listesinden, Geçmiş'ten veya dosyayı yeniden seçince kaldığı yerden açılır. İlk dakika kaydedilmez, sonuna 3 dakikadan az kalan film izlenmiş sayılır.
+- **Kaldığın yerden devam:** Yarım bırakılan filmlerin konumu (`veri/resume.json`) saklanır; Dosya bölümündeki **İzlemeye devam et** listesinden, Geçmiş'ten veya dosyayı yeniden seçince kaldığı yerden açılır. İlk dakika kaydedilmez, sonuna 3 dakikadan az kalan film izlenmiş sayılır.
 - **Ses / altyazı değiştir:** Bilgisayardaki film oynarken kumandadaki "Ses / altyazı değiştir" bölümünden ses dili ve altyazı (yanındaki dosya veya videonun içindeki) değiştirilir; film bulunduğu dakikanın birkaç saniye gerisinden yeni seçimle devam eder.
 - **Bozuk dosya uyarısı:** Yarım inmiş (MP4 bilgisi olmayan) veya bozuk dosya gönderilince TV'de sessizce açılmamak yerine nedeni yazar. Film bilgisi dosyanın sonunda olan MP4'ler doğrudan değil, kopyalanarak gider (kutu geç açmasın).
 - **Bu bölüm bitince kapat:** Kumandadaki uyku zamanlayıcısında dakika yerine "Bu bölüm bitince" seçilir; film ya da bölüm bitince (kapanış jeneriği biliniyorsa jenerik başlayınca) yayın durur, istenirse TV de kapanır ve sonraki bölüm açılmaz. Duraklatınca kalan süre de durur; başka bir video açılırsa kural kendiliğinden iptal olur.
@@ -87,7 +87,7 @@ Başka bir cihazda denediyseniz sonucu bir issue olarak yazarsanız listeye ekle
 - **Canlı kanalda yeniden kodlama yok:** IPTV / internet kanalının listesi kutunun açabildiği H.264 görüntüyü bildiriyorsa (ör. TRT 1 720p 50 kare) görüntü kopyalanarak gider: işlemci neredeyse boşta kalır, kalite ve kare akıcılığı korunur. Bilinmeyen veya uyumsuz biçimler eskisi gibi dönüştürülür.
 - **Kendini onaran canlı yayın:** Kaynak koparsa veya FFmpeg donarsa TV bağlantısı kapanmadan yayın yeniden bağlanır.
 - **Uyku zamanlayıcısı:** 30/60/90 dk sonra yayını durdurur (isteğe bağlı TV'yi kapatır); sunucuda çalışır.
-- **Zamanlı yayın:** "Hafta içi 21:45'te TRT Spor'u aç" gibi programlar (Uydu & TV bölümü). `schedules.json`'da saklanır, tarayıcı kapalıyken de çalışır. Bilgisayar tam o dakikada uykudaysa veya sunucu yeniden başlıyorsa program kaçmaz: 5 dakika içinde uyanırsa gecikmeyle çalıştırılır.
+- **Zamanlı yayın:** "Hafta içi 21:45'te TRT Spor'u aç" gibi programlar (Uydu & TV bölümü). `veri/schedules.json`'da saklanır, tarayıcı kapalıyken de çalışır. Bilgisayar tam o dakikada uykudaysa veya sunucu yeniden başlıyorsa program kaçmaz: 5 dakika içinde uyanırsa gecikmeyle çalıştırılır.
 - **Ses dengeleme:** Ayarlardan açılırsa kanallar arası ses farkı otomatik azaltılır.
 - **Canlı yayın kaydı:** TV'de açık canlı yayını (TV kanalları, IPTV) kumandadaki "Kaydet" ile `kayitlar/` klasörüne kaydeder; görüntü dönüştürülmeden kopyalanır (720p ≈ saatte 2 GB). Zamanlı yayında "TV'de açmadan kaydet" seçeneğiyle belirli saatte kayıt da yapılabilir. Sadece canlı yayınlar kaydedilir. Kayıtlar tek tıkla **MP4'e çevrilir** (yeniden kodlamadan, birkaç saniye) ve telefona **indirilebilir**. Ayarlar'daki **kayıt klasörü sınırı** (GB) aşılınca en eski kayıtlar otomatik silinir (0 = sınırsız). Kayıt sürerken diskin bu hızla ne kadar yeteceği gösterilir; 400 MB'tan az yer kalırsa kayıt güvenle durdurulur.
 - **yt-dlp otomatik güncelleme:** Sürüm 14 günden eskiyse sunucu günde bir kez günceller (Ayarlar'dan kapatılabilir; "Şimdi güncelle" düğmesi de var).
@@ -132,36 +132,33 @@ Klasörü bilgisayara kopyalayın ve **Baslat** dosyasına çift tıklayın:
 | Sistem | Çift tıklanacak dosya |
 |---|---|
 | Windows | `Baslat.bat` |
-| macOS | `Baslat.command` |
-| Linux | `baslat.sh` (dosya yöneticisi sorarsa "Çalıştır" / "Terminalde çalıştır") |
+| macOS | `mac-linux/Baslat.command` |
+| Linux | `mac-linux/baslat.sh` (dosya yöneticisi sorarsa "Çalıştır" / "Terminalde çalıştır") |
 
 İlk açılışta eksik olanları kendisi bulur ve kurar; her biri için önce sorar (Enter = evet):
 
 - **Node.js** (18 veya üstü). Windows'ta winget, macOS'ta Homebrew, Linux'ta apt / dnf / pacman / zypper ile. Bunlar yoksa nodejs.org sayfasını açar.
 - **Paketler** (`npm ci`). Sonraki açılışlarda sadece `package-lock.json` değiştiyse yeniden kurar.
 - **FFmpeg.** Windows'ta winget (`Gyan.FFmpeg`), macOS'ta `brew install ffmpeg`, Linux'ta paket yöneticisi. Linux'ta bilgisayarın şifresi istenebilir.
-- **yt-dlp.** GitHub'daki resmi sürüm, bu sistem ve işlemci için olan dosya proje klasörüne indirilir. Sistemde zaten kuruluysa (brew, apt, pip) o kullanılır.
-- **Ayar dosyası.** `config.json` yoksa `config.example.json`'dan oluşturulur.
+- **yt-dlp.** GitHub'daki resmi sürüm, bu sistem ve işlemci için olan dosya `vendor/` klasörüne indirilir. Sistemde zaten kuruluysa (brew, apt, pip) o kullanılır.
+- **Ayar dosyası.** `veri/config.json` yoksa `veri/config.example.json`'dan oluşturulur.
 
 Sonra sunucuyu başlatır, tarayıcıda paneli açar ve telefondan açılacak adresi yazar (ör. `http://192.168.1.20:3000`). Sunucu zaten çalışıyorsa sadece paneli açar.
 
-| Windows | macOS | Linux | Ne yapar |
+| Windows | macOS (`mac-linux/`) | Linux (`mac-linux/`) | Ne yapar |
 |---|---|---|---|
 | `Baslat.bat` | `Baslat.command` | `baslat.sh` | Eksikleri kurar, başlatır, paneli açar. Pencere açık kaldıkça çalışır. |
 | `Durdur.bat` | `Durdur.command` | `durdur.sh` | Bu klasördeki sunucuyu, bekçisini ve FFmpeg'lerini kapatır. |
-| `SunGate_Islemler.bat` | `SunGate_Islemler.command` | `islemler.sh` | Menü: arka planda başlat, durum, güncelle, otomatik başlatma, YouTube "Yansıt". |
-| `Guncelle.bat` | menüden | menüden | yt-dlp'yi ve paketleri günceller (YouTube çalışmazsa). |
-| `Otomatik_Baslat_Ac.bat` / `_Kapat.bat` | menüden | menüden | Bilgisayar açılınca arka planda (pencere olmadan) başlat. |
-| `YouTube_Yansitma_Kur.bat` | menüden | menüden | YouTube uygulamasındaki "Yansıt" düğmesi için bileşeni kurar. |
+| `Islemler.bat` | `Islemler.command` | `islemler.sh` | Menü: arka planda başlat, durum, YouTube motorunu güncelle (YouTube çalışmazsa), bilgisayar açılınca başlat (aç/kapat), YouTube "Yansıt" bileşenini kur. |
 
 Otomatik başlatma: Windows'ta Başlangıç klasörüne kısayol, macOS'ta `~/Library/LaunchAgents/com.sungate.cast.plist`, Linux'ta `~/.config/autostart/sungate-cast.desktop`. Linux'ta ilk açılışta uygulama menüsüne "SunGate Cast" da eklenir.
 
-Arka planda çalışırken sunucu çıktısı `logs/sunucu.log` dosyasına yazılır; aynı kayıtlar arayüzdeki **Günlük** düğmesinde de görünür.
+Arka planda çalışırken sunucu çıktısı `veri/logs/sunucu.log` dosyasına yazılır; aynı kayıtlar arayüzdeki **Günlük** düğmesinde de görünür.
 
 Bütün dosyalar aynı betiği çağırır: `node scripts/sungate.js <komut>` (`baslat`, `durdur`, `durum`, `guncelle`, `otomatik ac|kapat`, `youtube-kur`, `islemler`). Terminalden de kullanılabilir; `npm start` ise sadece sunucuyu çalıştırır.
 
 **macOS'ta ilk açılış:** internetten indirilen `.command` dosyasını macOS ilk seferde engelleyebilir. Dosyaya sağ tıklayıp **Aç** deyin (bir kez yeterli).
-**Çift tıklama çalışmazsa** (ZIP açılırken çalıştırma izni kaybolduysa): Terminal'de klasöre girip `chmod +x *.command *.sh scripts/*.sh` çalıştırın ya da doğrudan `bash scripts/calistir.sh` yazın.
+**Çift tıklama çalışmazsa** (ZIP açılırken çalıştırma izni kaybolduysa): Terminal'de klasöre girip `chmod +x mac-linux/* scripts/*.sh` çalıştırın ya da doğrudan `bash scripts/calistir.sh` yazın.
 
 > İlk açılışta **Ayarlar › TV'yi bul** ile TV'nin adresini kaydedin. Güvenlik duvarı sorarsa Node.js'e **Özel ağ** izni verin; aksi halde TV bilgisayara bağlanamaz.
 
@@ -170,15 +167,21 @@ Bütün dosyalar aynı betiği çağırır: `node scripts/sungate.js <komut>` (`
 ```
 sungate/
 ├── server.js              Express sunucusu (API + TV'ye akış)
-├── Baslat.bat / Baslat.command / baslat.sh   Tek tık: eksikleri kurar, başlatır, paneli açar
-├── Durdur.bat / .command / durdur.sh         Sunucuyu kapatır
-├── Otomatik_Baslat_*.bat  Windows açılışında otomatik başlatmayı açar/kapatır
-├── SunGate_Arkaplan.vbs   Sunucuyu pencere olmadan başlatır
-├── Guncelle.bat           yt-dlp'yi ve paketleri günceller
-├── scripts/sungate.js     Ortak yönetici (bütün başlatma dosyaları bunu çağırır); calistir.sh ve node-bul.bat Node.js'i bulur
-├── yt-dlp(.exe)           YouTube/Twitch link çözücü (depoda yok; Baslat ilk açılışta indirir)
-├── config.json            Ayarlar (arayüzden değiştirilir; ilk açılışta kendiliğinden oluşur, GitHub'a gönderilmez)
-├── config.example.json    Ayarların örneği (anahtar ve şifre alanları boş)
+├── Baslat.bat             Tek tık: eksikleri kurar, başlatır, paneli açar
+├── Durdur.bat             Sunucuyu kapatır
+├── Islemler.bat           Menü: güncelle, bilgisayar açılınca başlat, YouTube "Yansıt" kurulumu…
+├── mac-linux/             Aynı üç dosyanın macOS (.command) ve Linux (.sh) karşılıkları
+├── veri/                  Çalışırken oluşan her şey (GitHub'a gönderilmez; eski sürümden geçişte kendiliğinden taşınır):
+│   ├── config.json        Ayarlar (arayüzden değiştirilir; ilk açılışta config.example.json'dan oluşur)
+│   ├── config.example.json Ayarların örneği (anahtar ve şifre alanları boş; depoda bu var)
+│   ├── resume.json, watched.json, stats.json, favorites.json, queue.json, schedules.json …  Kaldığın yerler, izleme geçmişi, favoriler…
+│   ├── kayitlar/          Canlı yayın kayıtları
+│   ├── uploads/           Telefondan gönderilenler
+│   ├── logs/              Arka plan günlükleri
+│   ├── cookies.txt        (isteğe bağlı) Giriş isteyen yayınlar için tarayıcı çerezleri
+│   └── hls_output/, gecici/  Geçici dosyalar
+├── vendor/                İndirilen araçlar: yt-dlp(.exe), YouTube "Yansıt" bileşeni (depoda yok)
+├── scripts/               Başlatıcıların ortak yöneticisi (sungate.js), arka plan başlatıcısı (arkaplan.vbs), Node.js bulucular
 ├── public/                Web arayüzü
 │   ├── index.html
 │   ├── style.css

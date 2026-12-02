@@ -6,10 +6,9 @@
  */
 
 const fs = require('fs');
-const path = require('path');
 const Logger = require('./Logger');
 
-const FILE = path.join(__dirname, '..', 'favorites.json');
+const FILE = require('./Paths').data('favorites.json');
 const MAX_ITEMS = 500;
 
 class FavoritesStore {
