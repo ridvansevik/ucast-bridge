@@ -167,6 +167,10 @@
           <div class="shelf__head"><h2>Sıradaki bölümler</h2><button class="shelf__more" type="button" data-goto="recs">Kütüphane ›</button></div>
           <div class="shelf__row" id="shelf-next-row"></div>
         </section>
+        <section class="shelf" id="shelf-newep" hidden>
+          <div class="shelf__head"><h2>Yeni bölümler <small>izlediğin diziler</small></h2></div>
+          <div class="shelf__row" id="shelf-newep-row"></div>
+        </section>
         <section class="shelf" id="shelf-live">
           <div class="shelf__head"><h2>Canlı TV <small id="shelf-live-sub">şu an yayında</small></h2><button class="shelf__more" type="button" data-goto="satellite">Tüm kanallar ›</button></div>
           <div class="shelf__row shelf__row--live" id="shelf-live-row"></div>
@@ -1067,6 +1071,25 @@
               <button class="seek__btn" type="button" id="tr-full" title="Telefonu altyazı ekranı yap (ekran kararmaz)">⛶ Tam ekran</button>
             </div>
             <p class="scenes__status" id="tr-status" hidden></p>
+          </details>
+          <details class="scenes phones" id="phones" hidden>
+            <summary>🎧 Kulaklıkla dinle <small>· ses telefondan</small></summary>
+            <p class="phones__lead">Görüntü TV'de, ses bu telefonda. Kulaklığı tak, "Dinle"ye bas; ses TV'deki yerle eşlenir.</p>
+            <div class="transcript__bar">
+              <button class="seek__btn seek__btn--go" type="button" id="ph-toggle">▶ Dinle</button>
+              <button class="seek__btn" type="button" id="ph-mute" title="TV'ye sessiz tuşu gönderir (bir daha basınca ses geri gelir)">🔇 TV'nin sesi</button>
+            </div>
+            <div class="transcript__bar">
+              <span class="transcript__sync" title="Ses görüntüden önce geliyorsa +, sonra geliyorsa − (dudak hareketine bak)">
+                <button class="seek__btn" type="button" data-ph-nudge="-0.5">−0,5</button>
+                <button class="seek__btn" type="button" data-ph-nudge="-0.1">−0,1</button>
+                <span id="ph-delay">gecikme 0,0 sn</span>
+                <button class="seek__btn" type="button" data-ph-nudge="0.1">+0,1</button>
+                <button class="seek__btn" type="button" data-ph-nudge="0.5">+0,5</button>
+              </span>
+            </div>
+            <p class="scenes__status" id="ph-status" hidden></p>
+            <audio id="ph-audio" preload="none"></audio>
           </details>
           <details class="scenes" id="scenes" hidden>
             <summary>🔍 Replik ara <small>· sahneyi bul</small></summary>

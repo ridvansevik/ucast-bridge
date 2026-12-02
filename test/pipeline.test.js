@@ -168,6 +168,7 @@ test('deliver: VOD filmi kapatılmaz, uzun adres /down/ ile, canlı yayın kayde
     assert.strictEqual(log.started.recordable, true);
     assert.strictEqual(log.started.resumeKey, null);
     assert.strictEqual(log.opts.lastCast, null); // canlı: dakikaya git yok
+    assert.strictEqual(log.opts.audioSource, null); // canlı: kulaklıkla dinleme yok
 
     const v = mk({}, (job) => {
         job.videoUrl = 'http://10.0.0.2:3999/vod/S/index.m3u8'; job.vodStarted = { id: 'S' }; job.seekable = true; job.duration = 5400;
@@ -177,6 +178,7 @@ test('deliver: VOD filmi kapatılmaz, uzun adres /down/ ile, canlı yayın kayde
     assert.strictEqual(v.log.vodStops, 0);
     assert.deepStrictEqual([v.log.started.vodId, v.log.started.startOffset, v.log.started.duration], ['S', 120, 5400]);
     assert.deepStrictEqual(v.log.opts.subSync, { input: FILM, subtitle: path.join(tmp, 'temp_subtitle_x.srt'), rate: 1, duration: 5400 });
+    assert.deepStrictEqual(v.log.opts.audioSource, { input: FILM }); // kulaklıkla dinle: FFmpeg'in okuduğu kaynak
 });
 
 test('cleanupTempSubtitles: eski geçici altyazılar silinir', () => {

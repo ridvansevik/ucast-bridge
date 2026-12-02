@@ -22,7 +22,7 @@ Some features depend on the device: satellite channels only exist on satellite r
 
 ## Features (summary)
 
-- **Home:** what's playing on the TV now, a box to paste links, and rows for *Continue watching*, *Up next*, *Live TV* (with the current programme) and *For you*.
+- **Home:** what's playing on the TV now, a box to paste links, and rows for *Continue watching*, *Up next*, *New episodes* (newly aired and this week's episodes of the shows you watch, from TMDB), *Live TV* (with the current programme) and *For you*.
 - **Send a link:** YouTube, Twitch, Vimeo and X links are resolved with `yt-dlp`; direct `.m3u8`/`.mp4` streams are sent as they are; on movie sites a headless browser finds the video. You can start at any minute.
 - **Files on the computer:** movies and series play on the TV with subtitles (`.srt`, `.vtt`, `.ass`, embedded tracks), audio language selection, resume where you left off, skip intro, next episode, subtitle-to-audio sync, subtitles from OpenSubtitles, and seeking with the TV's own remote.
 - **Phone uploads:** photos, videos and music from the phone; several photos become a slideshow.
@@ -30,6 +30,7 @@ Some features depend on the device: satellite channels only exist on satellite r
 - **Satellite & TV:** fetch the box's channel list, switch channels, scheduled playback and recording of live streams (convert to MP4, cut clips).
 - **What to watch? (TMDB):** a poster showcase of your own library with mood-based suggestions (free TMDB key required).
 - **Browser extension** (`tarayici-eklentisi/`) and a Tampermonkey script: send the video you're watching on a site to the TV with one click.
+- **Listen on headphones:** while a film, series or recorded video plays, the picture stays on the TV and the sound plays on your phone, kept in sync with the TV (with a ±0.1 s delay adjustment). Not available for live streams.
 - **Remote:** all keys, touchpad, sleep timer, keyboard shortcuts. Add it to your phone's home screen.
 - **Clear errors:** every error shows what happened, what to do and the technical detail; the **Log** button shows server logs live.
 - **Skip sponsors on YouTube (SponsorBlock):** when a YouTube video is sent to the TV, sponsor segments, self-promotion and "subscribe" reminders marked by the [SponsorBlock](https://github.com/ajayyy/SponsorBlock) community are skipped automatically. Only the first 4 characters of the video ID's SHA-256 hash are sent. Can be turned off in Settings.

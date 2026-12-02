@@ -285,6 +285,23 @@ class Tmdb {
     }
 
     /**
+     * Dizinin yayın durumu: son yayınlanan ve sıradaki bölüm. Kalıcı önbelleğe yazılmaz (yeni bölüm
+     * çıkınca bilinsin); bellekte 6 saat tutulur.
+     * @returns {Promise<{ id: number, title: string, poster: string, backdrop: string, status: string,
+     *   last: { season: number, episode: number, airDate: string, name: string }|null, next: object|null }>}
+     */
+    async airing(id) {
+        id = Number(id);
+        if (!Number.isInteger(id) || id <= 0) throw new TmdbError('BAD_INPUT', 'Geçersiz dizi numarası.');
+        const m = await this.get(`/tv/${id}`, { language: 'tr-TR' });
+        const ep = (e) => e && Number(e.season_number) > 0 && Number(e.episode_number) > 0 && /^\d{4}-\d{2}-\d{2}$/.test(String(e.air_date || ''))
+            ? { season: Number(e.season_number), episode: Number(e.episode_number), airDate: e.air_date, name: String(e.name || '') }
+            : null;
+        const s = slim(m, 'tv');
+        return { id, title: s.title, poster: s.poster, backdrop: s.backdrop, status: String(m.status || ''), last: ep(m.last_episode_to_air), next: ep(m.next_episode_to_air) };
+    }
+
+    /**
      * Türe / süreye göre keşif ("Bu akşam ne izlesem?")
      * @param {{ genres?: number[], maxRuntime?: number, turkish?: boolean, page?: number }} o
      */

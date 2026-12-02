@@ -358,7 +358,12 @@ class CastPipeline {
             subSync: seekable && localSubtitlePath && syncSource
                 ? { ...syncSource, subtitle: localSubtitlePath, rate: subRate, duration: Number(duration) || 0 }
                 : null,
-            recordSource: recordSource ? { url: recordSource, referer: recordReferer, title: title || 'Kayıt' } : null
+            recordSource: recordSource ? { url: recordSource, referer: recordReferer, title: title || 'Kayıt' } : null,
+            // Kulaklıkla dinle: dönüştürülen videoda FFmpeg'in okuduğu kaynak, doğrudan gidende dosyanın / adresin kendisi
+            audioSource: seekable ? (syncSource || (src ? {
+                input: src, referer: /^https?:\/\//i.test(recordReferer || '') ? recordReferer : undefined,
+                audioIndex: hasValue(castRequest.audioIndex) ? Number(castRequest.audioIndex) : undefined
+            } : null)) : null
         });
     }
 }

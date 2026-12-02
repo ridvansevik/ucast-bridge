@@ -274,6 +274,7 @@ const { RemoteService } = require('./src/services/RemoteService');
 const { AutoNextService } = require('./src/services/AutoNextService');
 const { IntroService } = require('./src/services/IntroService');
 const { SubSyncService } = require('./src/services/SubSyncService');
+const { PhoneAudio } = require('./src/PhoneAudio');
 const { PlaybackRoutes } = require('./src/routes/PlaybackRoutes');
 const { FilesRoutes } = require('./src/routes/FilesRoutes');
 const { RecordRoutes } = require('./src/routes/RecordRoutes');
@@ -918,6 +919,9 @@ appContext.register('deviceProfile', new DeviceProfileService({
 }));
 new (require('./src/routes/ProfileRoutes').ProfileRoutes)(appContext).mount(app);
 appContext.register('subSync', new SubSyncService({ playback: playbackService, cast: castService, analyzer: SubSync, logger: Logger }));
+// Kulaklıkla dinle: oynayan filmin sesi telefona (src/PhoneAudio.js); yayın değişince eski ses akışları kapanır
+const phoneAudio = appContext.register('phoneAudio', new PhoneAudio({ logger: Logger }));
+playbackService.on('ended', () => phoneAudio.stopAll());
 
 // ═══════════════════════════════════════════════
 // API: UCast Uzun URL (> 700 Karakter) Downloader

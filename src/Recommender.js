@@ -55,6 +55,13 @@ async function pool(items, n, fn) {
 
 const tkey = (t) => t ? `${t.type}:${t.id}` : '';
 
+/** Bilgisayarın yerel günü: YYYY-AA-GG */
+function localDay(d = new Date()) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+/** a − b gün olarak (YYYY-AA-GG) */
+function dayDiff(a, b) { return Math.round((Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86400000); }
+
 class Recommender {
     /**
      * @param {{ tmdb: import('./Tmdb').Tmdb, resumeStore?: any, folders?: () => string[], watchFile?: string|null }} o
@@ -250,6 +257,8 @@ class Recommender {
             tmdb: t ? { type: t.type, id: t.id } : null,
             play: { path: play.path, label: g.kind === 'tv' ? epLabel(play) : '' },
             episodes: g.kind === 'tv' ? g.files.length : 0,
+            // Bilgisayardaki en son bölüm ("yeni bölüm çıktı mı" buna göre)
+            latest: g.kind === 'tv' ? (() => { const f = g.files[g.files.length - 1]; return f.season ? { season: f.season, episode: f.episode } : null; })() : null,
             resume, watched,
             // Ana sayfa "Sıradaki bölümler": başlanmış dizi ve en son ne zaman izlendiği
             started: g.kind === 'tv' ? watchedCount > 0 || !!resume : false,
@@ -297,6 +306,60 @@ class Recommender {
         const s = new Set();
         for (const w of this.watched.values()) if (w.done && w.tmdb) s.add(tkey(w.tmdb));
         return s;
+    }
+
+    /**
+     * Yeni bölümler: izlediğin dizilerin, sende olmayan yeni çıkmış bölümleri ve bu hafta çıkacaklar.
+     * Diziler: bilgisayarda başlanmış diziler + sitelerden izlenen (adında sezon/bölüm olan) diziler.
+     * Sadece diziyi yakından takip edenler için: elindeki son bölüm, yeni bölümün sezonundan en fazla bir önceki sezonda.
+     * @param {{ today?: string, maxAgeDays?: number, soonDays?: number, limit?: number }} [o] today: YYYY-AA-GG (yerel gün)
+     * @returns {Promise<{ items: object[] }>}
+     */
+    async newEpisodes({ today = localDay(), maxAgeDays = 21, soonDays = 7, limit = 20 } = {}) {
+        if (!this.tmdb.configured()) return { items: [] };
+        const have = new Map(); // dizi TMDB numarası → { season, episode, at }
+        const note = (id, season, episode, at) => {
+            if (!id || !(season > 0)) return;
+            const h = have.get(id);
+            if (!h) return have.set(id, { season, episode, at });
+            if (season > h.season || (season === h.season && episode > h.episode)) Object.assign(h, { season, episode });
+            h.at = Math.max(h.at, at);
+        };
+        let lib = null;
+        try { lib = await this.library(); } catch (e) { if (e.code === 'TMDB_BAD_KEY' || e.code === 'TMDB_NO_KEY') return { items: [] }; }
+        for (const it of (lib && lib.items) || []) {
+            if (it.kind === 'tv' && it.tmdb && it.started && it.latest) note(it.tmdb.id, it.latest.season, it.latest.episode, it.activeAt || 0);
+        }
+        // Sitelerden / IPTV'den izlenen bölümler (son 120 gün)
+        const since = Date.now() - 120 * 86400000;
+        for (const w of [...this.watched.values()].filter(x => x.at > since).sort((a, b) => b.at - a.at).slice(0, 200)) {
+            const p = parseName(/^[a-z]+:\/\//i.test(w.key) ? w.title : w.key);
+            if (p.type !== 'tv' || !(p.season > 0)) continue;
+            let t = null;
+            try { t = await this._matchWatch(w); } catch { return { items: [] }; }
+            if (t && t.type === 'tv') note(t.id, p.season, p.episode, w.at);
+        }
+        const series = [...have.entries()].sort((a, b) => b[1].at - a[1].at).slice(0, 30);
+        const infos = await pool(series, 3, ([id]) => this.tmdb.airing(id).catch(() => null));
+        const after = (e, h) => e.season > h.season || (e.season === h.season && e.episode > h.episode);
+        const items = [];
+        infos.forEach((a, i) => {
+            if (!a) return;
+            const h = series[i][1];
+            const base = { tmdb: { type: 'tv', id: a.id }, title: a.title, poster: a.poster, backdrop: a.backdrop, have: { season: h.season, episode: h.episode } };
+            const last = a.last, next = a.next;
+            if (last && after(last, h) && h.season >= last.season - 1) {
+                const ago = dayDiff(today, last.airDate);
+                if (ago >= 0 && ago <= maxAgeDays) items.push({ ...base, state: 'aired', ...last, days: -ago || 0, key: `tv:${a.id}:${last.season}x${last.episode}` });
+            }
+            if (next && after(next, h) && h.season >= next.season - 1 && !(last && after(last, h))) {
+                const inDays = dayDiff(next.airDate, today);
+                if (inDays >= 0 && inDays <= soonDays) items.push({ ...base, state: 'soon', ...next, days: inDays, key: `tv:${a.id}:${next.season}x${next.episode}` });
+            }
+        });
+        // Önce çıkmış olanlar (en yeni önce), sonra yakında çıkacaklar (en yakın önce)
+        items.sort((a, b) => (a.state === b.state ? (a.state === 'aired' ? b.days - a.days : a.days - b.days) : a.state === 'aired' ? -1 : 1));
+        return { items: items.slice(0, limit) };
     }
 
     /** "Sana göre": son izlediklerine benzeyenler */

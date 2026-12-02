@@ -3,6 +3,7 @@
  *   GET  /api/recs/status (?check=1 anahtarı da dener)
  *   GET  /api/recs/library (?refresh=1)
  *   GET  /api/recs/foryou
+ *   GET  /api/recs/newepisodes   izlediğin dizilerin yeni çıkan / bu hafta çıkacak bölümleri
  *   GET  /api/recs/tonight?mood=&max=&tr=1&local=1&page=
  *   GET  /api/recs/title?type=movie|tv&id=
  *   GET  /api/recs/similar?type=movie|tv&id=
@@ -29,6 +30,7 @@ class RecsRoutes extends RouteModule {
         r.get('/api/recs/status', this.handle(this.status));
         r.get('/api/recs/library', this.handle(async (req, res) => res.json({ success: true, ...(await this.recommender.library({ refresh: req.query.refresh === '1' })) })));
         r.get('/api/recs/foryou', this.handle(async (req, res) => res.json({ success: true, ...(await this.recommender.forYou()) })));
+        r.get('/api/recs/newepisodes', this.handle(async (req, res) => res.json({ success: true, ...(await this.recommender.newEpisodes()) })));
         r.get('/api/recs/tonight', this.handle(this.tonight));
         r.get('/api/recs/title', this.handle(async (req, res) => res.json({ success: true, item: await this.recommender.title(recsType(req.query.type), req.query.id) })));
         r.get('/api/recs/similar', this.handle(async (req, res) => res.json({ success: true, ...(await this.recommender.similar(recsType(req.query.type), req.query.id)) })));

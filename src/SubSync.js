@@ -204,24 +204,33 @@ function align(windows, cues, { duration = 0, rates = RATES, maxOffset = MAX_OFF
 // ─── Okuma ───
 
 /** Kaynağın [start, start+dur] aralığındaki sesini mono 8 kHz konuşma bandında okur */
+/**
+ * Kaynağın sesini okumak için FFmpeg girdi ayarları (başlıklar, HLS) ve ses eşlemesi.
+ * Altyazı hizalaması ve telefondan dinleme (PhoneAudio) birlikte kullanır.
+ * @returns {{ input: string, pre: string[], map: string[] }}
+ */
+function sourceInputArgs(src) {
+    const input = src.audio || src.input;
+    const pre = [];
+    if (/^https?:\/\//i.test(input)) {
+        const base = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36' };
+        // Film aracısına (127.0.0.1/relay) Referer/Origin gönderilmez: aracı siteye giderken kendisi ekler
+        if (src.referer && !HlsRelay.isRelayUrl(input)) { base.Referer = src.referer; try { base.Origin = new URL(src.referer).origin; } catch (e) { /* geçersiz */ } }
+        pre.push('-headers', MediaHeaders.toFfmpeg(MediaHeaders.merge(base, input)), '-rw_timeout', '15000000');
+        if (src.isHls || /m3u8/i.test(input)) {
+            pre.push('-extension_picky', '0', '-http_persistent', '0');
+            if (!/m3u8/i.test(input)) pre.push('-f', 'hls');
+        }
+    }
+    const map = !src.audio && Number.isInteger(src.audioIndex) ? ['-map', `0:a:${src.audioIndex}?`] : ['-map', '0:a:0?'];
+    return { input, pre, map };
+}
+
 function readPcm(src, start, dur, timeoutMs = 120000) {
     return new Promise((resolve, reject) => {
-        const input = src.audio || src.input;
-        const http = /^https?:\/\//i.test(input);
-        const args = ['-hide_banner', '-v', 'error', '-nostdin'];
-        if (http) {
-            const base = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36' };
-            // Film aracısına (127.0.0.1/relay) Referer/Origin gönderilmez: aracı siteye giderken kendisi ekler
-            if (src.referer && !HlsRelay.isRelayUrl(input)) { base.Referer = src.referer; try { base.Origin = new URL(src.referer).origin; } catch (e) { /* geçersiz */ } }
-            args.push('-headers', MediaHeaders.toFfmpeg(MediaHeaders.merge(base, input)), '-rw_timeout', '15000000');
-            if (src.isHls || /m3u8/i.test(input)) {
-                args.push('-extension_picky', '0', '-http_persistent', '0');
-                if (!/m3u8/i.test(input)) args.push('-f', 'hls');
-            }
-        }
-        args.push('-ss', String(Math.max(0, start)), '-t', String(dur), '-i', input, '-vn', '-sn', '-dn');
-        if (!src.audio && Number.isInteger(src.audioIndex)) args.push('-map', `0:a:${src.audioIndex}?`);
-        else args.push('-map', '0:a:0?');
+        const { input, pre, map } = sourceInputArgs(src);
+        const args = ['-hide_banner', '-v', 'error', '-nostdin', ...pre];
+        args.push('-ss', String(Math.max(0, start)), '-t', String(dur), '-i', input, '-vn', '-sn', '-dn', ...map);
         args.push('-af', 'highpass=f=200,lowpass=f=3500', '-ac', '1', '-ar', String(SR), '-f', 's16le', 'pipe:1');
         const proc = spawn('ffmpeg', args, { windowsHide: true });
         const chunks = []; let err = '';
@@ -330,4 +339,4 @@ function rescaleFile(file, rate) {
     fs.writeFileSync(file, SubtitlePrep.toSrt(cues), 'utf8');
 }
 
-module.exports = { analyze, align, voiceActivity, frameEnergy, cueFrames, crossCorrelate, fft, readCues, pickWindows, rescaleFile, RATES, FRAME, MIN_CONFIDENCE };
+module.exports = { analyze, sourceInputArgs, align, voiceActivity, frameEnergy, cueFrames, crossCorrelate, fft, readCues, pickWindows, rescaleFile, RATES, FRAME, MIN_CONFIDENCE };

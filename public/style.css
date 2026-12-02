@@ -594,6 +594,9 @@ select:focus { border-color: var(--accent); outline: none; }
 .transcript__screen.is-full .transcript__exit { display: block; }
 .transcript__screen.is-full .transcript__now { font-size: clamp(1.5rem, 6vw, 3.2rem); }
 .transcript__screen.is-full .transcript__history li { font-size: clamp(0.95rem, 3vw, 1.4rem); }
+/* Kulaklıkla dinle */
+.phones__lead { margin: 8px 0 0; font-size: 0.8rem; color: var(--text-2); }
+.phones .transcript__bar:first-of-type .seek__btn--go { flex: 1; }
 /* Replik ara */
 .scenes { border: 1px solid var(--border, rgba(127,127,127,.25)); border-radius: 10px; padding: 8px 10px; }
 .scenes > summary { cursor: pointer; font-size: 0.86rem; font-weight: 600; list-style-position: inside; }

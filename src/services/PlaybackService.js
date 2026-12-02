@@ -42,6 +42,7 @@ class PlaybackService extends EventEmitter {
         this.lastCast = null;
         this.subSync = null;
         this.recordSource = null;
+        this.audioSource = null;
     }
 
     /** Oynatılan yayın ya da null */
@@ -51,10 +52,10 @@ class PlaybackService extends EventEmitter {
     /**
      * Yeni yayın başlar. Öncekisi varsa önce 'ended' (reason: 'replaced') yayılır.
      * @param {object} info  videoUrl, title, tvIp, seekable, duration, startOffset, resumeKey…
-     * @param {{ lastCast?: object|null, subSync?: object|null, recordSource?: object|null }} [extra]
+     * @param {{ lastCast?: object|null, subSync?: object|null, recordSource?: object|null, audioSource?: object|null }} [extra]
      * @returns {object} oluşan oynatma kaydı
      */
-    start(info, { lastCast = null, subSync = null, recordSource = null } = {}) {
+    start(info, { lastCast = null, subSync = null, recordSource = null, audioSource = null } = {}) {
         const prev = this._current;
         if (prev) this._emit('ended', prev, 'replaced');
         const pb = { ...info };
@@ -65,6 +66,7 @@ class PlaybackService extends EventEmitter {
         // Hizalama bilgisi bu oynatmaya aittir (başka bir video açılınca geçersiz sayılır)
         this.subSync = subSync ? { ...subSync, startedAt: pb.startedAt } : null;
         this.recordSource = recordSource || null;
+        this.audioSource = audioSource && pb.seekable ? { ...audioSource, startedAt: pb.startedAt } : null;
         this._emit('started', pb);
         return pb;
     }
@@ -77,6 +79,7 @@ class PlaybackService extends EventEmitter {
         const pb = this._current;
         this._current = null;
         this.lastCast = null;
+        this.audioSource = null;
         if (pb) this._emit('ended', pb, reason);
         return pb;
     }
@@ -141,8 +144,15 @@ class PlaybackService extends EventEmitter {
             ...pb,
             positionSec: Math.round(this.position(pb)),
             subSync: !!(this.subSync && this.subSync.startedAt === pb.startedAt),
+            phoneAudio: !!this.phoneAudioSource(),
             ...(this.decorate ? this.decorate(pb) : {})
         };
+    }
+
+    /** Bu oynatmanın ses kaynağı ("kulaklıkla dinle") ya da null */
+    phoneAudioSource(pb = this._current) {
+        const a = this.audioSource;
+        return pb && a && a.startedAt === pb.startedAt ? a : null;
     }
 
     _until(pb) { return pb.isPlaying ? this.now() : (pb.pausedAt || this.now()); }

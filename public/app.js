@@ -2829,6 +2829,7 @@
       SubSyncUI.render(this.current);
       Scenes.check(this.current);
       Transcript.check(this.current);
+      PhoneListen.check(this.current);
       Sleep.render(); // "Bu bölüm bitince" düğmesi sonu belli video oynarken görünür
       if (!$('#view-home').hidden) Home.renderNow();
       if (!this.current) {
@@ -3727,6 +3728,153 @@
         if (this.wake) { this.wake.release().catch(() => {}); this.wake = null; }
       }
       this.lastIdx = -2; this.loop(); this.tick();
+    }
+  };
+
+  // ── Kulaklıkla dinle: görüntü TV'de, ses telefonda ──
+  // Sunucu sesi istenen saniyeden MP3 olarak akıtır. Telefon kendi çalma konumunu TV'nin tahmini
+  // konumuyla (/api/phone-audio/pos, gidiş-dönüş süresi düşülerek) karşılaştırır: küçük farkı hızı
+  // hafifçe değiştirerek, büyük farkı (sarma, duraklatma) sesi yeni yerden isteyerek kapatır.
+  const PhoneListen = {
+    on: false, k: null, t0: 0, base: null, delay: 0, timer: null, poller: null, waitUntil: 0, restarting: false, audio: null,
+    lead: 1.5, askedAt: 0,
+    init() {
+      this.audio = $('#ph-audio');
+      try { this.delay = Number(localStorage.getItem('sungate_ph_delay')) || 0; } catch { /* yok */ }
+      this.renderDelay();
+      $('#ph-toggle').addEventListener('click', () => (this.on ? this.stop() : this.start()));
+      $('#ph-mute').addEventListener('click', (e) => Remote.press('mute', e.currentTarget));
+      $('#phones').addEventListener('click', (e) => {
+        const n = e.target.closest('[data-ph-nudge]');
+        if (!n) return;
+        this.delay = Math.round((this.delay + Number(n.dataset.phNudge)) * 10) / 10;
+        try { localStorage.setItem('sungate_ph_delay', String(this.delay)); } catch { /* yok */ }
+        this.renderDelay();
+        this.tick();
+      });
+      this.audio.addEventListener('playing', () => {
+        // Sunucunun sesi başlatma süresi öğrenilir: bir dahaki istek o kadar ileriden yapılır
+        if (this.askedAt) { this.lead = Math.min(8, Math.max(0.8, (performance.now() - this.askedAt) / 1000 + 0.4)); this.askedAt = 0; }
+        this.status(''); this.tick();
+      });
+      this.audio.addEventListener('waiting', () => { if (this.on) this.status('Ses yükleniyor…'); });
+      this.audio.addEventListener('error', () => { if (this.on && !this.restarting) this.failed(); });
+      this.audio.addEventListener('ended', () => {
+        if (!this.on) return;
+        // Filmin sonu: ses de biter (yeniden istenmez)
+        if (this.duration && this.target() >= this.duration - 3) { this.stop(); this.status('Film bitti.'); return; }
+        this.restart();
+      });
+    },
+    renderDelay() {
+      $('#ph-delay').textContent = `gecikme ${this.delay > 0 ? '+' : ''}${this.delay.toFixed(1).replace('.', ',')} sn`;
+    },
+    status(text, error = false) {
+      const s = $('#ph-status');
+      s.hidden = !text;
+      s.textContent = text;
+      s.classList.toggle('is-error', error);
+    },
+    /** Kumanda: sadece telefondan dinlenebilen (sarılabilen) video oynarken görünür */
+    check(cur) {
+      const ok = !!(cur && cur.phoneAudio);
+      $('#phones').hidden = !ok;
+      if (!ok && this.on) this.stop();
+      // Yeni oynatma ya da kumandadan duraklat / devam: konum hemen sorulur (beklenirse ses TV'den ileri kaçar)
+      else if (this.on && cur && (cur.startedAt !== this.k || (this.base && (cur.isPlaying !== false) !== this.base.playing))) this.sync();
+    },
+    /** TV'nin şu anki tahmini konumu (sn) */
+    tvPos() {
+      const b = this.base;
+      if (!b) return 0;
+      return b.playing ? b.pos + (performance.now() - b.at) / 1000 : b.pos;
+    },
+    /** Sesin bulunması gereken yer: TV konumu − gecikme ayarı */
+    target() { return this.tvPos() - this.delay; },
+    async sync() {
+      const t = performance.now();
+      const r = await api('/api/phone-audio/pos', { quiet: true, timeout: 8000, label: 'Kulaklık' }).catch(() => null);
+      if (!r || !this.on) return;
+      if (!r.available) { this.stop(); this.status('Oynatma bitti ya da bu video telefondan dinlenemiyor.'); return; }
+      const now = performance.now();
+      this.base = { pos: r.pos + (r.playing ? (now - t) / 2000 : 0), at: now, playing: r.playing };
+      this.duration = r.duration || 0;
+      if (r.k !== this.k) { this.k = r.k; this.title = r.title; this.restart(); return; }
+      this.tick();
+    },
+    async start() {
+      this.on = true;
+      $('#ph-toggle').textContent = '⏹ Durdur';
+      this.status('Ses hazırlanıyor…');
+      // Ses dokunma anında başlatılır (telefon tarayıcıları kendiliğinden ses başlatmaz): konum önce kumandanın
+      // tahmininden alınır, sunucudan gelen daha kesin konumla hemen düzeltilir
+      const cur = NowPlaying.current;
+      this.k = cur ? cur.startedAt : null;
+      this.title = cur ? cur.title : '';
+      this.base = { pos: NowPlaying.position(), at: performance.now(), playing: !cur || cur.isPlaying !== false };
+      this.restart();
+      await this.sync();
+      if (!this.on) return;
+      clearInterval(this.timer); clearInterval(this.poller);
+      this.timer = setInterval(() => this.tick(), 250);
+      this.poller = setInterval(() => this.sync(), 2000);
+    },
+    stop() {
+      this.on = false;
+      clearInterval(this.timer); clearInterval(this.poller);
+      this.timer = this.poller = null;
+      this.audio.pause();
+      this.audio.removeAttribute('src');
+      this.audio.load();
+      $('#ph-toggle').textContent = '▶ Dinle';
+      this.status('');
+    },
+    /** Sesi TV'nin bulunduğu yerden yeniden ister */
+    restart() {
+      if (!this.on || !this.base) return;
+      this.restarting = true;
+      // Sunucunun sesi başlatması zaman alır: o kadar ileriden istenir, ses gelince TV yetişene kadar beklenir
+      this.t0 = Math.max(0, this.target() + this.lead);
+      this.waitUntil = 0;
+      this.askedAt = performance.now();
+      this.audio.playbackRate = 1;
+      this.audio.src = `/api/phone-audio?t=${this.t0.toFixed(2)}&k=${encodeURIComponent(this.k)}`;
+      this.audio.play().catch((e) => {
+        // Tarayıcı izin vermedi (dokunmadan ses başlatılamaz): kullanıcı yeniden dokunur
+        if (e && e.name === 'NotAllowedError') { this.stop(); this.status('Telefon sesi başlatmaya izin vermedi: "Dinle"ye yeniden dokunun.', true); }
+      }).finally(() => { this.restarting = false; });
+      if ('mediaSession' in navigator && window.MediaMetadata) {
+        try { navigator.mediaSession.metadata = new MediaMetadata({ title: this.title || 'SunGate', artist: "TV'deki film" }); } catch { /* yok */ }
+      }
+    },
+    async failed() {
+      const r = await api('/api/phone-audio/pos', { quiet: true, timeout: 8000 }).catch(() => null);
+      this.stop();
+      this.status(r && !r.available ? 'Bu video telefondan dinlenemiyor.' : 'Ses alınamadı. Bilgisayardaki günlüğe bakın; videonun sesi okunamıyor olabilir.', true);
+    },
+    tick() {
+      if (!this.on || !this.base || !this.audio.src || this.restarting) return;
+      const a = this.audio;
+      if (!this.base.playing) { if (!a.paused) a.pause(); return; }
+      if (this.waitUntil) {
+        if (performance.now() < this.waitUntil) return;
+        this.waitUntil = 0;
+      }
+      if (a.readyState < 3) return; // daha ses gelmedi
+      const diff = (this.t0 + a.currentTime) - this.target(); // + : ses TV'den ileride
+      // Büyük fark (TV sarıldı, ses çok geride kaldı): ses yeni yerden istenir
+      if (diff > 6 || diff < -0.8) { this.restart(); return; }
+      if (diff > 0.3) {
+        // Ses önde: TV yetişene kadar bekle
+        a.pause();
+        this.waitUntil = performance.now() + diff * 1000;
+        setTimeout(() => { if (this.on && this.base && this.base.playing) a.play().catch(() => {}); }, diff * 1000);
+        return;
+      }
+      if (a.paused) a.play().catch(() => {});
+      // Küçük fark: hız ±%8'e kadar değişir (ses perdesi korunur), fark birkaç saniyede kapanır
+      const rate = Math.abs(diff) < 0.04 ? 1 : Math.min(1.08, Math.max(0.92, 1 - diff * 0.4));
+      if (Math.abs(a.playbackRate - rate) > 0.005) a.playbackRate = rate;
     }
   };
 
@@ -4728,7 +4876,7 @@
   };
 
   const Home = {
-    lib: null, libAt: 0, resume: [], live: [], foryou: [], next: [], loading: null,
+    lib: null, libAt: 0, resume: [], live: [], foryou: [], next: [], newEps: [], newEpsAt: 0, loading: null,
     init() {
       $('#home-quick').addEventListener('submit', (e) => { e.preventDefault(); this.quickCast(); });
       $('#home-now-remote').addEventListener('click', () => RemoteSheet.open());
@@ -4747,6 +4895,11 @@
         const card = e.target.closest('[data-i]'); if (!card) return;
         const it = this.next[Number(card.dataset.i)];
         if (it) Local.playFile(it.play.path, { resume: true });
+      });
+      $('#shelf-newep-row').addEventListener('click', (e) => {
+        const card = e.target.closest('[data-i]'); if (!card) return;
+        const it = this.newEps[Number(card.dataset.i)];
+        if (it) Recs.open(it);
       });
       $('#shelf-foryou-row').addEventListener('click', (e) => {
         const card = e.target.closest('[data-i]'); if (!card) return;
@@ -4807,17 +4960,21 @@
       if (this.loading) return this.loading;
       this.loading = (async () => {
         const quiet = { quiet: true };
-        const [resume, lib, foryou, stats] = await Promise.all([
+        const [resume, lib, foryou, stats, newEps] = await Promise.all([
           api('/api/resume/list?limit=12', { ...quiet, label: 'Yarım kalanlar' }).catch(() => ({ items: [] })),
           Date.now() - this.libAt < 120000 ? Promise.resolve({ items: this.lib }) : api('/api/recs/library', { ...quiet, timeout: 60000, label: 'Kütüphane' }).catch(() => null),
           api('/api/recs/foryou', { ...quiet, timeout: 30000, label: 'Öneriler' }).catch(() => null),
-          api('/api/stats?days=7', { ...quiet, label: 'İstatistik' }).catch(() => null)
+          api('/api/stats?days=7', { ...quiet, label: 'İstatistik' }).catch(() => null),
+          // Yeni bölümler yarım saatte bir yeniden sorulur (TMDB'ye her açılışta gidilmesin)
+          Date.now() - this.newEpsAt < 1800000 ? Promise.resolve(null) : api('/api/recs/newepisodes', { ...quiet, timeout: 60000, label: 'Yeni bölümler' }).catch(() => null)
         ]);
+        if (newEps && newEps.items) { this.newEps = newEps.items; this.newEpsAt = Date.now(); this.announceNew(); }
         if (lib && lib.items) { this.lib = lib.items; this.libAt = Date.now(); }
         this.resume = resume.items || [];
         this.foryou = (foryou && foryou.items) || [];
         this.renderContinue();
         this.renderNext();
+        this.renderNewEps();
         this.renderLive();
         this.renderForYou();
         this.renderWeek(stats);
@@ -4853,6 +5010,34 @@
         .slice(0, 14);
       $('#shelf-next').hidden = !this.next.length;
       $('#shelf-next-row').innerHTML = this.next.map((it, i) => this.posterCard(it, i, it.play.label || 'Sıradaki bölüm')).join('');
+    },
+    /** "3. sezon 5. bölüm · dün çıktı" / "· 3 gün sonra" */
+    newEpLabel(it) {
+      const d = it.days;
+      const when = it.state === 'aired'
+        ? (d === 0 ? 'bugün çıktı' : d === -1 ? 'dün çıktı' : `${-d} gün önce çıktı`)
+        : (d === 0 ? 'bugün çıkıyor' : d === 1 ? 'yarın çıkıyor' : `${d} gün sonra`);
+      return `${it.season}. sezon ${it.episode}. bölüm · ${when}`;
+    },
+    renderNewEps() {
+      $('#shelf-newep').hidden = !this.newEps.length;
+      $('#shelf-newep-row').innerHTML = this.newEps.map((it, i) => this.posterCard(it, i, this.newEpLabel(it))).join('');
+    },
+    /** Yeni çıkan bölüm ilk kez görülünce bir kez haber verilir (bu cihazda) */
+    announceNew() {
+      let seen = [];
+      try { seen = JSON.parse(localStorage.getItem('sungate_newep_seen') || '[]'); } catch { /* yok */ }
+      const fresh = this.newEps.filter(it => it.state === 'aired' && !seen.includes(it.key));
+      if (!fresh.length) return;
+      // İlk açılışta (hiç kayıt yokken) eski bölümler için uyarı yağmasın: sadece son 2 gün
+      const show = seen.length ? fresh : fresh.filter(it => it.days >= -2);
+      if (show.length) {
+        const first = show[0];
+        toast('info', `📺 Yeni bölüm: ${first.title}`, {
+          text: `${first.season}. sezon ${first.episode}. bölüm çıktı${show.length > 1 ? ` (ve ${show.length - 1} dizide daha)` : ''}. Ana sayfada "Yeni bölümler"de.`
+        });
+      }
+      try { localStorage.setItem('sungate_newep_seen', JSON.stringify([...seen, ...fresh.map(it => it.key)].slice(-200))); } catch { /* yok */ }
     },
     renderForYou() {
       $('#shelf-foryou').hidden = !this.foryou.length;
@@ -5027,6 +5212,7 @@
   SubSyncUI.init();
   Scenes.init();
   Transcript.init();
+  PhoneListen.init();
   Continue.init();
   Recs.init();
   setupBookmarklet();
