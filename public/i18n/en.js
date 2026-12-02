@@ -1783,7 +1783,18 @@
     "Kulaklıkla dinleme film, dizi ve kayıtlı videolarda çalışır (canlı yayında çalışmaz).": "Listening on headphones works with films, series and recorded videos (not live streams).",
     "Oynatma değişti.": "Playback changed.",
     "Geçersiz dizi numarası.": "Invalid series ID.",
-    "Film bitti.": "The film has ended."
+    "Film bitti.": "The film has ended.",
+    "30 saniye geri": "Back 30 seconds",
+    "20 saniye geri": "Back 20 seconds",
+    "10 saniye geri": "Back 10 seconds",
+    "10 saniye ileri": "Forward 10 seconds",
+    "20 saniye ileri": "Forward 20 seconds",
+    "30 saniye ileri": "Forward 30 seconds",
+    "−30 sn": "−30 s",
+    "−20 sn": "−20 s",
+    "−10 sn": "−10 s",
+    "10 sn": "10 s",
+    "20 sn": "20 s"
   };
   if (typeof module === 'object' && module.exports) module.exports = EN;
   else root.SUNGATE_I18N_EN = EN;

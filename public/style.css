@@ -564,7 +564,9 @@ select:focus { border-color: var(--accent); outline: none; }
 .cont__x { grid-row: 1; grid-column: 2; }
 .seek { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
 .seek__pos { font-size: 0.82rem; color: var(--text-2); font-variant-numeric: tabular-nums; }
-.seek__jumps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+/* Üst sıra geri (−10 dk … −10 sn), alt sıra ileri (+10 sn … +10 dk) */
+.seek__jumps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.seek__jumps .seek__btn { padding: 0 2px; min-width: 0; }
 .seek__go { display: flex; gap: 6px; }
 /* Oynarken bölümler: ⏮ [bölüm listesi] ⏭ */
 .seek__chapters { display: flex; gap: 6px; min-width: 0; }
