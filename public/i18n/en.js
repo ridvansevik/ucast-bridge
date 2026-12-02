@@ -1794,8 +1794,13 @@
     "−20 sn": "−20 s",
     "−10 sn": "−10 s",
     "10 sn": "10 s",
-    "20 sn": "20 s"
-  };
+    "20 sn": "20 s",
+  "Güç (yanlışlıkla basılmasın diye iki kez basılır)": "Power (press twice so it isn't hit by accident)",
+  "Kumanda tuşlarını büyütür (telefonda ve uzaktan görmesi kolay)": "Makes the remote's buttons bigger (easier on a phone and from a distance)",
+  "Büyük tuşlar": "Big buttons",
+  "Ses, kanal ve yön tuşlarını basılı tutarsan tekrar eder. Güç tuşuna iki kez basılır.": "Hold the volume, channel and arrow buttons to repeat. Press the power button twice.",
+  "Güç tuşu: onaylamak için 3 saniye içinde bir daha bas": "Power button: press it again within 3 seconds to confirm",
+};
   if (typeof module === 'object' && module.exports) module.exports = EN;
   else root.SUNGATE_I18N_EN = EN;
 })(typeof self !== 'undefined' ? self : this);

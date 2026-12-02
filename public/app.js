@@ -4047,13 +4047,24 @@
     }
   };
 
+  // Basılı tutunca tekrarlanan tuşlar (ses, kanal, yön)
+  const REPEAT_CMDS = new Set(['volume_up', 'volume_down', 'channel_up', 'channel_down', 'up', 'down', 'left', 'right']);
+
   const Remote = {
-    lastErrorAt: 0,
+    lastErrorAt: 0, powerArmedUntil: 0, skipClickUntil: 0,
     init() {
       $('#remote').addEventListener('click', (e) => {
         const b = e.target.closest('[data-cmd]'); if (!b) return;
+        // Basılı tutup bırakınca gelen tıklama: tuş zaten tekrarlandı, bir daha gönderme
+        if (Date.now() < this.skipClickUntil) { this.skipClickUntil = 0; return; }
         this.press(b.dataset.cmd, b);
       });
+      this.initHold();
+      // Büyük tuşlar: telefonda / gözü az görenler için kumanda tuşları büyür
+      const big = $('#rc-toggle-big');
+      const applyBig = (on) => { $('#remote').classList.toggle('is-big', on); big.setAttribute('aria-pressed', String(on)); store.set('sungate_rc_big', on); };
+      applyBig(!!store.get('sungate_rc_big', false));
+      big.addEventListener('click', () => applyBig(!$('#remote').classList.contains('is-big')));
       $('#now-zap').addEventListener('click', (e) => { if (e.target.closest('[data-act="zap-back"]')) Zapper.back(); });
       Touchpad.init();
       $('#rc-toggle-num').addEventListener('click', (e) => {
@@ -4075,9 +4086,54 @@
         this.press(cmd, $(`#remote [data-cmd="${cmd}"]`));
       });
     },
+    /** Ses / kanal / yön tuşu basılı tutulunca tuş tekrar tekrar gönderilir (bir önceki gitmeden yenisi gönderilmez) */
+    initHold() {
+      let hold = null;
+      const stop = () => {
+        if (!hold) return;
+        clearTimeout(hold.timer); clearTimeout(hold.next);
+        if (hold.fired) this.skipClickUntil = Date.now() + 400;
+        hold = null;
+      };
+      $('#remote').addEventListener('pointerdown', (e) => {
+        const b = e.target.closest('[data-cmd]');
+        if (!b || !REPEAT_CMDS.has(b.dataset.cmd) || e.button > 0) return;
+        stop();
+        const h = hold = { fired: false };
+        const cmd = b.dataset.cmd, gap = cmd.startsWith('volume') ? 150 : 250;
+        const tick = async () => {
+          if (hold !== h) return;
+          h.fired = true;
+          await this.press(cmd, b);
+          if (hold === h) h.next = setTimeout(tick, gap);
+        };
+        h.timer = setTimeout(tick, 450);
+        b.addEventListener('pointerleave', stop, { once: true });
+      });
+      for (const ev of ['pointerup', 'pointercancel']) document.addEventListener(ev, stop);
+      // Uzun basışta telefonun "kopyala / menü" balonu çıkmasın
+      $('#remote').addEventListener('contextmenu', (e) => { if (e.target.closest('[data-cmd]')) e.preventDefault(); });
+    },
     async press(cmd, btn) {
       if (cmd === 'playpause') cmd = NowPlaying.current && NowPlaying.current.isPlaying === false ? 'play' : 'pause';
-      if (btn) { btn.classList.add('is-pressed'); setTimeout(() => btn.classList.remove('is-pressed'), 160); }
+      // Güç tuşu yanlışlıkla basılmasın: 3 saniye içinde ikinci basışta gider
+      if (cmd === 'power' && btn) {
+        if (Date.now() > this.powerArmedUntil) {
+          this.powerArmedUntil = Date.now() + 3000;
+          btn.classList.add('is-armed');
+          setTimeout(() => btn.classList.remove('is-armed'), 3000);
+          if (navigator.vibrate) navigator.vibrate([15, 60, 15]);
+          toast('info', 'Güç tuşu: onaylamak için 3 saniye içinde bir daha bas');
+          return;
+        }
+        this.powerArmedUntil = 0;
+        btn.classList.remove('is-armed');
+      }
+      if (btn) {
+        btn.classList.add('is-pressed'); setTimeout(() => btn.classList.remove('is-pressed'), 160);
+        // Telefonda tuşa basıldığı hissedilsin
+        if (navigator.vibrate && matchMedia('(pointer: coarse)').matches) navigator.vibrate(10);
+      }
       // Bir listeden kanal açıksa KNL +/− ve rakamlar o listede gezinir (TV'ye tuş gönderilmez).
       // Liste yoksa tuşlar TV'ye gider (TV'nin kendi uydu kanalları değişir).
       if (Zapper.active()) {

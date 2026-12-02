@@ -724,6 +724,24 @@ select:focus { border-color: var(--accent); outline: none; }
 .rc-btn--power { color: var(--err); }
 .rc-btn--stop { color: var(--err); }
 .rc-btn.is-error { border-color: var(--err); }
+/* Güç: ilk basışta onay bekler */
+.rc-btn--power.is-armed { background: var(--err); color: #fff; border-color: var(--err); animation: rc-armed .6s ease-in-out infinite alternate; }
+@keyframes rc-armed { to { opacity: .65; } }
+/* Basılı tutma: telefonun seçim / kopyala balonu çıkmasın */
+.rc-btn, .dpad__btn, .dpad__ok, .rc-key { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+
+/* Büyük tuşlar */
+.remote.is-big .rc-btn { width: 60px; height: 60px; border-radius: 16px; }
+.remote.is-big .rc-btn .ic { width: 24px; height: 24px; }
+.remote.is-big .rc-btn--main { width: 76px; height: 76px; border-radius: 50%; }
+.remote.is-big .rc-btn--main .ic { width: 30px; height: 30px; }
+.remote.is-big .rc-btn--sm { width: 52px; height: 52px; }
+.remote.is-big .rc-btn--rocker { width: 50px; height: 50px; border-radius: 50%; font-size: 1.5rem; }
+.remote.is-big .rc__rocker span { font-size: 0.72rem; }
+.remote.is-big .dpad { grid-template-columns: repeat(3, 56px); grid-template-rows: repeat(3, 56px); }
+.remote.is-big .dpad__ok { font-size: 1rem; }
+.remote.is-big .rc-key { height: 44px; font-size: 0.92rem; }
+.remote.is-big .rc-key .ic { width: 17px; height: 17px; }
 
 .rc__row--transport { align-items: center; gap: 16px; }
 
