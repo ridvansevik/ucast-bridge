@@ -393,7 +393,7 @@ class AmbientScreen {
                 const g = await this.fetchJson(`https://geocoding-api.open-meteo.com/v1/search?count=1&language=tr&name=${encodeURIComponent(city)}`);
                 const r = g && g.results && g.results[0];
                 if (!r) { this.logger.warn('AMBIENT', `Şehir bulunamadı: ${city}`); this.weather = null; return; }
-                this.geo = { query: city, name: r.name, lat: r.latitude, lon: r.longitude };
+                this.geo = { query: city, name: r.name, lat: r.latitude, lon: r.longitude, tz: r.timezone || null };
             }
             const w = await this.fetchJson(`https://api.open-meteo.com/v1/forecast?latitude=${this.geo.lat}&longitude=${this.geo.lon}`
                 + '&current=temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m'

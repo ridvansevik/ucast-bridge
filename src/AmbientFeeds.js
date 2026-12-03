@@ -36,9 +36,12 @@ function at(hhmm, base, addDays = 0) {
 /**
  * Sıradaki vakit satırı.
  * @param {{ times: Record<string,string>, ramadan: boolean }} day  times: { imsak, gunes, ogle, ikindi, aksam, yatsi }
+ * @param {Date} now  şehrin kendi saatiyle şimdi (bkz. wallClock)
+ * @param {object} [tomorrow]  yarının vakitleri: yatsıdan sonra yarının imsakına sayılır. Ramazan'ın ilk
+ *   gecesi de böyle yakalanır (bugün Ramazan değil, yarın Ramazan: bu gece sahur var).
  * @returns {string} "Akşam ezanına 1 sa 12 dk · 17:56", Ramazan'da "İftara 1 sa 12 dk · 17:56"
  */
-function prayerLine(day, now = new Date()) {
+function prayerLine(day, now = new Date(), tomorrow = null) {
     if (!day || !day.times) return '';
     for (const [, key, label] of PRAYERS) {
         const hhmm = day.times[key];
@@ -47,10 +50,25 @@ function prayerLine(day, now = new Date()) {
         if (t <= now) continue;
         return `${prayerLabel(key, label, day.ramadan)} ${duration(t - now)} · ${hhmm}`;
     }
-    // Yatsıdan sonra: yarının imsakı (bugünkü saatle; fark bir iki dakika)
-    const hhmm = day.times.imsak;
+    // Yatsıdan sonra: yarının imsakı (yarının listesi alınamadıysa bugünkü saatle; fark bir iki dakika)
+    const next = tomorrow && tomorrow.times && tomorrow.times.imsak ? tomorrow : day;
+    const hhmm = next.times.imsak;
     if (!hhmm) return '';
-    return `${prayerLabel('imsak', 'İmsak', day.ramadan)} ${duration(at(hhmm, now, 1) - now)} · ${hhmm}`;
+    return `${prayerLabel('imsak', 'İmsak', next.ramadan)} ${duration(at(hhmm, now, 1) - now)} · ${hhmm}`;
+}
+
+/**
+ * Şehrin saat dilimindeki "şimdi", yerel saat alanlarıyla (getHours…) okunacak bir Date olarak.
+ * Vakitler şehrin kendi saatiyle gelir; sunucu başka saat dilimindeyse (yurt dışındaki bir şehir
+ * yazıldıysa) geri sayım saatlerce kaymasın.
+ */
+function wallClock(nowMs, timeZone) {
+    if (!timeZone) return new Date(nowMs);
+    try {
+        const p = {};
+        for (const x of new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }).formatToParts(new Date(nowMs))) p[x.type] = Number(x.value);
+        return new Date(p.year, p.month - 1, p.day, p.hour, p.minute, p.second, nowMs % 1000);
+    } catch (e) { return new Date(nowMs); }
 }
 
 function prayerLabel(key, label, ramadan) {
@@ -150,9 +168,12 @@ class AmbientFeeds {
     }
 
     /** Bugünün vakitleri (konuma göre, günde bir) */
-    prayerDay(geo) {
+    /**
+     * @param {{ lat, lon, tz? }} geo
+     * @param {Date} [d]  hangi gün (şehrin saatiyle; varsayılan bugün)
+     */
+    prayerDay(geo, d = wallClock(this.now(), geo && geo.tz)) {
         if (!geo) return Promise.resolve(null);
-        const d = new Date(this.now());
         const date = `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`;
         return this.cached(`namaz|${geo.lat}|${geo.lon}|${date}`, 24 * 60 * MIN, async () => {
             const r = await this.fetchJson(`https://api.aladhan.com/v1/timings/${date}?latitude=${geo.lat}&longitude=${geo.lon}&method=13`);
@@ -165,8 +186,19 @@ class AmbientFeeds {
         });
     }
 
+    /** Sıradaki vakit satırı (şehrin saatiyle). Yatsıdan sonra yarının listesi de alınır. */
     async prayer(geo) {
-        return prayerLine(await this.prayerDay(geo), new Date(this.now()));
+        if (!geo) return '';
+        const now = wallClock(this.now(), geo.tz);
+        const day = await this.prayerDay(geo, now);
+        if (!day) return '';
+        const yatsi = day.times.yatsi ? at(day.times.yatsi, now) : null;
+        let tomorrow = null;
+        if (yatsi && now >= yatsi) {
+            const t = new Date(now); t.setDate(t.getDate() + 1);
+            tomorrow = await this.prayerDay(geo, t);
+        }
+        return prayerLine(day, now, tomorrow);
     }
 
     /** Dolar, euro, gram altın (30 dk'da bir) */
@@ -331,4 +363,4 @@ async function defaultIcyTitle(url) {
     }
 }
 
-module.exports = { AmbientFeeds, prayerLine, duration, parseTcmb, marketLine, matchLines, parseStreamTitle, eventTime, matchTrtChannel, currentProgram, isTrt };
+module.exports = { AmbientFeeds, prayerLine, duration, parseTcmb, marketLine, matchLines, parseStreamTitle, eventTime, matchTrtChannel, currentProgram, isTrt, wallClock };

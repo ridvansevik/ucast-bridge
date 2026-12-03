@@ -4,7 +4,7 @@
  */
 const test = require('node:test');
 const assert = require('node:assert');
-const { AmbientFeeds, prayerLine, duration, parseTcmb, marketLine, matchLines, parseStreamTitle, matchTrtChannel, currentProgram } = require('../src/AmbientFeeds');
+const { AmbientFeeds, prayerLine, duration, parseTcmb, marketLine, matchLines, parseStreamTitle, matchTrtChannel, currentProgram, wallClock } = require('../src/AmbientFeeds');
 
 const times = { imsak: '06:42', gunes: '08:12', ogle: '13:09', ikindi: '15:35', aksam: '17:56', yatsi: '19:20' };
 const at = (h, m) => new Date(2026, 11, 3, h, m, 0);
@@ -155,4 +155,26 @@ test('çalan: şarkı adı yoksa TRT istasyonunda program yazılır; diğerlerin
     // Şarkı adı veren yayında TRT'ye hiç sorulmaz
     const g = new AmbientFeeds({ now: () => now, logger: { warn() { } }, icyTitle: async () => 'Sanatçı - Şarkı', fetchJson: async () => { throw new Error('sorulmamalı'); } });
     assert.strictEqual(await g.nowPlaying('https://trt.radyotvonline.net/trtfm'), 'Sanatçı - Şarkı');
+});
+
+test('namaz: saat şehrin saat dilimine göre okunur', () => {
+    const t = wallClock(Date.UTC(2026, 11, 3, 19, 42), 'Europe/Istanbul');
+    assert.deepStrictEqual([t.getDate(), t.getHours(), t.getMinutes()], [3, 22, 42]);
+    const b = wallClock(Date.UTC(2026, 11, 3, 23, 30), 'Europe/Istanbul');
+    assert.deepStrictEqual([b.getDate(), b.getHours()], [4, 2], 'gece yarısından sonra yeni gün');
+    const f = wallClock(Date.UTC(2026, 11, 3, 19, 42), 'Geçersiz/Bölge');
+    assert.strictEqual(f.getTime(), Date.UTC(2026, 11, 3, 19, 42), 'bilinmeyen bölge: makinenin saati');
+});
+
+test('namaz: yatsıdan sonra yarının imsakı (Ramazan\'ın ilk gecesi sahur)', async () => {
+    const day = (imsak, month) => ({ data: { timings: { Fajr: imsak, Sunrise: '08:12', Dhuhr: '13:09', Asr: '15:35', Maghrib: '17:56', Isha: '19:20' }, date: { hijri: { month: { number: month } } } } });
+    const { f, urls } = feeds([['aladhan', (u) => u.includes('/04-12-2026') ? day('06:43', 9) : day('06:42', 8)]]);
+    const geo = { lat: 40.15, lon: 26.41, tz: 'Europe/Istanbul' };
+    // İstanbul'da 22:42 (UTC 19:42); makinenin saat dilimi ne olursa olsun
+    f.now = () => Date.UTC(2026, 11, 3, 19, 42);
+    assert.strictEqual(await f.prayer(geo), 'Sahura 8 sa 1 dk · 06:43');
+    assert.ok(urls.some((u) => u.includes('/03-12-2026')) && urls.some((u) => u.includes('/04-12-2026')));
+    // Gece yarısından sonra bugünün imsakı
+    f.now = () => Date.UTC(2026, 11, 3, 23, 30);
+    assert.strictEqual(await f.prayer(geo), 'Sahura 4 sa 13 dk · 06:43');
 });
