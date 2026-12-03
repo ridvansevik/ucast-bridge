@@ -1846,6 +1846,10 @@
   "Şehir fotoğrafları alınamadı ({0}): {1}": "Couldn't get city photos ({0}): {1}",
   "\"{0}\" için uygun fotoğraf bulunamadı.": "No suitable photos found for \"{0}\".",
   "\"{0}\" için {1} fotoğraf alındı (Wikimedia Commons).": "Got {1} photos for \"{0}\" (Wikimedia Commons).",
+  "gök gürültülü sağanak": "thunderstorm",
+  "yağmur": "rain",
+  "Yağış %{0}": "Rain {0}%",
+  "Rüzgarlı": "Windy",
 };
   if (typeof module === 'object' && module.exports) module.exports = EN;
   else root.SUNGATE_I18N_EN = EN;

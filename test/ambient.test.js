@@ -8,7 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { EventEmitter } = require('events');
-const { AmbientScreen, dateLine, skyText, concatList, liveFilter, liveArgs, clockText, findFonts, composeArgs } = require('../src/AmbientScreen');
+const { AmbientScreen, dateLine, skyText, weatherIcon, upcomingPrecip, weatherDetails, concatList, liveFilter, liveArgs, clockText, findFonts, composeArgs } = require('../src/AmbientScreen');
 const { PlaybackService } = require('../src/services/PlaybackService');
 
 test('tarih ve hava durumu Türkçe', () => {
@@ -33,7 +33,7 @@ test('canlı yayın: gerçek zamanlı, yazılar göreli dosyalardan, saat FFmpeg
     const f = liveFilter();
     assert.match(f, /realtime/);
     assert.match(f, /arealtime\[a\]$/);
-    for (const name of ['clock.txt', 'date.txt', 'temp.txt', 'sky.txt', 'info.txt', 'f_light.ttf']) assert.ok(f.includes(name), name);
+    for (const name of ['clock.txt', 'date.txt', 'icon.txt', 'temp.txt', 'sky.txt', 'place.txt', 'info.txt', 'f_light.ttf', 'f_symbol.ttf']) assert.ok(f.includes(name), name);
     assert.ok(!/[A-Z]:[\\/]/.test(f), 'filtrede sürücü harfli yol olmamalı');
     const a = liveArgs();
     assert.ok(!a.includes('-re'), '-re resim listesini yavaşlatmıyor; realtime kullanılır');
@@ -48,7 +48,7 @@ test('yazı tipi: Windows\'ta Segoe UI, yoksa Arial; hiçbiri yoksa null', () =>
     const seg = findFonts(has(new Set([`${win}/Fonts/segoeuil.ttf`, `${win}/Fonts/segoeui.ttf`, `${win}/Fonts/seguisb.ttf`])), 'win32');
     assert.strictEqual(seg.light, `${win}/Fonts/segoeuil.ttf`);
     const arial = findFonts(has(new Set([`${win}/Fonts/arial.ttf`])), 'win32');
-    assert.deepStrictEqual(arial, { light: `${win}/Fonts/arial.ttf`, regular: `${win}/Fonts/arial.ttf`, bold: `${win}/Fonts/arial.ttf` });
+    assert.deepStrictEqual(arial, { light: `${win}/Fonts/arial.ttf`, regular: `${win}/Fonts/arial.ttf`, bold: `${win}/Fonts/arial.ttf`, symbol: null });
     assert.strictEqual(findFonts(() => false, 'linux'), null);
 });
 
@@ -110,7 +110,8 @@ test('boşta ekran açılır: TV yayını alır, oynatma "Boşta ekran" olur, ya
     assert.strictEqual(playback.current.seekable, false);
     const live = (n) => fs.readFileSync(path.join(amb.liveDir, n), 'utf8');
     assert.strictEqual(live('temp.txt'), '19°');
-    assert.strictEqual(live('sky.txt'), 'İzmir  ·  Parçalı bulutlu  ·  21° / 12°');
+    assert.strictEqual(live('sky.txt'), 'Parçalı bulutlu');
+    assert.strictEqual(live('place.txt'), 'İzmir  ·  21° / 12°');
     assert.strictEqual(live('info.txt'), 'Yeni bölüm: Dizi 2. sezon 3. bölüm');
     assert.match(live('clock.txt'), /^%\{pts:gmtime:\d+:%H\\:%M\}$/);
     // Fotoğraf yok: 6 renk geçişi (her biri 2 iş: ham + yerleştirme) + canlı yayın
@@ -204,4 +205,46 @@ test('şehrin fotoğrafları: kendi fotoğraflarınla karışır, künyesi karey
     const off = setup(t, { photos: [mine], city: 'Çanakkale', cityPhotos, cityOn: false });
     await off.amb.start('192.168.1.52');
     assert.strictEqual(asked.length, 1, 'kapalıyken internete gidilmez');
+});
+
+test('hava: simge, ayrıntı satırı ve yaklaşan yağış', () => {
+    assert.strictEqual(weatherIcon(0, true), '☀');
+    assert.strictEqual(weatherIcon(0, false), '☾');
+    assert.strictEqual(weatherIcon(61), '☂');
+    assert.strictEqual(weatherIcon(65), '☔');
+    assert.strictEqual(weatherIcon(73), '❄');
+    assert.strictEqual(weatherIcon(95), '⛈');
+    assert.strictEqual(weatherIcon(999), '');
+    assert.strictEqual(weatherDetails({ city: 'Çanakkale', temp: 6, feels: 2, hi: 8, lo: 1, rain: 80 }), 'Çanakkale  ·  Hissedilen 2°  ·  8° / 1°  ·  Yağış %80');
+    assert.strictEqual(weatherDetails({ city: 'Çanakkale', temp: 6, feels: 5, hi: null, lo: null, rain: 10 }), 'Çanakkale');
+    const hourly = {
+        time: ['2026-12-03T14:00', '2026-12-03T15:00', '2026-12-03T16:00', '2026-12-03T17:00'],
+        precipitation_probability: [90, 20, 40, 80],
+        weather_code: [61, 61, 3, 71]
+    };
+    // 14:00 geçmiş, 15:00 olasılık düşük, 16:00 yağış yok → 17:00 kar
+    assert.strictEqual(upcomingPrecip(hourly, '2026-12-03T14:15', 3), 'Kar bekleniyor: saat 17:00 civarı (%80)');
+    assert.strictEqual(upcomingPrecip(hourly, '2026-12-03T14:15', 61), '', 'şu an yağıyorsa söylenmez');
+    assert.strictEqual(upcomingPrecip(null, '', 0), '');
+});
+
+test('yağmurlu hava ekranda büyük yazılır, rüzgar ve yaklaşan yağış eklenir', async (t) => {
+    const { amb } = setup(t, {
+        fetchJson: async (url) => url.includes('geocoding')
+            ? { results: [{ name: 'Çanakkale', latitude: 40.1, longitude: 26.4 }] }
+            : {
+                current: { time: '2026-12-03T14:00', temperature_2m: 6.4, apparent_temperature: 1.6, weather_code: 3, is_day: 1, wind_speed_10m: 41 },
+                daily: { temperature_2m_max: [8], temperature_2m_min: [1], precipitation_probability_max: [85] },
+                hourly: { time: ['2026-12-03T14:00', '2026-12-03T16:00'], precipitation_probability: [10, 85], weather_code: [3, 63] }
+            }
+    });
+    await amb.start('192.168.1.52');
+    const live = (n) => fs.readFileSync(path.join(amb.liveDir, n), 'utf8');
+    assert.strictEqual(live('temp.txt'), '6°');
+    assert.strictEqual(live('sky.txt'), 'Kapalı · Rüzgarlı');
+    assert.strictEqual(live('place.txt'), 'Çanakkale  ·  Hissedilen 2°  ·  8° / 1°  ·  Yağış %85');
+    assert.strictEqual(live('info.txt'), 'Yağmur bekleniyor: saat 16:00 civarı (%85)');
+    if (amb.hasSymbols) assert.strictEqual(live('icon.txt'), '☁');
+    await amb.refreshTexts();
+    assert.strictEqual(live('info.txt'), 'Yeni bölüm: Dizi 2. sezon 3. bölüm', 'sonra diğer bilgiler');
 });

@@ -52,6 +52,59 @@ function skyText(code) {
     return '';
 }
 
+/** Yağışın türü: 'yağmur' | 'kar' | 'fırtına' | null (yağış yok) */
+function precipKind(code) {
+    const c = Number(code);
+    if ((c >= 71 && c <= 77) || c === 85 || c === 86) return 'kar';
+    if (c >= 95 && c <= 99) return 'fırtına';
+    if ((c >= 51 && c <= 67) || (c >= 80 && c <= 82)) return 'yağmur';
+    return null;
+}
+
+/** Hava simgesi (Segoe UI Symbol / DejaVu): güneş, ay, bulut, şemsiye, kar tanesi, fırtına */
+function weatherIcon(code, isDay = true) {
+    const c = Number(code);
+    if (c === 0 || c === 1) return isDay ? '☀' : '☾';
+    if (c === 2) return isDay ? '⛅' : '☁';
+    if (c === 3 || c === 45 || c === 48) return '☁';
+    const k = precipKind(c);
+    if (k === 'kar') return '❄';
+    if (k === 'fırtına') return '⛈';
+    if (k === 'yağmur') return [63, 65, 67, 81, 82].includes(c) ? '☔' : '☂';
+    return '';
+}
+
+/**
+ * Önümüzdeki saatlerde yağış bekleniyor mu? Şu an yağıyorsa söylenmez (ekranda zaten yazıyor).
+ * @param {{ time: string[], precipitation_probability: number[], weather_code: number[] }} hourly
+ * @param {string} nowIso  konumun yerel saati ("2026-12-03T14:15")
+ * @returns {string} "Saat 17:00 civarı yağmur bekleniyor (%80)" ya da ''
+ */
+function upcomingPrecip(hourly, nowIso, currentCode) {
+    if (!hourly || !Array.isArray(hourly.time) || precipKind(currentCode)) return '';
+    for (let i = 0; i < hourly.time.length; i++) {
+        const t = String(hourly.time[i]);
+        if (nowIso && t <= nowIso) continue;
+        const kind = precipKind(hourly.weather_code && hourly.weather_code[i]);
+        const p = hourly.precipitation_probability ? Number(hourly.precipitation_probability[i]) : 100;
+        if (!kind || !(p >= 50)) continue;
+        const hh = t.slice(11, 16);
+        const what = kind === 'kar' ? 'kar' : kind === 'fırtına' ? 'gök gürültülü sağanak' : 'yağmur';
+        return `${what[0].toLocaleUpperCase('tr')}${what.slice(1)} bekleniyor: saat ${hh} civarı (%${Math.round(p)})`;
+    }
+    return '';
+}
+
+/** Ayrıntı satırı: "Çanakkale · Hissedilen 2° · 6° / 1° · Yağış %80" */
+function weatherDetails(w) {
+    return [
+        w.city,
+        w.feels !== null && w.feels !== undefined && Math.abs(w.feels - w.temp) >= 2 ? `Hissedilen ${w.feels}°` : '',
+        w.hi !== null && w.hi !== undefined && w.lo !== null && w.lo !== undefined ? `${w.hi}° / ${w.lo}°` : '',
+        w.rain >= 20 ? `Yağış %${w.rain}` : ''
+    ].filter(Boolean).join('  ·  ');
+}
+
 /** Hazır arka planlar (fotoğraf yokken): koyu, göz yormayan renk geçişleri */
 const GRADIENTS = [
     ['0x0f2027', '0x2c5364'],
@@ -74,9 +127,16 @@ function findFonts(exists = fs.existsSync, platform = process.platform) {
         { light: '/usr/share/fonts/truetype/dejavu/DejaVuSans-ExtraLight.ttf', regular: '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', bold: '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf' },
         { light: '/usr/share/fonts/dejavu/DejaVuSans.ttf', regular: '/usr/share/fonts/dejavu/DejaVuSans.ttf', bold: '/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf' }
     ];
+    // Hava simgeleri (☀ ☁ ☂ ❄ ⛈) için; yoksa simge gösterilmez
+    const symbols = platform === 'win32' ? [`${win}/Fonts/seguisym.ttf`]
+        : platform === 'darwin' ? ['/System/Library/Fonts/Apple Symbols.ttf']
+            : ['/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', '/usr/share/fonts/dejavu/DejaVuSans.ttf'];
     for (const s of sets) {
         if (!exists(s.regular)) continue;
-        return { light: exists(s.light) ? s.light : s.regular, regular: s.regular, bold: exists(s.bold) ? s.bold : s.regular };
+        return {
+            light: exists(s.light) ? s.light : s.regular, regular: s.regular, bold: exists(s.bold) ? s.bold : s.regular,
+            symbol: symbols.find(f => exists(f)) || null
+        };
     }
     return null;
 }
@@ -89,7 +149,7 @@ function findFonts(exists = fs.existsSync, platform = process.platform) {
  */
 function composeArgs(input, output, creditFile = null) {
     const credit = creditFile
-        ? `,drawtext=fontfile=f_regular.ttf:textfile=${creditFile}:fontsize=22:fontcolor=white@0.6:x=(w-tw)/2:y=h-44:shadowcolor=black@0.5:shadowx=0:shadowy=2`
+        ? `,drawtext=fontfile=f_regular.ttf:textfile=${creditFile}:expansion=none:fontsize=22:fontcolor=white@0.6:x=(w-tw)/2:y=h-44:shadowcolor=black@0.5:shadowx=0:shadowy=2`
         : '';
     const graph = [
         `[0:v]split[a][b]`,
@@ -129,15 +189,19 @@ function liveFilter() {
     const t = (o) => 'drawtext=' + Object.entries(o).map(([k, v]) => `${k}=${v}`).join(':');
     const shadow = { shadowcolor: 'black@0.45', shadowx: 0, shadowy: 3 };
     return [
-        // Kareler 1 sn'de bir; aralarda 25 kare/sn yumuşak geçiş (değişmeyen karede görüntü sabit kalır)
+        // Yazılarda % gibi işaretler olduğu gibi çıksın ("Yağış %80"): sadece saat FFmpeg ifadesi kullanır
+        // Kareler 1 sn'de bir; aralarda 15 kare/sn yumuşak geçiş (değişmeyen karede görüntü sabit kalır)
         // realtime: kareler gerçek zamanda üretilsin (yoksa FFmpeg yayını saniyede onlarca saniye hızla
         // üretir; saat ileri kayar, TV'nin listesi kaçar). -re resim listesinde işe yaramıyor.
         `[0:v]fps=1,framerate=fps=${FPS}:interp_start=0:interp_end=255:scene=100,realtime,format=yuv420p`,
         t({ fontfile: 'f_light.ttf', textfile: 'clock.txt', expansion: 'normal', fontsize: 250, fontcolor: 'white', x: 104, y: 'h-440', ...shadow }),
-        t({ fontfile: 'f_regular.ttf', textfile: 'date.txt', reload: FPS, fontsize: 56, fontcolor: 'white@0.9', x: 116, y: 'h-160', ...shadow }),
-        t({ fontfile: 'f_light.ttf', textfile: 'temp.txt', reload: FPS, fontsize: 160, fontcolor: 'white', x: 'w-tw-110', y: 'h-385', ...shadow }),
-        t({ fontfile: 'f_regular.ttf', textfile: 'sky.txt', reload: FPS, fontsize: 46, fontcolor: 'white@0.88', x: 'w-tw-114', y: 'h-160', ...shadow }),
-        t({ fontfile: 'f_bold.ttf', textfile: 'info.txt', reload: FPS, fontsize: 38, fontcolor: 'white@0.92', x: 110, y: 86, ...shadow })
+        t({ fontfile: 'f_regular.ttf', textfile: 'date.txt', reload: FPS, expansion: 'none', fontsize: 56, fontcolor: 'white@0.9', x: 116, y: 'h-160', ...shadow }),
+        // Sağ sütun: simge, sıcaklık, hava (büyük: "Yağmurlu"), ayrıntı (şehir · hissedilen · en yüksek/düşük · yağış)
+        t({ fontfile: 'f_symbol.ttf', textfile: 'icon.txt', reload: FPS, expansion: 'none', fontsize: 120, fontcolor: 'white', x: 'w-tw-118', y: 'h-600', ...shadow }),
+        t({ fontfile: 'f_light.ttf', textfile: 'temp.txt', reload: FPS, expansion: 'none', fontsize: 160, fontcolor: 'white', x: 'w-tw-110', y: 'h-460', ...shadow }),
+        t({ fontfile: 'f_regular.ttf', textfile: 'sky.txt', reload: FPS, expansion: 'none', fontsize: 68, fontcolor: 'white', x: 'w-tw-114', y: 'h-255', ...shadow }),
+        t({ fontfile: 'f_regular.ttf', textfile: 'place.txt', reload: FPS, expansion: 'none', fontsize: 40, fontcolor: 'white@0.85', x: 'w-tw-116', y: 'h-152', ...shadow }),
+        t({ fontfile: 'f_bold.ttf', textfile: 'info.txt', reload: FPS, expansion: 'none', fontsize: 38, fontcolor: 'white@0.92', x: 110, y: 86, ...shadow })
     ].join(',') + '[v];anullsrc=r=44100:cl=stereo,arealtime[a]';
 }
 
@@ -292,14 +356,26 @@ class AmbientScreen {
                 if (!r) { this.logger.warn('AMBIENT', `Şehir bulunamadı: ${city}`); this.weather = null; return; }
                 this.geo = { query: city, name: r.name, lat: r.latitude, lon: r.longitude };
             }
-            const w = await this.fetchJson(`https://api.open-meteo.com/v1/forecast?latitude=${this.geo.lat}&longitude=${this.geo.lon}&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1`);
+            const w = await this.fetchJson(`https://api.open-meteo.com/v1/forecast?latitude=${this.geo.lat}&longitude=${this.geo.lon}`
+                + '&current=temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m'
+                + '&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max'
+                + '&hourly=precipitation_probability,weather_code&forecast_hours=12&timezone=auto&forecast_days=1');
             const cur = w && w.current;
             if (!cur) throw new Error('hava durumu cevabı boş');
+            const num = (v) => (typeof v === 'number' && isFinite(v) ? v : null);
+            const daily = (k) => (w.daily && Array.isArray(w.daily[k]) ? num(w.daily[k][0]) : null);
+            const round = (v) => (v === null ? null : Math.round(v));
             this.weather = {
                 query: city, city: this.geo.name, at: this.now(),
                 temp: Math.round(cur.temperature_2m), sky: skyText(cur.weather_code),
-                hi: w.daily ? Math.round(w.daily.temperature_2m_max[0]) : null,
-                lo: w.daily ? Math.round(w.daily.temperature_2m_min[0]) : null
+                code: cur.weather_code,
+                icon: weatherIcon(cur.weather_code, cur.is_day !== 0),
+                feels: round(num(cur.apparent_temperature)),
+                wind: round(num(cur.wind_speed_10m)),
+                hi: round(daily('temperature_2m_max')),
+                lo: round(daily('temperature_2m_min')),
+                rain: round(daily('precipitation_probability_max')),
+                upcoming: upcomingPrecip(w.hourly, cur.time, cur.weather_code)
             };
         } catch (e) {
             this.logger.warn('AMBIENT', `Hava durumu alınamadı: ${e.message}`);
@@ -313,12 +389,16 @@ class AmbientScreen {
         this.writeText('date.txt', dateLine(new Date(this.now())));
         await this.refreshWeather();
         const w = this.weather;
+        this.writeText('icon.txt', w && this.hasSymbols ? w.icon : '');
         this.writeText('temp.txt', w ? `${w.temp}°` : '');
-        this.writeText('sky.txt', w ? [w.city, w.sky, w.hi !== null ? `${w.hi}° / ${w.lo}°` : ''].filter(Boolean).join('  ·  ') : '');
+        this.writeText('sky.txt', w ? [w.sky, w.wind >= 35 ? 'Rüzgarlı' : ''].filter(Boolean).join(' · ') : '');
+        this.writeText('place.txt', w ? weatherDetails(w) : '');
         if (rotate) {
             if (!this.infoItems.length || this.infoIndex >= this.infoItems.length) {
                 this.infoIndex = 0;
                 try { this.infoItems = (await this.info()).filter(Boolean).slice(0, 8); } catch (e) { this.infoItems = []; }
+                // Yaklaşan yağmur / kar en başta
+                if (this.weather && this.weather.upcoming) this.infoItems.unshift(this.weather.upcoming);
             }
             this.writeText('info.txt', this.infoItems[this.infoIndex++] || '');
         }
@@ -348,6 +428,9 @@ class AmbientScreen {
         fs.copyFileSync(fonts.light, path.join(live, 'f_light.ttf'));
         fs.copyFileSync(fonts.regular, path.join(live, 'f_regular.ttf'));
         fs.copyFileSync(fonts.bold, path.join(live, 'f_bold.ttf'));
+        // Simge yazı tipi yoksa yerine normal yazı tipi (simge dosyası boş kalır)
+        this.hasSymbols = !!fonts.symbol;
+        fs.copyFileSync(fonts.symbol || fonts.regular, path.join(live, 'f_symbol.ttf'));
 
         const frames = await this.frames(fonts);
         if (!frames.length) throw new Error('Ekran kareleri hazırlanamadı (FFmpeg çalışıyor mu?).');
@@ -466,4 +549,4 @@ function defaultFetchJson(url) {
         .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); });
 }
 
-module.exports = { AmbientScreen, dateLine, skyText, findFonts, composeArgs, gradientArgs, concatList, liveFilter, liveArgs, clockText };
+module.exports = { AmbientScreen, dateLine, skyText, precipKind, weatherIcon, upcomingPrecip, weatherDetails, findFonts, composeArgs, gradientArgs, concatList, liveFilter, liveArgs, clockText };
