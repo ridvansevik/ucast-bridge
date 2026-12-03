@@ -804,6 +804,15 @@ select:focus { border-color: var(--accent); outline: none; }
 .sleep__row .rc-key.is-active { border-color: var(--accent); color: var(--accent); }
 .sleep.is-active { border-color: rgba(255, 138, 61, 0.4); }
 .sleep .check { font-size: 0.78rem; }
+/* Boşta ekran (kumandada, uyku zamanlayıcısının üstünde) */
+.ambient { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--border); }
+.ambient.is-active { border-color: rgba(255, 138, 61, 0.4); }
+.ambient__help { margin: 0; font-size: 0.76rem; color: var(--muted); line-height: 1.4; }
+.ambient .sleep__row { display: flex; }
+.ambient .sleep__row > .rc-key { flex: 1 1 0; }
+.ambient .sleep__row > .ambient__go { flex-grow: 2; }
+.ambient__go { font-weight: 600; color: var(--accent); border-color: rgba(255, 138, 61, 0.45); }
+.remote.is-big .ambient__help { font-size: 0.86rem; }
 
 /* Kanal numarası girişi (kumanda rakamları) */
 .zap-osd {

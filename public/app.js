@@ -4437,6 +4437,51 @@
   };
 
   // ── Uyku zamanlayıcısı (sunucuda çalışır; bu sadece görüntü ve kontrol) ──
+  // ── Boşta ekran: TV'de saat, hava durumu, fotoğraflar (sunucuda üretilen canlı yayın) ──
+  const AmbientUI = {
+    state: { active: false },
+    init() {
+      $('#ambient-start').addEventListener('click', (e) => this.start(e.currentTarget));
+      $('#ambient-stop').addEventListener('click', (e) => this.stop(e.currentTarget));
+      $('#ambient-settings').addEventListener('click', () => {
+        RemoteSheet.close(); // telefonda kumanda perdesi ayarların önünde kalmasın
+        Settings.open();
+        setTimeout(() => { const c = $('#ambient-city'); c.scrollIntoView({ block: 'center' }); }, 60);
+      });
+    },
+    sync(st) {
+      this.state = st || { active: false };
+      const on = !!this.state.active;
+      $('#ambient-box').classList.toggle('is-active', on);
+      $('#ambient-stop').hidden = !on;
+      $('#ambient-start').textContent = on ? 'Yeniden başlat' : "TV'de aç";
+      const w = this.state.weather;
+      $('#ambient-state').textContent = this.state.starting ? 'Hazırlanıyor…' : on ? (w ? `Açık · ${w.temp}° ${w.sky}` : 'Açık') : '';
+    },
+    async start(btn) {
+      const restore = busy(btn, 'Hazırlanıyor…');
+      try {
+        const res = await api('/api/ambient/start', { method: 'POST', body: { tvIp: Settings.tvIp() || undefined }, timeout: 90000, label: 'Boşta ekran' });
+        this.sync(res.ambient);
+        toast('success', "Boşta ekran TV'de açıldı", { text: "TV'de başka bir şey açınca kendiliğinden kapanır." });
+        Health.check(true);
+      } catch (err) {
+        toast('error', 'Boşta ekran açılamadı', { text: err.message, hint: err.hint });
+      } finally { restore(); this.sync(this.state); } // busy() eski yazıyı geri koyar: güncel duruma göre yeniden yaz
+    },
+    async stop(btn) {
+      const restore = busy(btn);
+      try {
+        const res = await api('/api/ambient/stop', { method: 'POST', label: 'Boşta ekran' });
+        this.sync(res.ambient);
+        NowPlaying.set(null);
+        Health.check(true);
+      } catch (err) {
+        toast('error', 'Boşta ekran kapatılamadı', { text: err.message, hint: err.hint });
+      } finally { restore(); this.sync(this.state); } // busy() eski yazıyı geri koyar: güncel duruma göre yeniden yaz
+    }
+  };
+
   const Sleep = {
     state: null, timer: null,
     init() {
@@ -4554,6 +4599,10 @@
       $('#subtitle-lang').value = this.data.subtitleLang || 'tr';
       $('#subtitle-autofind').checked = this.data.subtitleAutoFind !== false;
       $('#epg-url').value = this.data.epgUrl || '';
+      $('#ambient-city').value = this.data.ambientCity || '';
+      $('#ambient-seconds').value = String(this.data.ambientSeconds || 40);
+      if (!$('#ambient-seconds').value) $('#ambient-seconds').value = '40';
+      $('#ambient-auto').checked = this.data.ambientAuto === true;
       EpgUI.renderStatus();
       setStatus($('#os-check-status'), null);
       setStatus($('#settings-status'), null);
@@ -4663,6 +4712,9 @@
         sponsorBlock: $('#sponsor-block').checked,
         youtubeSubtitles: $('#youtube-subtitles').checked,
         epgUrl: $('#epg-url').value.trim(),
+        ambientCity: $('#ambient-city').value.trim(),
+        ambientSeconds: Number($('#ambient-seconds').value) || 40,
+        ambientAuto: $('#ambient-auto').checked,
         ...this.osPayload()
       };
       const restore = busy($('#btn-save-settings'), 'Kaydediliyor…');
@@ -4700,6 +4752,7 @@
         }
         this.renderChip();
         SlideUI.sync(this.last.slideshow);
+        AmbientUI.sync(this.last.ambient);
         // Kayıt durumu (başka cihazdan başlatılmış/bitmiş olabilir)
         const rec = this.last.recording || { active: false };
         if (rec.active !== !!Record.status.active || (rec.active && rec.bytes !== Record.status.bytes)) Record.sync(rec);
@@ -5250,6 +5303,7 @@
   Films.init();
   FreeFilms.init();
   Sleep.init();
+  AmbientUI.init();
   Schedules.init();
   Record.init();
   Local.init();

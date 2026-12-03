@@ -1185,6 +1185,19 @@
           <button class="rc-key" data-cmd="pageup">Sayfa ▲</button><button class="rc-key" data-cmd="num0">0</button><button class="rc-key" data-cmd="pagedown">Sayfa ▼</button>
         </div>
 
+        <div class="ambient" id="ambient-box">
+          <div class="sleep__head">
+            <span class="sleep__title"><svg class="ic"><use href="#i-clock"/></svg>Boşta ekran</span>
+            <span class="sleep__left" id="ambient-state"></span>
+          </div>
+          <p class="ambient__help">TV'de saat, hava durumu ve fotoğrafların görünsün. TV başka bir şeye geçince kendiliğinden kapanır.</p>
+          <div class="sleep__row">
+            <button class="rc-key ambient__go" type="button" id="ambient-start">TV'de aç</button>
+            <button class="rc-key" type="button" id="ambient-stop" hidden>Kapat</button>
+            <button class="rc-key" type="button" id="ambient-settings" title="Şehir, fotoğraf süresi, film bitince açılma">Ayarlar</button>
+          </div>
+        </div>
+
         <div class="sleep" id="sleep">
           <div class="sleep__head">
             <span class="sleep__title"><svg class="ic"><use href="#i-moon"/></svg>Uyku zamanlayıcısı</span>
@@ -1470,6 +1483,29 @@
           <label class="select"><span class="field__label">Rehber adresi (XMLTV) <small>· boş bırakırsanız rehber kapanır</small></span>
             <input type="url" id="epg-url" class="field__input field__input--boxed" autocomplete="off" spellcheck="false" placeholder="https://…/rehber.xml.gz"></label>
           <p class="help" id="epg-status">Kanallarda "şu an / sırada" bilgisi bu dosyadan gelir; günde iki kez güncellenir. Varsayılan: epgshare01 Türkiye rehberi.</p>
+        </section>
+
+        <section class="settings-section">
+          <h3>Boşta ekran</h3>
+          <p class="help">TV'de bir şey oynamıyorken büyük saat, tarih, hava durumu ve telefondan gönderdiğin fotoğraflar. Kumandadaki <b>"Boşta ekran"</b> düğmesiyle açılır; TV başka bir şeye geçince kendiliğinden kapanır.</p>
+          <div class="grid-2">
+            <label class="select"><span class="field__label">Hava durumu için şehir <small>· boşsa gösterilmez</small></span>
+              <input type="text" id="ambient-city" class="field__input field__input--boxed" maxlength="80" autocomplete="off" placeholder="ör. İstanbul, Kadıköy, Ankara"></label>
+            <label class="select"><span class="field__label">Her fotoğraf</span>
+              <select id="ambient-seconds">
+                <option value="20">20 saniye</option>
+                <option value="40">40 saniye</option>
+                <option value="60">1 dakika</option>
+                <option value="120">2 dakika</option>
+                <option value="300">5 dakika</option>
+              </select>
+            </label>
+          </div>
+          <label class="toggle">
+            <input type="checkbox" id="ambient-auto">
+            <span class="toggle__track"></span>
+            <span><span class="field__label">Film bitince boşta ekranı aç</span><small>Bilgisayardaki film sonuna kadar oynayıp bitince (sonraki bölüm açılmadıysa) 1 dakika sonra açılır.</small></span>
+          </label>
         </section>
 
         <section class="settings-section">

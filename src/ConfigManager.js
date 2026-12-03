@@ -39,7 +39,11 @@ class ConfigManager {
         subtitleLang: 'tr',      // 'tr' | 'en' | 'tr,en' (Türkçe yoksa İngilizce) | 'en,tr'
         subtitleAutoFind: true,  // yanında altyazı olmayan filmde internetten kendiliğinden bul
         // ── TV rehberi (XMLTV) ── '' = kapalı. Varsayılan: epgshare01 Türkiye rehberi (günde bir güncellenir)
-        epgUrl: 'https://epgshare01.online/epgshare01/epg_ripper_TR1.xml.gz'
+        epgUrl: 'https://epgshare01.online/epgshare01/epg_ripper_TR1.xml.gz',
+        // ── Boşta ekran (saat, hava durumu, fotoğraflar) ──
+        ambientCity: '',         // hava durumu için şehir ('' = hava durumu gösterilmez)
+        ambientAuto: false,      // bilgisayardaki film bitince boşta ekran kendiliğinden açılsın
+        ambientSeconds: 40       // her fotoğraf kaç saniye kalsın
     };
 
     /** Bilgisayardaki dosyanın gönderim yöntemi (boşsa FFmpeg ayarından türetilir) */
@@ -89,7 +93,7 @@ class ConfigManager {
         const pending = {};
         const VALID_KEYS = ['serverPort', 'defaultTvIp', 'defaultQuality', 'defaultEncoder', 'defaultMode', 'useFfmpeg', 'normalizeAudio', 'autoUpdateYtdlp', 'recordMaxGb', 'autoNextEpisode', 'youtubeCast',
             'localMode', 'localQuality', 'preferAudio', 'autoSubtitle', 'autoResume', 'autoSkipIntro', 'sponsorBlock', 'youtubeSubtitles', 'tvProfile', 'tmdbKey', 'libraryFolders',
-            'osKey', 'osUser', 'osPass', 'subtitleLang', 'subtitleAutoFind', 'epgUrl'];
+            'osKey', 'osUser', 'osPass', 'subtitleLang', 'subtitleAutoFind', 'epgUrl', 'ambientCity', 'ambientAuto', 'ambientSeconds'];
         
         for (const [key, value] of Object.entries(newConfig)) {
             if (!VALID_KEYS.includes(key)) continue; // Bilinmeyen anahtarları yok say
@@ -101,7 +105,7 @@ class ConfigManager {
                 finalValue = parseInt(value, 10);
                 if (!(finalValue >= 1 && finalValue <= 65535)) throw new Error(`Geçersiz port: ${value}`);
             }
-            if (['useFfmpeg', 'normalizeAudio', 'autoUpdateYtdlp', 'autoNextEpisode', 'youtubeCast', 'autoSubtitle', 'autoResume', 'autoSkipIntro', 'sponsorBlock', 'youtubeSubtitles', 'subtitleAutoFind'].includes(key)) finalValue = value === true || value === 'true';
+            if (['useFfmpeg', 'normalizeAudio', 'autoUpdateYtdlp', 'autoNextEpisode', 'youtubeCast', 'autoSubtitle', 'autoResume', 'autoSkipIntro', 'sponsorBlock', 'youtubeSubtitles', 'subtitleAutoFind', 'ambientAuto'].includes(key)) finalValue = value === true || value === 'true';
             if (key === 'localMode' && !['', 'direct', 'vod', 'transcode'].includes(value)) throw new Error(`Geçersiz dosya gönderim yöntemi: ${value}`);
             if (key === 'localQuality' && !['', '1080p', '720p', '480p'].includes(value)) throw new Error(`Geçersiz dosya kalitesi: ${value}`);
             if (key === 'preferAudio' && !['tr', 'original', 'default'].includes(value)) throw new Error(`Geçersiz ses tercihi: ${value}`);
@@ -134,6 +138,14 @@ class ConfigManager {
             if (key === 'epgUrl') {
                 finalValue = String(value || '').trim();
                 if (finalValue && (!/^https?:\/\/\S+$/i.test(finalValue) || finalValue.length > 500)) throw new Error('TV rehberi adresi http:// veya https:// ile başlamalı.');
+            }
+            if (key === 'ambientCity') {
+                finalValue = String(value || '').trim();
+                if (finalValue.length > 80 || /[\r\n<>]/.test(finalValue)) throw new Error('Şehir adı geçersiz.');
+            }
+            if (key === 'ambientSeconds') {
+                finalValue = Math.round(Number(value));
+                if (!(finalValue >= 10 && finalValue <= 600)) throw new Error('Fotoğraf süresi 10 ile 600 saniye arasında olmalı.');
             }
             if (key === 'tvProfile') finalValue = require('./DeviceProfile').normalize(value);
             if (key === 'subtitleLang' && !['tr', 'en', 'tr,en', 'en,tr'].includes(value)) throw new Error(`Geçersiz altyazı dili: ${value}`);

@@ -259,6 +259,7 @@ const { XtreamRoutes } = require('./src/routes/XtreamRoutes');
 const { EpgRoutes } = require('./src/routes/EpgRoutes');
 const { StatsRoutes } = require('./src/routes/StatsRoutes');
 const { SleepService } = require('./src/services/SleepService');
+const { AmbientScreen } = require('./src/AmbientScreen');
 const { FavoritesRoutes } = require('./src/routes/FavoritesRoutes');
 const { ScheduleRoutes } = require('./src/routes/ScheduleRoutes');
 const { CatalogRoutes } = require('./src/routes/CatalogRoutes');
@@ -312,7 +313,8 @@ const xtreamService = appContext.register('xtream', new XtreamService());
 appContext.register('epg', new Epg({ url: () => ConfigManager.get('epgUrl') || xtreamService.xmltvUrl() }));
 setInterval(() => {
     const pb = playbackService.current;
-    try { watchStats.tick(pb, pb ? playbackService.position(pb) : undefined); } catch (e) { Logger.warn('STATS', e.message); }
+    // Boşta ekran izleme sayılmaz
+    try { watchStats.tick(pb && !pb.ambient ? pb : null, pb && !pb.ambient ? playbackService.position(pb) : undefined); } catch (e) { Logger.warn('STATS', e.message); }
 }, 30000).unref();
 
 app.use((req, res, next) => {
@@ -1637,6 +1639,97 @@ const sleepService = appContext.register('sleep', new SleepService({
 new ScheduleRoutes(appContext).mount(app);
 
 // ═══════════════════════════════════════════════
+// Boşta ekran (src/AmbientScreen.js): saat, tarih, hava durumu ve telefondan yüklenen fotoğraflar
+//   GET  /ambient/live.m3u8, /ambient/seg_N.ts   TV'nin çektiği canlı yayın
+//   GET  /api/ambient                            durum
+//   POST /api/ambient/start { tvIp }             TV'de aç
+//   POST /api/ambient/stop                       kapat (TV'ye durdur tuşu gider)
+// ═══════════════════════════════════════════════
+/** Telefondan yüklenen fotoğraflar (yenisi önce) */
+function uploadedImages() {
+    try {
+        return fs.readdirSync(UPLOAD_DIR)
+            .filter(f => uploadKind(path.extname(f).toLowerCase()) === 'image')
+            .map(f => { const p = path.join(UPLOAD_DIR, f); try { return { p, t: fs.statSync(p).mtimeMs }; } catch (e) { return null; } })
+            .filter(Boolean).sort((a, b) => b.t - a.t).map(x => x.p);
+    } catch (e) { return []; }
+}
+/** Ekranın üstünde sırayla görünen bilgiler: bugünkü zamanlı yayınlar, yeni bölümler */
+async function ambientInfo() {
+    const out = [];
+    const now = Date.now();
+    for (const s of scheduler.list()) {
+        if (s.next && s.next - now < 12 * 3600000) out.push(`${s.action === 'record' ? 'Kayıt' : 'Yayın'} ${s.time} · ${s.title}`);
+    }
+    try {
+        const r = await Promise.race([recommender.newEpisodes(), new Promise(resolve => setTimeout(() => resolve(null), 8000))]);
+        for (const it of ((r && r.items) || []).slice(0, 4)) {
+            const d = it.days;
+            const when = it.state === 'aired' ? (d === 0 ? 'bugün çıktı' : d === -1 ? 'dün çıktı' : `${-d} gün önce çıktı`)
+                : (d === 0 ? 'bugün çıkıyor' : d === 1 ? 'yarın çıkıyor' : `${d} gün sonra çıkıyor`);
+            out.push(`Yeni bölüm: ${it.title} ${it.season}. sezon ${it.episode}. bölüm · ${when}`);
+        }
+    } catch (e) { /* öneriler kapalı */ }
+    if (!uploadedImages().length) out.push('Telefondan fotoğraf gönder, burada sırayla görünsün');
+    return out;
+}
+const ambient = appContext.register('ambient', new AmbientScreen({
+    workDir: Paths.data('gecici', 'ambient'),
+    photos: uploadedImages,
+    tv: tvService, playback: playbackService, port: PORT, config: ConfigManager, logger: Logger,
+    info: ambientInfo
+}));
+app.get('/ambient/:file', (req, res) => {
+    const f = ambient.file(req.params.file);
+    if (!f) return res.status(404).send('Yayın yok');
+    ambient.hit();
+    const isList = f.endsWith('.m3u8');
+    res.setHeader('Content-Type', isList ? 'application/vnd.apple.mpegurl' : 'video/mp2t');
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    if (!isList) res.setHeader('transferMode.dlna.org', 'Streaming');
+    res.sendFile(f, (err) => { if (err && !res.headersSent) res.status(404).end(); });
+});
+app.get('/api/ambient', (req, res) => res.json({ success: true, ambient: ambient.status() }));
+app.post('/api/ambient/start', async (req, res) => {
+    const targetIp = tvService.resolveIp(req.body && req.body.tvIp);
+    if (!targetIp) return sendError(res, 400, 'TV adresi bilinmiyor.', { code: 'TV_IP_MISSING', hint: "Ayarlar'dan TV IP adresini girin veya \"TV'yi Bul\" düğmesine basın." });
+    try {
+        SlideShow.stop(true);
+        res.json({ success: true, ambient: await ambient.start(targetIp) });
+    } catch (e) {
+        if (e.code === 'NO_FONT') return sendError(res, 500, e.message, { code: e.code });
+        handleError(res, e, contextOf(req));
+    }
+});
+app.post('/api/ambient/stop', async (req, res) => {
+    const pb = playbackService.current;
+    const ip = pb && pb.ambient ? pb.tvIp : null;
+    ambient.stop('remote');
+    if (ip) { try { await tvService.sendKey(ip, 'stop'); } catch (e) { /* TV kapalı olabilir */ } }
+    res.json({ success: true, ambient: ambient.status() });
+});
+
+// Ayarlardan açıldıysa: bilgisayardaki film sonuna kadar oynayıp bitince (sonraki bölüm / sıra açılmadıysa)
+// 1 dk sonra boşta ekran açılır. Sadece TV'nin son parçayı gerçekten istediği filmlerde (VOD): TV'nin kendi
+// kumandasıyla çıkılıp uydu kanalına geçildiyse onun üstüne açılmasın.
+const ambientAuto = { key: null, endedAt: 0 };
+setInterval(() => {
+    const pb = playbackService.current;
+    if (!ConfigManager.get('ambientAuto') || !pb || pb.ambient || ambient.active || ambient.starting || sleepService.active) { ambientAuto.key = null; return; }
+    const limit = vodService.positionLimit(pb);
+    const ended = pb.vodId && pb.duration > 60 && typeof limit === 'number' && limit >= pb.duration - 3
+        && playbackService.position(pb) >= pb.duration - 1 && pb.isPlaying !== false
+        && !autoNextService.countdown(pb) && !queueService.countdown(pb);
+    if (!ended) { ambientAuto.key = null; return; }
+    if (ambientAuto.key !== pb.startedAt) { ambientAuto.key = pb.startedAt; ambientAuto.endedAt = Date.now(); return; }
+    if (Date.now() - ambientAuto.endedAt < 60000) return;
+    ambientAuto.key = null;
+    Logger.info('AMBIENT', `🏁 "${pb.title}" bitti; boşta ekran açılıyor.`);
+    ambient.start(pb.tvIp).catch(e => Logger.warn('AMBIENT', `Boşta ekran açılamadı: ${e.message}`));
+}, 10000).unref();
+
+// ═══════════════════════════════════════════════
 // API: Film katalogları (Yeşilçam, Internet Archive), öneriler (TMDB), internetten altyazı
 //   src/routes/CatalogRoutes.js, RecsRoutes.js, SubsRoutes.js
 // ═══════════════════════════════════════════════
@@ -1700,6 +1793,7 @@ app.get('/api/health', (req, res) => {
         playback: playbackService.view(),
         recording: recorder.status(),
         slideshow: SlideShow.status(),
+        ambient: ambient.status(),
         favoritesVersion: favorites.version,
         queueVersion: queueService.version,
         sleep: sleepService.state()

@@ -1,0 +1,158 @@
+/**
+ * Boşta ekran (src/AmbientScreen.js): yazılar, FFmpeg argümanları ve yaşam döngüsü.
+ * FFmpeg ve TV sahte: süreç başlatılmaz, TV'ye bir şey gönderilmez.
+ */
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { EventEmitter } = require('events');
+const { AmbientScreen, dateLine, skyText, concatList, liveFilter, liveArgs, clockText, findFonts, composeArgs } = require('../src/AmbientScreen');
+const { PlaybackService } = require('../src/services/PlaybackService');
+
+test('tarih ve hava durumu Türkçe', () => {
+    assert.strictEqual(dateLine(new Date(2026, 11, 3)), '3 Aralık Perşembe');
+    assert.strictEqual(dateLine(new Date(2027, 0, 1)), '1 Ocak Cuma');
+    assert.strictEqual(skyText(0), 'Açık');
+    assert.strictEqual(skyText(2), 'Parçalı bulutlu');
+    assert.strictEqual(skyText(63), 'Yağmurlu');
+    assert.strictEqual(skyText(65), 'Kuvvetli yağmur');
+    assert.strictEqual(skyText(75), 'Karlı');
+    assert.strictEqual(skyText(95), 'Gök gürültülü fırtına');
+    assert.strictEqual(skyText(999), '');
+});
+
+test('FFmpeg listesi: tırnaklı yol kaçırılır, son kare tekrar edilir', () => {
+    const t = concatList(['C:\\a\\b.jpg', "/x/o'nun.jpg"], 30);
+    assert.strictEqual(t, "file 'C:/a/b.jpg'\nduration 30\nfile '/x/o'\\''nun.jpg'\nduration 30\nfile '/x/o'\\''nun.jpg'\n");
+    assert.strictEqual(concatList([], 30), '\n');
+});
+
+test('canlı yayın: gerçek zamanlı, yazılar göreli dosyalardan, saat FFmpeg zamanından', () => {
+    const f = liveFilter();
+    assert.match(f, /realtime/);
+    assert.match(f, /arealtime\[a\]$/);
+    for (const name of ['clock.txt', 'date.txt', 'temp.txt', 'sky.txt', 'info.txt', 'f_light.ttf']) assert.ok(f.includes(name), name);
+    assert.ok(!/[A-Z]:[\\/]/.test(f), 'filtrede sürücü harfli yol olmamalı');
+    const a = liveArgs();
+    assert.ok(!a.includes('-re'), '-re resim listesini yavaşlatmıyor; realtime kullanılır');
+    assert.strictEqual(a[a.length - 1], 'live.m3u8');
+    assert.strictEqual(clockText(1000.4), '%{pts:gmtime:1000:%H\\:%M}');
+    assert.ok(composeArgs('in.jpg', 'out.jpg').includes('out.jpg'));
+});
+
+test('yazı tipi: Windows\'ta Segoe UI, yoksa Arial; hiçbiri yoksa null', () => {
+    const win = process.env.WINDIR || 'C:/Windows';
+    const has = (set) => (p) => set.has(p);
+    const seg = findFonts(has(new Set([`${win}/Fonts/segoeuil.ttf`, `${win}/Fonts/segoeui.ttf`, `${win}/Fonts/seguisb.ttf`])), 'win32');
+    assert.strictEqual(seg.light, `${win}/Fonts/segoeuil.ttf`);
+    const arial = findFonts(has(new Set([`${win}/Fonts/arial.ttf`])), 'win32');
+    assert.deepStrictEqual(arial, { light: `${win}/Fonts/arial.ttf`, regular: `${win}/Fonts/arial.ttf`, bold: `${win}/Fonts/arial.ttf` });
+    assert.strictEqual(findFonts(() => false, 'linux'), null);
+});
+
+/** Sahte FFmpeg: kare işinde çıktı dosyasını yazar; canlı yayında çalışma klasörüne liste yazar */
+function fakeFfmpeg(calls) {
+    return (cmd, args, opts = {}) => {
+        const p = new EventEmitter();
+        p.stderr = new EventEmitter();
+        p.pid = 1000 + calls.length;
+        p.exitCode = null;
+        calls.push({ args, opts, proc: p });
+        if (opts.cwd) {
+            fs.writeFileSync(path.join(opts.cwd, 'live.m3u8'), '#EXTM3U\n#EXTINF:2,\nseg_00000.ts\n#EXTINF:2,\nseg_00001.ts\n');
+            fs.writeFileSync(path.join(opts.cwd, 'seg_00000.ts'), 'x');
+        } else {
+            fs.writeFileSync(args[args.length - 1], 'jpg');
+            setImmediate(() => p.emit('close', 0));
+        }
+        return p;
+    };
+}
+
+function setup(t, { photos = [], city = 'İzmir', fetchJson } = {}) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sg-bosta-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const calls = [], played = [], killed = [];
+    let now = 1_000_000;
+    const playback = new PlaybackService({ now: () => now });
+    const amb = new AmbientScreen({
+        workDir: dir,
+        photos: () => photos,
+        tv: { play: async (ip, url) => { played.push({ ip, url }); }, localIpFor: () => '192.168.1.10' },
+        playback, port: 3999,
+        config: { get: (k) => ({ ambientCity: city, ambientSeconds: 30 })[k] },
+        info: async () => ['Yeni bölüm: Dizi 2. sezon 3. bölüm'],
+        fetchJson: fetchJson || (async (url) => url.includes('geocoding')
+            ? { results: [{ name: 'İzmir', latitude: 38.4, longitude: 27.1 }] }
+            : { current: { temperature_2m: 18.6, weather_code: 2 }, daily: { temperature_2m_max: [21.2], temperature_2m_min: [11.7] } }),
+        spawn: fakeFfmpeg(calls),
+        kill: (proc) => { killed.push(proc.pid); },
+        now: () => now,
+        logger: { info() { }, warn() { }, success() { } }
+    });
+    t.after(() => { amb.stop('test', { silent: true }); process.removeListener('exit', amb._onExit); });
+    return { dir, amb, playback, calls, played, killed, advance: (ms) => { now += ms; } };
+}
+
+test('boşta ekran açılır: TV yayını alır, oynatma "Boşta ekran" olur, yazılar yazılır', async (t) => {
+    const { dir, amb, playback, calls, played } = setup(t);
+    const st = await amb.start('192.168.1.52');
+    assert.strictEqual(st.active, true);
+    assert.deepStrictEqual(played, [{ ip: '192.168.1.52', url: 'http://192.168.1.10:3999/ambient/live.m3u8' }]);
+    assert.strictEqual(playback.current.ambient, true);
+    assert.strictEqual(playback.current.title, 'Boşta ekran');
+    assert.strictEqual(playback.current.seekable, false);
+    const live = (n) => fs.readFileSync(path.join(dir, 'canli', n), 'utf8');
+    assert.strictEqual(live('temp.txt'), '19°');
+    assert.strictEqual(live('sky.txt'), 'İzmir  ·  Parçalı bulutlu  ·  21° / 12°');
+    assert.strictEqual(live('info.txt'), 'Yeni bölüm: Dizi 2. sezon 3. bölüm');
+    assert.match(live('clock.txt'), /^%\{pts:gmtime:\d+:%H\\:%M\}$/);
+    // Fotoğraf yok: 6 renk geçişi (her biri 2 iş: ham + yerleştirme) + canlı yayın
+    assert.strictEqual(calls.filter(c => !c.opts.cwd).length, 12);
+    assert.strictEqual(calls.filter(c => c.opts.cwd).length, 1);
+    assert.strictEqual(live('list.txt').match(/^file /gm).length, 7);
+    assert.strictEqual(amb.file('live.m3u8'), path.join(dir, 'canli', 'live.m3u8'));
+    assert.strictEqual(amb.file('../config.json'), null);
+    assert.strictEqual(amb.file('list.txt'), null);
+});
+
+test('TV başka bir şeye geçince (istek gelmeyince) yayın kapanır', async (t) => {
+    const { amb, playback, killed, advance } = setup(t);
+    await amb.start('192.168.1.52');
+    advance(20000); amb.hit();
+    advance(25000); await amb.tick();
+    assert.strictEqual(amb.active, true, 'TV hâlâ istiyor');
+    advance(31000); await amb.tick();
+    assert.strictEqual(amb.active, false);
+    assert.strictEqual(killed.length, 1);
+    assert.strictEqual(playback.current, null);
+});
+
+test('başka video açılınca ya da kumandadan durdurulunca FFmpeg kapanır', async (t) => {
+    const { amb, playback, killed } = setup(t);
+    await amb.start('192.168.1.52');
+    playback.start({ title: 'Film', videoUrl: 'http://x/f.m3u8', tvIp: '192.168.1.52' });
+    assert.strictEqual(amb.active, false);
+    assert.strictEqual(killed.length, 1);
+    assert.strictEqual(playback.current.title, 'Film', 'yeni film durdurulmaz');
+
+    await amb.start('192.168.1.52');
+    playback.applyKey('stop');
+    assert.strictEqual(amb.active, false);
+    assert.strictEqual(killed.length, 2);
+});
+
+test('fotoğraflar bir kez hazırlanır (önbellek); hava durumu alınamazsa boş kalır', async (t) => {
+    const src = fs.mkdtempSync(path.join(os.tmpdir(), 'sg-foto-'));
+    t.after(() => fs.rmSync(src, { recursive: true, force: true }));
+    const photos = ['a.jpg', 'b.png'].map(n => { const p = path.join(src, n); fs.writeFileSync(p, n); return p; });
+    const { dir, amb, calls } = setup(t, { photos, fetchJson: async () => { throw new Error('internet yok'); } });
+    await amb.start('192.168.1.52');
+    assert.strictEqual(calls.filter(c => !c.opts.cwd).length, 2);
+    assert.strictEqual(fs.readFileSync(path.join(dir, 'canli', 'temp.txt'), 'utf8'), ' ');
+    assert.match(fs.readFileSync(path.join(dir, 'canli', 'list.txt'), 'utf8'), /duration 30/);
+    await amb.start('192.168.1.52');
+    assert.strictEqual(calls.filter(c => !c.opts.cwd).length, 2, 'ikinci açılışta yeniden hazırlanmaz');
+});
