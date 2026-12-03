@@ -261,6 +261,7 @@ const { StatsRoutes } = require('./src/routes/StatsRoutes');
 const { SleepService } = require('./src/services/SleepService');
 const { AmbientScreen } = require('./src/AmbientScreen');
 const { CityPhotos } = require('./src/CityPhotos');
+const { AmbientFeeds } = require('./src/AmbientFeeds');
 const { FavoritesRoutes } = require('./src/routes/FavoritesRoutes');
 const { ScheduleRoutes } = require('./src/routes/ScheduleRoutes');
 const { CatalogRoutes } = require('./src/routes/CatalogRoutes');
@@ -1678,10 +1679,13 @@ async function ambientInfo() {
 }
 // Şehrin fotoğrafları (Wikimedia Commons): Ayarlar'dan şehir yazılınca arka planda iner
 const cityPhotos = new CityPhotos({ dir: Paths.data('gecici', 'ambient', 'sehir'), logger: Logger });
+// Namaz vakitleri, döviz / altın, maçlar, radyo (src/AmbientFeeds.js)
+const ambientFeeds = new AmbientFeeds({ logger: Logger });
 const ambient = appContext.register('ambient', new AmbientScreen({
     workDir: Paths.data('gecici', 'ambient'),
     photos: uploadedImages,
     cityPhotos,
+    feeds: ambientFeeds,
     tv: tvService, playback: playbackService, port: PORT, config: ConfigManager, logger: Logger,
     info: ambientInfo
 }));
@@ -1705,6 +1709,30 @@ app.post('/api/ambient/start', async (req, res) => {
         res.json({ success: true, ambient: await ambient.start(targetIp) });
     } catch (e) {
         if (e.code === 'NO_FONT') return sendError(res, 500, e.message, { code: e.code });
+        handleError(res, e, contextOf(req));
+    }
+});
+// Radyo: istasyon arama (boşsa Türkiye'nin en çok dinlenenleri) ve seçme. Boşta ekran açıksa yeni
+// istasyonla yeniden açılır (TV yayını ~10 sn içinde yeniden başlar).
+//   GET  /api/ambient/radio?q=          → { stations: [{ name, url, codec, bitrate }], current }
+//   POST /api/ambient/radio { name, url } | { off: true }
+app.get('/api/ambient/radio', async (req, res) => {
+    try {
+        const stations = await ambientFeeds.radioSearch(String(req.query.q || ''));
+        res.json({ success: true, stations, current: ConfigManager.get('ambientRadio') || null });
+    } catch (e) {
+        sendError(res, 502, 'Radyo listesi alınamadı. İnternet bağlantısını kontrol edin.', { code: 'RADIO_LIST' });
+    }
+});
+app.post('/api/ambient/radio', async (req, res) => {
+    const b = req.body || {};
+    try {
+        const updated = ConfigManager.update({ ambientRadio: b.off ? null : { name: b.name, url: b.url } });
+        const pb = playbackService.current;
+        if (ambient.active && pb && pb.ambient && pb.tvIp) await ambient.start(pb.tvIp);
+        res.json({ success: true, current: updated.ambientRadio || null, ambient: ambient.status() });
+    } catch (e) {
+        if (/Radyo adresi/.test(e.message)) return sendError(res, 400, e.message, { code: 'RADIO_URL' });
         handleError(res, e, contextOf(req));
     }
 });

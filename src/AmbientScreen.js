@@ -201,15 +201,34 @@ function liveFilter() {
         t({ fontfile: 'f_light.ttf', textfile: 'temp.txt', reload: FPS, expansion: 'none', fontsize: 160, fontcolor: 'white', x: 'w-tw-110', y: 'h-460', ...shadow }),
         t({ fontfile: 'f_regular.ttf', textfile: 'sky.txt', reload: FPS, expansion: 'none', fontsize: 68, fontcolor: 'white', x: 'w-tw-114', y: 'h-255', ...shadow }),
         t({ fontfile: 'f_regular.ttf', textfile: 'place.txt', reload: FPS, expansion: 'none', fontsize: 40, fontcolor: 'white@0.85', x: 'w-tw-116', y: 'h-152', ...shadow }),
-        t({ fontfile: 'f_bold.ttf', textfile: 'info.txt', reload: FPS, expansion: 'none', fontsize: 38, fontcolor: 'white@0.92', x: 110, y: 86, ...shadow })
-    ].join(',') + '[v];anullsrc=r=44100:cl=stereo,arealtime[a]';
+        t({ fontfile: 'f_bold.ttf', textfile: 'info.txt', reload: FPS, expansion: 'none', fontsize: 38, fontcolor: 'white@0.92', x: 110, y: 86, ...shadow }),
+        // Sağ üst: sıradaki namaz vakti, çalan radyo
+        t({ fontfile: 'f_regular.ttf', textfile: 'prayer.txt', reload: FPS, expansion: 'none', fontsize: 36, fontcolor: 'white@0.92', x: 'w-tw-112', y: 88, ...shadow }),
+        t({ fontfile: 'f_regular.ttf', textfile: 'radio.txt', reload: FPS, expansion: 'none', fontsize: 32, fontcolor: 'white@0.8', x: 'w-tw-112', y: 142, ...shadow })
+    ].join(',') + '[v]';
 }
 
-/** Canlı yayın argümanları (çalışma klasöründe: list.txt, metin dosyaları, yazı tipleri) */
-function liveArgs() {
+/**
+ * Ses zinciri. Görüntüden AYRI bir filtre grafiğinde olmalı: aynı grafikte realtime ve arealtime
+ * birbirini bekletir, radyo açıkken yayın ~10 sn geç başlar.
+ * Radyo sessizlikle karıştırılır: radyo kesilirse (bağlantı koptu) ses sessizlikle sürer.
+ */
+function audioFilter({ radio = false } = {}) {
+    return radio
+        ? '[1:a]aresample=44100,asetpts=N/SR/TB,aformat=sample_fmts=fltp:channel_layouts=stereo[r];anullsrc=r=44100:cl=stereo[s];[s][r]amix=inputs=2:duration=first:normalize=0,arealtime[a]'
+        : 'anullsrc=r=44100:cl=stereo,arealtime[a]';
+}
+
+/**
+ * Canlı yayın argümanları (çalışma klasöründe: list.txt, metin dosyaları, yazı tipleri)
+ * @param {{ radio?: string }} [o]  radyo yayınının adresi (sesi bu olur)
+ */
+function liveArgs({ radio = null } = {}) {
+    const radioIn = radio ? ['-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_on_network_error', '1', '-reconnect_delay_max', '10',
+        '-thread_queue_size', '1024', '-i', radio] : [];
     return ['-hide_banner', '-v', 'error', '-nostdin',
-        '-stream_loop', '-1', '-f', 'concat', '-safe', '0', '-i', 'list.txt',
-        '-filter_complex', liveFilter(), '-map', '[v]', '-map', '[a]',
+        '-stream_loop', '-1', '-f', 'concat', '-safe', '0', '-i', 'list.txt', ...radioIn,
+        '-filter_complex', liveFilter(), '-filter_complex', audioFilter({ radio: !!radio }), '-map', '[v]', '-map', '[a]',
         '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'stillimage', '-profile:v', 'main', '-level', '4.0',
         '-pix_fmt', 'yuv420p', '-r', String(FPS), '-g', String(FPS * 2), '-keyint_min', String(FPS * 2), '-sc_threshold', '0',
         '-b:v', '2500k', '-maxrate', '3500k', '-bufsize', '7000k',
@@ -235,6 +254,7 @@ class AmbientScreen {
      *   config: { get(k: string): any },
      *   info?: () => Promise<string[]>,            bilgi satırında sırayla gösterilecekler
      *   cityPhotos?: { get(city: string): Promise<Array<{ file: string, credit: string }>> }  şehrin fotoğrafları (internetten)
+     *   feeds?: import('./AmbientFeeds').AmbientFeeds  namaz vakitleri, piyasa, maçlar, radyonun çalan şarkısı
      *   fetchJson?: (url: string) => Promise<any>,
      *   spawn?: typeof nodeSpawn, now?: () => number, logger?: object,
      *   latencySec?: number, idleMs?: number
@@ -250,6 +270,7 @@ class AmbientScreen {
         this.liveDir = this.dir('canli');
         this.state = null;       // { tvIp, startedAt, lastHit, url }
         this.weather = null;     // { city, temp, sky, hi, lo, at }
+        this.radio = null;       // { name, url } çalan radyo
         this.geo = null;         // { name, lat, lon, query }
         this.infoItems = [];
         this.infoIndex = 0;
@@ -269,6 +290,7 @@ class AmbientScreen {
             active: this.active,
             starting: !!this.starting,
             city: this.weather ? this.weather.city : null,
+            radio: this.active && this.radio ? this.radio.name : null,
             weather: this.weather ? { temp: this.weather.temp, sky: this.weather.sky } : null
         };
     }
@@ -393,10 +415,26 @@ class AmbientScreen {
         this.writeText('temp.txt', w ? `${w.temp}°` : '');
         this.writeText('sky.txt', w ? [w.sky, w.wind >= 35 ? 'Rüzgarlı' : ''].filter(Boolean).join(' · ') : '');
         this.writeText('place.txt', w ? weatherDetails(w) : '');
+        const feeds = this.feeds;
+        let prayer = '';
+        if (feeds && this.geo && w && this.config.get('ambientPrayer') !== false) { try { prayer = await feeds.prayer(this.geo); } catch (e) { prayer = ''; } }
+        this.writeText('prayer.txt', prayer);
+        let song = '';
+        if (feeds && this.radio) { try { song = await feeds.nowPlaying(this.radio.url); } catch (e) { song = ''; } }
+        this.writeText('radio.txt', this.radio ? `Radyo: ${[this.radio.name, song].filter(Boolean).join('  ·  ')}` : '');
         if (rotate) {
             if (!this.infoItems.length || this.infoIndex >= this.infoItems.length) {
                 this.infoIndex = 0;
                 try { this.infoItems = (await this.info()).filter(Boolean).slice(0, 8); } catch (e) { this.infoItems = []; }
+                // Döviz / altın, takımın maçları
+                if (feeds) {
+                    try {
+                        this.infoItems.push(...await feeds.items({
+                            market: this.config.get('ambientMarket') !== false,
+                            team: String(this.config.get('ambientTeam') || '').trim()
+                        }));
+                    } catch (e) { /* internet yok */ }
+                }
                 // Yaklaşan yağmur / kar en başta
                 if (this.weather && this.weather.upcoming) this.infoItems.unshift(this.weather.upcoming);
             }
@@ -444,10 +482,41 @@ class AmbientScreen {
         const tzSec = -new Date(nowMs).getTimezoneOffset() * 60;
         const clockOffset = nowMs / 1000 + tzSec + this.latencySec;
         fs.writeFileSync(path.join(live, 'clock.txt'), clockText(clockOffset));
+        const r = this.config.get('ambientRadio');
+        this.radio = r && r.url ? { name: String(r.name || 'Radyo'), url: String(r.url) } : null;
         this.infoItems = []; this.infoIndex = 0;
         await this.refreshTexts();
 
-        const proc = this.spawn('ffmpeg', liveArgs(), { cwd: live, windowsHide: true });
+        let { proc, ready, err } = await this.spawnLive(live);
+        // (FFmpeg radyoyu açamayınca hemen kapanır: o zaman this.proc boşalmış olur)
+        if (!ready && this.radio && (this.proc === proc || this.proc === null)) {
+            // Radyo açılamadı (istasyon kapalı / adres değişmiş): sessiz devam
+            this.logger.warn('AMBIENT', `Radyo açılamadı (${this.radio.name}); boşta ekran sessiz açılıyor. ${err()}`);
+            this.stop('radio-failed', { silent: true });
+            await Promise.race([this.exited, new Promise(res => setTimeout(res, 5000))]);
+            this.radio = null;
+            this.writeText('radio.txt', '');
+            ({ proc, ready, err } = await this.spawnLive(live));
+        }
+        if (!ready || this.proc !== proc) {
+            this.stop('failed', { silent: true });
+            throw new Error(`Boşta ekran yayını hazırlanamadı${err() ? `: ${err()}` : ''}`);
+        }
+        const url = `http://${this.tv.localIpFor(tvIp)}:${this.port}/ambient/live.m3u8`;
+        this.state = { tvIp, startedAt: this.now(), lastHit: this.now(), url };
+        await this.tv.play(tvIp, url, 'SunGate');
+        this.playback.start({ videoUrl: url, title: 'Boşta ekran', tvIp, seekable: false, duration: 0, ambient: true });
+        this.logger.success('AMBIENT', `🌙 Boşta ekran açıldı (${frames.length} kare, ${seconds} sn arayla${this.radio ? `, radyo: ${this.radio.name}` : ''})`);
+
+        clearInterval(this.timer);
+        this.timer = setInterval(() => this.tick(), 10000);
+        if (this.timer.unref) this.timer.unref();
+        return this.status();
+    }
+
+    /** Canlı yayın FFmpeg'ini başlatır ve ilk parçaları bekler */
+    async spawnLive(live) {
+        const proc = this.spawn('ffmpeg', liveArgs({ radio: this.radio && this.radio.url }), { cwd: live, windowsHide: true });
         this.proc = proc;
         this.exited = new Promise(resolve => { proc.on('close', resolve); proc.on('error', resolve); });
         let err = '';
@@ -462,20 +531,7 @@ class AmbientScreen {
 
         // TV'ye göndermeden önce ilk parçalar hazır olsun
         const ready = await this.waitForSegments(live, 2, 20000);
-        if (!ready || this.proc !== proc) {
-            this.stop('failed', { silent: true });
-            throw new Error(`Boşta ekran yayını hazırlanamadı${err ? `: ${err.trim().split('\n').pop()}` : ''}`);
-        }
-        const url = `http://${this.tv.localIpFor(tvIp)}:${this.port}/ambient/live.m3u8`;
-        this.state = { tvIp, startedAt: this.now(), lastHit: this.now(), url };
-        await this.tv.play(tvIp, url, 'SunGate');
-        this.playback.start({ videoUrl: url, title: 'Boşta ekran', tvIp, seekable: false, duration: 0, ambient: true });
-        this.logger.success('AMBIENT', `🌙 Boşta ekran açıldı (${frames.length} kare, ${seconds} sn arayla)`);
-
-        clearInterval(this.timer);
-        this.timer = setInterval(() => this.tick(), 10000);
-        if (this.timer.unref) this.timer.unref();
-        return this.status();
+        return { proc, ready: ready && this.proc === proc, err: () => (err.trim().split('\n').pop() || '') };
     }
 
     /** Önceki açılışların klasörleri (kilitli olan kalır, bir dahaki sefere silinir) */
@@ -549,4 +605,4 @@ function defaultFetchJson(url) {
         .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); });
 }
 
-module.exports = { AmbientScreen, dateLine, skyText, precipKind, weatherIcon, upcomingPrecip, weatherDetails, findFonts, composeArgs, gradientArgs, concatList, liveFilter, liveArgs, clockText };
+module.exports = { AmbientScreen, dateLine, skyText, precipKind, weatherIcon, upcomingPrecip, weatherDetails, findFonts, composeArgs, gradientArgs, concatList, liveFilter, audioFilter, liveArgs, clockText };

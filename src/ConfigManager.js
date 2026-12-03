@@ -44,7 +44,11 @@ class ConfigManager {
         ambientCity: '',         // hava durumu için şehir ('' = hava durumu gösterilmez)
         ambientAuto: false,      // bilgisayardaki film bitince boşta ekran kendiliğinden açılsın
         ambientCityPhotos: true, // şehrin fotoğrafları internetten (Wikimedia Commons) getirilsin
-        ambientSeconds: 40       // her fotoğraf kaç saniye kalsın
+        ambientSeconds: 40,      // her fotoğraf kaç saniye kalsın
+        ambientRadio: null,      // { name, url }: boşta ekranda çalan internet radyosu (null = sessiz)
+        ambientPrayer: true,     // sıradaki namaz vaktine geri sayım (Ramazan'da iftar / sahur)
+        ambientMarket: true,     // dolar, euro, gram altın
+        ambientTeam: ''          // takımın son ve sıradaki maçı ('' = gösterilmez)
     };
 
     /** Bilgisayardaki dosyanın gönderim yöntemi (boşsa FFmpeg ayarından türetilir) */
@@ -94,7 +98,8 @@ class ConfigManager {
         const pending = {};
         const VALID_KEYS = ['serverPort', 'defaultTvIp', 'defaultQuality', 'defaultEncoder', 'defaultMode', 'useFfmpeg', 'normalizeAudio', 'autoUpdateYtdlp', 'recordMaxGb', 'autoNextEpisode', 'youtubeCast',
             'localMode', 'localQuality', 'preferAudio', 'autoSubtitle', 'autoResume', 'autoSkipIntro', 'sponsorBlock', 'youtubeSubtitles', 'tvProfile', 'tmdbKey', 'libraryFolders',
-            'osKey', 'osUser', 'osPass', 'subtitleLang', 'subtitleAutoFind', 'epgUrl', 'ambientCity', 'ambientAuto', 'ambientSeconds', 'ambientCityPhotos'];
+            'osKey', 'osUser', 'osPass', 'subtitleLang', 'subtitleAutoFind', 'epgUrl', 'ambientCity', 'ambientAuto', 'ambientSeconds', 'ambientCityPhotos',
+            'ambientRadio', 'ambientPrayer', 'ambientMarket', 'ambientTeam'];
         
         for (const [key, value] of Object.entries(newConfig)) {
             if (!VALID_KEYS.includes(key)) continue; // Bilinmeyen anahtarları yok say
@@ -106,7 +111,7 @@ class ConfigManager {
                 finalValue = parseInt(value, 10);
                 if (!(finalValue >= 1 && finalValue <= 65535)) throw new Error(`Geçersiz port: ${value}`);
             }
-            if (['useFfmpeg', 'normalizeAudio', 'autoUpdateYtdlp', 'autoNextEpisode', 'youtubeCast', 'autoSubtitle', 'autoResume', 'autoSkipIntro', 'sponsorBlock', 'youtubeSubtitles', 'subtitleAutoFind', 'ambientAuto', 'ambientCityPhotos'].includes(key)) finalValue = value === true || value === 'true';
+            if (['useFfmpeg', 'normalizeAudio', 'autoUpdateYtdlp', 'autoNextEpisode', 'youtubeCast', 'autoSubtitle', 'autoResume', 'autoSkipIntro', 'sponsorBlock', 'youtubeSubtitles', 'subtitleAutoFind', 'ambientAuto', 'ambientCityPhotos', 'ambientPrayer', 'ambientMarket'].includes(key)) finalValue = value === true || value === 'true';
             if (key === 'localMode' && !['', 'direct', 'vod', 'transcode'].includes(value)) throw new Error(`Geçersiz dosya gönderim yöntemi: ${value}`);
             if (key === 'localQuality' && !['', '1080p', '720p', '480p'].includes(value)) throw new Error(`Geçersiz dosya kalitesi: ${value}`);
             if (key === 'preferAudio' && !['tr', 'original', 'default'].includes(value)) throw new Error(`Geçersiz ses tercihi: ${value}`);
@@ -147,6 +152,19 @@ class ConfigManager {
             if (key === 'ambientSeconds') {
                 finalValue = Math.round(Number(value));
                 if (!(finalValue >= 10 && finalValue <= 600)) throw new Error('Fotoğraf süresi 10 ile 600 saniye arasında olmalı.');
+            }
+            if (key === 'ambientRadio') {
+                if (!value || !value.url) finalValue = null;
+                else {
+                    const name = String(value.name || '').trim().slice(0, 100) || 'Radyo';
+                    const url = String(value.url).trim();
+                    if (!/^https?:\/\/\S+$/i.test(url) || url.length > 500 || /[\r\n<>]/.test(name)) throw new Error('Radyo adresi geçersiz.');
+                    finalValue = { name, url };
+                }
+            }
+            if (key === 'ambientTeam') {
+                finalValue = String(value || '').trim();
+                if (finalValue.length > 60 || /[\r\n<>]/.test(finalValue)) throw new Error('Takım adı geçersiz.');
             }
             if (key === 'tvProfile') finalValue = require('./DeviceProfile').normalize(value);
             if (key === 'subtitleLang' && !['tr', 'en', 'tr,en', 'en,tr'].includes(value)) throw new Error(`Geçersiz altyazı dili: ${value}`);

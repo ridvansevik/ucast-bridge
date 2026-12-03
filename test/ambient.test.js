@@ -8,7 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { EventEmitter } = require('events');
-const { AmbientScreen, dateLine, skyText, weatherIcon, upcomingPrecip, weatherDetails, concatList, liveFilter, liveArgs, clockText, findFonts, composeArgs } = require('../src/AmbientScreen');
+const { AmbientScreen, dateLine, skyText, weatherIcon, upcomingPrecip, weatherDetails, concatList, liveFilter, audioFilter, liveArgs, clockText, findFonts, composeArgs } = require('../src/AmbientScreen');
 const { PlaybackService } = require('../src/services/PlaybackService');
 
 test('tarih ve hava durumu Türkçe', () => {
@@ -32,8 +32,14 @@ test('FFmpeg listesi: tırnaklı yol kaçırılır, son kare tekrar edilir', () 
 test('canlı yayın: gerçek zamanlı, yazılar göreli dosyalardan, saat FFmpeg zamanından', () => {
     const f = liveFilter();
     assert.match(f, /realtime/);
-    assert.match(f, /arealtime\[a\]$/);
-    for (const name of ['clock.txt', 'date.txt', 'icon.txt', 'temp.txt', 'sky.txt', 'place.txt', 'info.txt', 'f_light.ttf', 'f_symbol.ttf']) assert.ok(f.includes(name), name);
+    assert.match(f, /\[v\]$/);
+    assert.match(audioFilter(), /^anullsrc.*arealtime\[a\]$/);
+    assert.match(audioFilter({ radio: true }), /^\[1:a\].*amix.*arealtime\[a\]$/);
+    assert.ok(!f.includes('arealtime'), 'ses ayrı grafikte: realtime ile arealtime birbirini bekletmesin');
+    const ra = liveArgs({ radio: 'http://radyo.example/yayin' });
+    assert.strictEqual(ra.filter(x => x === '-filter_complex').length, 2);
+    assert.strictEqual(ra[ra.indexOf('http://radyo.example/yayin') - 1], '-i');
+    for (const name of ['clock.txt', 'date.txt', 'prayer.txt', 'radio.txt', 'icon.txt', 'temp.txt', 'sky.txt', 'place.txt', 'info.txt', 'f_light.ttf', 'f_symbol.ttf']) assert.ok(f.includes(name), name);
     assert.ok(!/[A-Z]:[\\/]/.test(f), 'filtrede sürücü harfli yol olmamalı');
     const a = liveArgs();
     assert.ok(!a.includes('-re'), '-re resim listesini yavaşlatmıyor; realtime kullanılır');
@@ -73,7 +79,7 @@ function fakeFfmpeg(calls) {
     };
 }
 
-function setup(t, { photos = [], city = 'İzmir', fetchJson, cityPhotos, cityOn } = {}) {
+function setup(t, { photos = [], city = 'İzmir', fetchJson, cityPhotos, cityOn, conf = {}, feeds, spawn } = {}) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sg-bosta-'));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     const calls = [], played = [], killed = [];
@@ -84,13 +90,14 @@ function setup(t, { photos = [], city = 'İzmir', fetchJson, cityPhotos, cityOn 
         photos: () => photos,
         tv: { play: async (ip, url) => { played.push({ ip, url }); }, localIpFor: () => '192.168.1.10' },
         playback, port: 3999,
-        config: { get: (k) => ({ ambientCity: city, ambientSeconds: 30, ambientCityPhotos: cityOn })[k] },
+        config: { get: (k) => ({ ambientCity: city, ambientSeconds: 30, ambientCityPhotos: cityOn, ...conf })[k] },
+        feeds,
         cityPhotos,
         info: async () => ['Yeni bölüm: Dizi 2. sezon 3. bölüm'],
         fetchJson: fetchJson || (async (url) => url.includes('geocoding')
             ? { results: [{ name: 'İzmir', latitude: 38.4, longitude: 27.1 }] }
             : { current: { temperature_2m: 18.6, weather_code: 2 }, daily: { temperature_2m_max: [21.2], temperature_2m_min: [11.7] } }),
-        spawn: fakeFfmpeg(calls),
+        spawn: spawn ? spawn(fakeFfmpeg(calls), calls) : fakeFfmpeg(calls),
         // Gerçekteki gibi: süreç biraz sonra kapanır
         kill: (proc) => { killed.push(proc.pid); setTimeout(() => proc.emit('close', null), 20); },
         now: () => now,
@@ -247,4 +254,49 @@ test('yağmurlu hava ekranda büyük yazılır, rüzgar ve yaklaşan yağış ek
     if (amb.hasSymbols) assert.strictEqual(live('icon.txt'), '☁');
     await amb.refreshTexts();
     assert.strictEqual(live('info.txt'), 'Yeni bölüm: Dizi 2. sezon 3. bölüm', 'sonra diğer bilgiler');
+});
+
+test('radyo, namaz vakti, döviz ve maç ekrana yazılır; radyo açılamazsa sessiz açılır', async (t) => {
+    const feeds = {
+        prayer: async () => 'Akşam ezanına 1 sa 12 dk · 17:56',
+        nowPlaying: async () => 'Sezen Aksu - Gülümse',
+        items: async (o) => [o.market ? 'Dolar 50,86 ₺' : '', o.team ? `Takım: ${o.team}` : ''].filter(Boolean)
+    };
+    const RADIO = 'http://radyo.example/yayin';
+    // Radyolu ilk deneme açılamıyor (istasyon kapalı): FFmpeg hemen kapanır
+    const spawn = (fake) => (cmd, args, opts) => {
+        if (args[args.length - 1] === 'live.m3u8' && args.includes(RADIO)) {
+            const p = new EventEmitter(); p.stderr = new EventEmitter(); p.pid = 99;
+            setImmediate(() => { p.stderr.emit('data', 'Server returned 404 Not Found'); p.emit('close', 1); });
+            return p;
+        }
+        return fake(cmd, args, opts);
+    };
+    const { amb, calls } = setup(t, { feeds, spawn, conf: { ambientRadio: { name: 'Süper FM', url: RADIO }, ambientTeam: 'Galatasaray' } });
+    const live = (n) => fs.readFileSync(path.join(amb.liveDir, n), 'utf8');
+    await amb.refreshWeather();
+    const st = await amb.start('192.168.1.52');
+    assert.strictEqual(st.active, true);
+    assert.strictEqual(st.radio, null, 'radyosuz açıldı');
+    const lives = calls.filter(isLive);
+    assert.strictEqual(lives.length, 1, 'ikinci deneme radyosuz');
+    assert.ok(!lives[0].args.includes(RADIO));
+    assert.strictEqual(live('radio.txt'), ' ');
+    assert.strictEqual(live('prayer.txt'), 'Akşam ezanına 1 sa 12 dk · 17:56');
+    // Bilgi satırı: önce sunucunun bilgileri, sonra döviz ve maç
+    const seen = [live('info.txt')];
+    for (let i = 0; i < 3; i++) { await amb.refreshTexts(); seen.push(live('info.txt')); }
+    assert.deepStrictEqual(seen.slice(0, 3), ['Yeni bölüm: Dizi 2. sezon 3. bölüm', 'Dolar 50,86 ₺', 'Takım: Galatasaray']);
+});
+
+test('radyo çalışınca adı ve çalan şarkı yazılır; ses radyodan gelir', async (t) => {
+    const feeds = { prayer: async () => '', nowPlaying: async () => 'Sezen Aksu - Gülümse', items: async () => [] };
+    const { amb, calls } = setup(t, { feeds, conf: { ambientRadio: { name: 'Süper FM', url: 'http://radyo.example/yayin' }, ambientPrayer: false, ambientMarket: false } });
+    const st = await amb.start('192.168.1.52');
+    assert.strictEqual(st.radio, 'Süper FM');
+    const args = calls.find(isLive).args;
+    assert.ok(args.includes('http://radyo.example/yayin'));
+    assert.match(args[args.lastIndexOf('-filter_complex') + 1], /amix/);
+    assert.strictEqual(fs.readFileSync(path.join(amb.liveDir, 'radio.txt'), 'utf8'), 'Radyo: Süper FM  ·  Sezen Aksu - Gülümse');
+    assert.strictEqual(fs.readFileSync(path.join(amb.liveDir, 'prayer.txt'), 'utf8'), ' ', 'namaz vakti kapalı');
 });
