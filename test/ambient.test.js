@@ -88,7 +88,8 @@ function setup(t, { photos = [], city = 'İzmir', fetchJson } = {}) {
             ? { results: [{ name: 'İzmir', latitude: 38.4, longitude: 27.1 }] }
             : { current: { temperature_2m: 18.6, weather_code: 2 }, daily: { temperature_2m_max: [21.2], temperature_2m_min: [11.7] } }),
         spawn: fakeFfmpeg(calls),
-        kill: (proc) => { killed.push(proc.pid); },
+        // Gerçekteki gibi: süreç biraz sonra kapanır
+        kill: (proc) => { killed.push(proc.pid); setTimeout(() => proc.emit('close', null), 20); },
         now: () => now,
         logger: { info() { }, warn() { }, success() { } }
     });
@@ -104,7 +105,7 @@ test('boşta ekran açılır: TV yayını alır, oynatma "Boşta ekran" olur, ya
     assert.strictEqual(playback.current.ambient, true);
     assert.strictEqual(playback.current.title, 'Boşta ekran');
     assert.strictEqual(playback.current.seekable, false);
-    const live = (n) => fs.readFileSync(path.join(dir, 'canli', n), 'utf8');
+    const live = (n) => fs.readFileSync(path.join(amb.liveDir, n), 'utf8');
     assert.strictEqual(live('temp.txt'), '19°');
     assert.strictEqual(live('sky.txt'), 'İzmir  ·  Parçalı bulutlu  ·  21° / 12°');
     assert.strictEqual(live('info.txt'), 'Yeni bölüm: Dizi 2. sezon 3. bölüm');
@@ -113,7 +114,8 @@ test('boşta ekran açılır: TV yayını alır, oynatma "Boşta ekran" olur, ya
     assert.strictEqual(calls.filter(c => !c.opts.cwd).length, 12);
     assert.strictEqual(calls.filter(c => c.opts.cwd).length, 1);
     assert.strictEqual(live('list.txt').match(/^file /gm).length, 7);
-    assert.strictEqual(amb.file('live.m3u8'), path.join(dir, 'canli', 'live.m3u8'));
+    assert.strictEqual(amb.file('live.m3u8'), path.join(amb.liveDir, 'live.m3u8'));
+    assert.strictEqual(path.dirname(amb.liveDir), dir);
     assert.strictEqual(amb.file('../config.json'), null);
     assert.strictEqual(amb.file('list.txt'), null);
 });
@@ -148,11 +150,30 @@ test('fotoğraflar bir kez hazırlanır (önbellek); hava durumu alınamazsa bo�
     const src = fs.mkdtempSync(path.join(os.tmpdir(), 'sg-foto-'));
     t.after(() => fs.rmSync(src, { recursive: true, force: true }));
     const photos = ['a.jpg', 'b.png'].map(n => { const p = path.join(src, n); fs.writeFileSync(p, n); return p; });
-    const { dir, amb, calls } = setup(t, { photos, fetchJson: async () => { throw new Error('internet yok'); } });
+    const { amb, calls, advance } = setup(t, { photos, fetchJson: async () => { throw new Error('internet yok'); } });
     await amb.start('192.168.1.52');
     assert.strictEqual(calls.filter(c => !c.opts.cwd).length, 2);
-    assert.strictEqual(fs.readFileSync(path.join(dir, 'canli', 'temp.txt'), 'utf8'), ' ');
-    assert.match(fs.readFileSync(path.join(dir, 'canli', 'list.txt'), 'utf8'), /duration 30/);
+    assert.strictEqual(fs.readFileSync(path.join(amb.liveDir, 'temp.txt'), 'utf8'), ' ');
+    assert.match(fs.readFileSync(path.join(amb.liveDir, 'list.txt'), 'utf8'), /duration 30/);
+    advance(1000);
     await amb.start('192.168.1.52');
     assert.strictEqual(calls.filter(c => !c.opts.cwd).length, 2, 'ikinci açılışta yeniden hazırlanmaz');
+});
+
+test('açıkken yeniden başlatılınca eski FFmpeg kapanması beklenir; yeni klasör kullanılır, eskisi silinir', async (t) => {
+    const { dir, amb, playback, killed, calls, advance } = setup(t);
+    await amb.start('192.168.1.52');
+    const first = amb.liveDir;
+    // Eski klasör kilitli kalsa bile (Windows) yenisi açılabilsin: kilitli klasör sahte olarak bırakılır
+    fs.mkdirSync(path.join(dir, 'canli'), { recursive: true });
+    advance(1000);
+    const st = await amb.start('192.168.1.52');
+    assert.strictEqual(st.active, true);
+    assert.strictEqual(st.starting, false);
+    assert.strictEqual(killed.length, 1, 'eski yayın kapatıldı');
+    assert.notStrictEqual(amb.liveDir, first);
+    assert.ok(!fs.existsSync(first), 'eski klasör silindi');
+    assert.ok(!fs.existsSync(path.join(dir, 'canli')), 'eski sürümün klasörü de silindi');
+    assert.strictEqual(calls.filter(c => c.opts.cwd).length, 2);
+    assert.strictEqual(playback.current.ambient, true);
 });

@@ -176,6 +176,8 @@ class AmbientScreen {
             info: async () => [], fetchJson: defaultFetchJson, kill: killTree
         }, deps);
         this.proc = null;
+        this.exited = Promise.resolve(); // son FFmpeg'in kapanması (yeniden başlatmada beklenir)
+        this.liveDir = this.dir('canli');
         this.state = null;       // { tvIp, startedAt, lastHit, url }
         this.weather = null;     // { city, temp, sky, hi, lo, at }
         this.geo = null;         // { name, lat, lon, query }
@@ -241,7 +243,7 @@ class AmbientScreen {
 
     /** Metin dosyası: önce geçici dosyaya yazıp taşı (FFmpeg yarım dosya okumasın) */
     writeText(name, text) {
-        const f = this.dir('canli', name);
+        const f = path.join(this.liveDir, name);
         const tmp = f + '.tmp';
         try {
             fs.writeFileSync(tmp, text && text.trim() ? text : ' ');
@@ -308,11 +310,15 @@ class AmbientScreen {
 
     async _start(tvIp) {
         this.stop('restart', { silent: true });
+        // Eski FFmpeg tamamen kapansın (Windows'ta çalışan sürecin klasörü silinemez / kilitli kalır)
+        await Promise.race([this.exited, new Promise(r => setTimeout(r, 5000))]);
         const fonts = findFonts();
         if (!fonts) throw Object.assign(new Error('Ekran yazıları için yazı tipi bulunamadı.'), { code: 'NO_FONT' });
-        const live = this.dir('canli');
-        fs.rmSync(live, { recursive: true, force: true });
+        // Her açılış kendi klasöründe: eskisi hâlâ kilitliyse bile yenisi açılır; eskiler fırsat buldukça silinir
+        const live = this.dir(`canli-${this.now()}`);
+        this.cleanupOld(live);
         fs.mkdirSync(live, { recursive: true });
+        this.liveDir = live;
         fs.copyFileSync(fonts.light, path.join(live, 'f_light.ttf'));
         fs.copyFileSync(fonts.regular, path.join(live, 'f_regular.ttf'));
         fs.copyFileSync(fonts.bold, path.join(live, 'f_bold.ttf'));
@@ -334,6 +340,7 @@ class AmbientScreen {
 
         const proc = this.spawn('ffmpeg', liveArgs(), { cwd: live, windowsHide: true });
         this.proc = proc;
+        this.exited = new Promise(resolve => { proc.on('close', resolve); proc.on('error', resolve); });
         let err = '';
         proc.stderr && proc.stderr.on('data', (c) => { err = (err + c).slice(-800); });
         proc.on('error', (e) => { this.logger.warn('AMBIENT', `FFmpeg başlatılamadı: ${e.message}`); });
@@ -360,6 +367,17 @@ class AmbientScreen {
         this.timer = setInterval(() => this.tick(), 10000);
         if (this.timer.unref) this.timer.unref();
         return this.status();
+    }
+
+    /** Önceki açılışların klasörleri (kilitli olan kalır, bir dahaki sefere silinir) */
+    cleanupOld(keep) {
+        let names = [];
+        try { names = fs.readdirSync(this.workDir); } catch (e) { return; }
+        for (const n of names) {
+            const p = this.dir(n);
+            if (p === keep || !/^canli(-\d+)?$/.test(n)) continue;
+            try { fs.rmSync(p, { recursive: true, force: true }); } catch (e) { /* hâlâ kullanımda */ }
+        }
     }
 
     waitForSegments(dir, n, timeoutMs) {
@@ -412,7 +430,7 @@ class AmbientScreen {
     file(name) {
         const base = path.basename(String(name));
         if (base !== 'live.m3u8' && !/^seg_\d+\.ts$/.test(base)) return null;
-        const f = this.dir('canli', base);
+        const f = path.join(this.liveDir, base);
         return this.active && fs.existsSync(f) ? f : null;
     }
 }
