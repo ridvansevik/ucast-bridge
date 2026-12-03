@@ -361,14 +361,16 @@ class AmbientScreen {
      *   - geçici dosyaya yazıp taşımak: o anda açmaya çalışan FFmpeg "Permission denied" (-13) alır;
      *   - üstüne yazmak: dosya bir an boş kalır, FFmpeg boş dosyayı okuyamaz (-1).
      * Bu yüzden dosya hep aynı boyda (TEXT_BYTES) tutulur ve yerinde güncellenir: hiç silinmez, hiç
-     * boşalmaz. Yazının sonu satır sonlarıyla doldurulur (genişliği değiştirmez). Değişmeyen yazı yeniden yazılmaz.
+     * boşalmaz. Yazının sonu sıfır baytla doldurulur: FFmpeg yazıyı ilk sıfırda bitmiş sayar. (Satır sonuyla
+     * doldurmak her karede yüzlerce boş satır dizdirip yayını yarı hıza düşürüyordu: radyo takılıp geri sarıyordu.)
+     * Değişmeyen yazı yeniden yazılmaz.
      */
     writeText(name, text) {
         const f = path.join(this.liveDir, name);
         const body = text && text.trim() ? String(text).slice(0, 160) : ' ';
         if (!this.written) this.written = new Map();
         if (this.written.get(f) === body) return;
-        const buf = Buffer.alloc(TEXT_BYTES, 0x0a);
+        const buf = Buffer.alloc(TEXT_BYTES, 0);
         Buffer.from(body).copy(buf, 0, 0, TEXT_BYTES - 1);
         try {
             if (!fs.existsSync(f)) fs.writeFileSync(f, buf);

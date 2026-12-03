@@ -58,8 +58,8 @@ test('yazı tipi: Windows\'ta Segoe UI, yoksa Arial; hiçbiri yoksa null', () =>
     assert.strictEqual(findFonts(() => false, 'linux'), null);
 });
 
-/** Ekran yazısı dosyası: sabit boydadır, sonu satır sonlarıyla doldurulur */
-const readText = (f) => fs.readFileSync(f, 'utf8').replace(/\n+$/, '');
+/** Ekran yazısı dosyası: sabit boydadır, sonu sıfır baytla doldurulur (FFmpeg yazıyı ilk sıfırda bitirir) */
+const readText = (f) => fs.readFileSync(f, 'utf8').replace(/\0+$/, '');
 
 const isLive = (c) => c.args[c.args.length - 1] === 'live.m3u8';
 
@@ -316,5 +316,7 @@ test('ekran yazıları yerinde güncellenir: dosya hep aynı boyda, hiç silinme
     assert.strictEqual(readText(f), 'ğ'.repeat(160));
     amb.writeText('info.txt', '');
     assert.strictEqual(readText(f), ' ', 'boş yazı yerine boşluk');
+    // Dolgu satır sonu olmamalı: FFmpeg her karede yüzlerce boş satır dizip yayını yarı hıza düşürüyordu
+    assert.ok(!fs.readFileSync(f).includes(10), 'dosyada satır sonu yok');
     assert.deepStrictEqual(fs.readdirSync(amb.liveDir).filter(n => n.endsWith('.tmp')), []);
 });
