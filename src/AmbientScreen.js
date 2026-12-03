@@ -84,8 +84,13 @@ function findFonts(exists = fs.existsSync, platform = process.platform) {
 /**
  * Bir fotoğrafı ekran karesine çeviren FFmpeg argümanları: bulanık dolgu, fotoğrafın tamamı ortada,
  * altta saat / hava için, üstte bilgi satırı için koyu geçiş.
+ * @param {string} [creditFile]  internetten gelen fotoğrafın künyesi (ad · fotoğrafçı · lisans): en altta
+ *   ortada küçük yazılır. Çalışma klasörüne göre göreli ad; yanında f_regular.ttf olmalı.
  */
-function composeArgs(input, output) {
+function composeArgs(input, output, creditFile = null) {
+    const credit = creditFile
+        ? `,drawtext=fontfile=f_regular.ttf:textfile=${creditFile}:fontsize=22:fontcolor=white@0.6:x=(w-tw)/2:y=h-44:shadowcolor=black@0.5:shadowx=0:shadowy=2`
+        : '';
     const graph = [
         `[0:v]split[a][b]`,
         `[a]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},gblur=sigma=40,eq=brightness=-0.10:saturation=1.15[bg]`,
@@ -94,7 +99,7 @@ function composeArgs(input, output) {
         `color=c=black:s=${W}x600:d=1,format=rgba,geq=r=0:g=0:b=0:a='215*(Y/H)*(Y/H)'[bot]`,
         `color=c=black:s=${W}x220:d=1,format=rgba,geq=r=0:g=0:b=0:a='120*(1-Y/H)*(1-Y/H)'[top]`,
         `[c][bot]overlay=0:H-h[c2]`,
-        `[c2][top]overlay=0:0,format=yuvj420p[out]`
+        `[c2][top]overlay=0:0${credit},format=yuvj420p[out]`
     ].join(';');
     return ['-hide_banner', '-v', 'error', '-nostdin', '-y', '-i', input,
         '-filter_complex', graph, '-map', '[out]', '-frames:v', '1', '-q:v', '3', output];
@@ -165,6 +170,7 @@ class AmbientScreen {
      *   port: number,
      *   config: { get(k: string): any },
      *   info?: () => Promise<string[]>,            bilgi satırında sırayla gösterilecekler
+     *   cityPhotos?: { get(city: string): Promise<Array<{ file: string, credit: string }>> }  şehrin fotoğrafları (internetten)
      *   fetchJson?: (url: string) => Promise<any>,
      *   spawn?: typeof nodeSpawn, now?: () => number, logger?: object,
      *   latencySec?: number, idleMs?: number
@@ -203,19 +209,39 @@ class AmbientScreen {
         };
     }
 
-    /** Kare dosyaları: fotoğraflar (önbellekten) yoksa renk geçişleri */
-    async frames() {
+    /** Gösterilecek fotoğraflar: telefondan gönderilenler + (açıksa) şehrin internetten gelen fotoğrafları */
+    async sources() {
+        const own = (this.photos() || []).slice(0, 40).map(file => ({ file, credit: null }));
+        const city = String(this.config.get('ambientCity') || '').trim();
+        let web = [];
+        if (city && this.cityPhotos && this.config.get('ambientCityPhotos') !== false) {
+            try { web = await this.cityPhotos.get(city); } catch (e) { web = []; }
+        }
+        return own.concat(web).slice(0, 60);
+    }
+
+    /**
+     * Kare dosyaları: fotoğraflar (önbellekten) yoksa renk geçişleri
+     * @param {{ regular?: string }} [fonts]  künye yazısı için yazı tipi
+     */
+    async frames(fonts = null) {
         const framesDir = this.dir('kareler');
         fs.mkdirSync(framesDir, { recursive: true });
-        const photos = (this.photos() || []).slice(0, 40);
+        const fontCopy = path.join(framesDir, 'f_regular.ttf');
+        if (fonts && fonts.regular && !fs.existsSync(fontCopy)) { try { fs.copyFileSync(fonts.regular, fontCopy); } catch (e) { /* künyesiz */ } }
         const out = [];
-        for (const p of photos) {
+        for (const { file: p, credit } of await this.sources()) {
             let st;
             try { st = fs.statSync(p); } catch (e) { continue; }
-            const key = crypto.createHash('md5').update(`${p}|${st.size}|${st.mtimeMs}`).digest('hex').slice(0, 16);
+            const key = crypto.createHash('md5').update(`${p}|${st.size}|${st.mtimeMs}|${credit || ''}`).digest('hex').slice(0, 16);
             const f = path.join(framesDir, `${key}.jpg`);
             if (!fs.existsSync(f)) {
-                try { await this.run(composeArgs(p, f)); } catch (e) { this.logger.warn('AMBIENT', `Fotoğraf hazırlanamadı (${path.basename(p)}): ${e.message}`); continue; }
+                let creditFile = null;
+                if (credit && fs.existsSync(fontCopy)) {
+                    creditFile = `${key}.txt`;
+                    fs.writeFileSync(path.join(framesDir, creditFile), credit);
+                }
+                try { await this.run(composeArgs(p, f, creditFile), { cwd: framesDir }); } catch (e) { this.logger.warn('AMBIENT', `Fotoğraf hazırlanamadı (${path.basename(p)}): ${e.message}`); continue; }
             }
             out.push(f);
         }
@@ -231,9 +257,9 @@ class AmbientScreen {
     }
 
     /** Kısa FFmpeg işi (kare hazırlama) */
-    run(args) {
+    run(args, { cwd } = {}) {
         return new Promise((resolve, reject) => {
-            const p = this.spawn('ffmpeg', args, { windowsHide: true });
+            const p = this.spawn('ffmpeg', args, cwd ? { cwd, windowsHide: true } : { windowsHide: true });
             let err = '';
             p.stderr && p.stderr.on('data', (c) => { err = (err + c).slice(-600); });
             p.on('error', reject);
@@ -323,7 +349,7 @@ class AmbientScreen {
         fs.copyFileSync(fonts.regular, path.join(live, 'f_regular.ttf'));
         fs.copyFileSync(fonts.bold, path.join(live, 'f_bold.ttf'));
 
-        const frames = await this.frames();
+        const frames = await this.frames(fonts);
         if (!frames.length) throw new Error('Ekran kareleri hazırlanamadı (FFmpeg çalışıyor mu?).');
         // Fotoğraflar karışık sırayla
         for (let i = frames.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [frames[i], frames[j]] = [frames[j], frames[i]]; }

@@ -4603,6 +4603,7 @@
       $('#ambient-seconds').value = String(this.data.ambientSeconds || 40);
       if (!$('#ambient-seconds').value) $('#ambient-seconds').value = '40';
       $('#ambient-auto').checked = this.data.ambientAuto === true;
+      $('#ambient-city-photos').checked = this.data.ambientCityPhotos !== false;
       EpgUI.renderStatus();
       setStatus($('#os-check-status'), null);
       setStatus($('#settings-status'), null);
@@ -4715,6 +4716,7 @@
         ambientCity: $('#ambient-city').value.trim(),
         ambientSeconds: Number($('#ambient-seconds').value) || 40,
         ambientAuto: $('#ambient-auto').checked,
+        ambientCityPhotos: $('#ambient-city-photos').checked,
         ...this.osPayload()
       };
       const restore = busy($('#btn-save-settings'), 'Kaydediliyor…');

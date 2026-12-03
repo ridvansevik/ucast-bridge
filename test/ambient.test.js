@@ -52,6 +52,8 @@ test('yazı tipi: Windows\'ta Segoe UI, yoksa Arial; hiçbiri yoksa null', () =>
     assert.strictEqual(findFonts(() => false, 'linux'), null);
 });
 
+const isLive = (c) => c.args[c.args.length - 1] === 'live.m3u8';
+
 /** Sahte FFmpeg: kare işinde çıktı dosyasını yazar; canlı yayında çalışma klasörüne liste yazar */
 function fakeFfmpeg(calls) {
     return (cmd, args, opts = {}) => {
@@ -60,7 +62,7 @@ function fakeFfmpeg(calls) {
         p.pid = 1000 + calls.length;
         p.exitCode = null;
         calls.push({ args, opts, proc: p });
-        if (opts.cwd) {
+        if (args[args.length - 1] === 'live.m3u8') {
             fs.writeFileSync(path.join(opts.cwd, 'live.m3u8'), '#EXTM3U\n#EXTINF:2,\nseg_00000.ts\n#EXTINF:2,\nseg_00001.ts\n');
             fs.writeFileSync(path.join(opts.cwd, 'seg_00000.ts'), 'x');
         } else {
@@ -71,7 +73,7 @@ function fakeFfmpeg(calls) {
     };
 }
 
-function setup(t, { photos = [], city = 'İzmir', fetchJson } = {}) {
+function setup(t, { photos = [], city = 'İzmir', fetchJson, cityPhotos, cityOn } = {}) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sg-bosta-'));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     const calls = [], played = [], killed = [];
@@ -82,7 +84,8 @@ function setup(t, { photos = [], city = 'İzmir', fetchJson } = {}) {
         photos: () => photos,
         tv: { play: async (ip, url) => { played.push({ ip, url }); }, localIpFor: () => '192.168.1.10' },
         playback, port: 3999,
-        config: { get: (k) => ({ ambientCity: city, ambientSeconds: 30 })[k] },
+        config: { get: (k) => ({ ambientCity: city, ambientSeconds: 30, ambientCityPhotos: cityOn })[k] },
+        cityPhotos,
         info: async () => ['Yeni bölüm: Dizi 2. sezon 3. bölüm'],
         fetchJson: fetchJson || (async (url) => url.includes('geocoding')
             ? { results: [{ name: 'İzmir', latitude: 38.4, longitude: 27.1 }] }
@@ -111,8 +114,8 @@ test('boşta ekran açılır: TV yayını alır, oynatma "Boşta ekran" olur, ya
     assert.strictEqual(live('info.txt'), 'Yeni bölüm: Dizi 2. sezon 3. bölüm');
     assert.match(live('clock.txt'), /^%\{pts:gmtime:\d+:%H\\:%M\}$/);
     // Fotoğraf yok: 6 renk geçişi (her biri 2 iş: ham + yerleştirme) + canlı yayın
-    assert.strictEqual(calls.filter(c => !c.opts.cwd).length, 12);
-    assert.strictEqual(calls.filter(c => c.opts.cwd).length, 1);
+    assert.strictEqual(calls.filter(c => !isLive(c)).length, 12);
+    assert.strictEqual(calls.filter(isLive).length, 1);
     assert.strictEqual(live('list.txt').match(/^file /gm).length, 7);
     assert.strictEqual(amb.file('live.m3u8'), path.join(amb.liveDir, 'live.m3u8'));
     assert.strictEqual(path.dirname(amb.liveDir), dir);
@@ -152,12 +155,12 @@ test('fotoğraflar bir kez hazırlanır (önbellek); hava durumu alınamazsa bo�
     const photos = ['a.jpg', 'b.png'].map(n => { const p = path.join(src, n); fs.writeFileSync(p, n); return p; });
     const { amb, calls, advance } = setup(t, { photos, fetchJson: async () => { throw new Error('internet yok'); } });
     await amb.start('192.168.1.52');
-    assert.strictEqual(calls.filter(c => !c.opts.cwd).length, 2);
+    assert.strictEqual(calls.filter(c => !isLive(c)).length, 2);
     assert.strictEqual(fs.readFileSync(path.join(amb.liveDir, 'temp.txt'), 'utf8'), ' ');
     assert.match(fs.readFileSync(path.join(amb.liveDir, 'list.txt'), 'utf8'), /duration 30/);
     advance(1000);
     await amb.start('192.168.1.52');
-    assert.strictEqual(calls.filter(c => !c.opts.cwd).length, 2, 'ikinci açılışta yeniden hazırlanmaz');
+    assert.strictEqual(calls.filter(c => !isLive(c)).length, 2, 'ikinci açılışta yeniden hazırlanmaz');
 });
 
 test('açıkken yeniden başlatılınca eski FFmpeg kapanması beklenir; yeni klasör kullanılır, eskisi silinir', async (t) => {
@@ -174,6 +177,31 @@ test('açıkken yeniden başlatılınca eski FFmpeg kapanması beklenir; yeni kl
     assert.notStrictEqual(amb.liveDir, first);
     assert.ok(!fs.existsSync(first), 'eski klasör silindi');
     assert.ok(!fs.existsSync(path.join(dir, 'canli')), 'eski sürümün klasörü de silindi');
-    assert.strictEqual(calls.filter(c => c.opts.cwd).length, 2);
+    assert.strictEqual(calls.filter(isLive).length, 2);
     assert.strictEqual(playback.current.ambient, true);
+});
+
+test('şehrin fotoğrafları: kendi fotoğraflarınla karışır, künyesi kareye yazılır; kapatılınca kullanılmaz', async (t) => {
+    const src = fs.mkdtempSync(path.join(os.tmpdir(), 'sg-sehir-'));
+    t.after(() => fs.rmSync(src, { recursive: true, force: true }));
+    const mine = path.join(src, 'benim.jpg'), web = path.join(src, 'kopru.jpg');
+    fs.writeFileSync(mine, 'a'); fs.writeFileSync(web, 'b');
+    const asked = [];
+    const cityPhotos = { get: async (c) => { asked.push(c); return [{ file: web, credit: 'Köprü  ·  Foto: Ayşe  ·  CC BY-SA 4.0  ·  Wikimedia Commons' }]; } };
+    const { amb, calls } = setup(t, { photos: [mine], city: 'Çanakkale', cityPhotos });
+    await amb.start('192.168.1.52');
+    assert.deepStrictEqual(asked, ['Çanakkale']);
+    const compose = calls.filter(c => !isLive(c));
+    assert.strictEqual(compose.length, 2);
+    const withCredit = compose.find(c => c.args.includes(web));
+    const graph = withCredit.args[withCredit.args.indexOf('-filter_complex') + 1];
+    assert.match(graph, /drawtext=fontfile=f_regular\.ttf:textfile=[0-9a-f]+\.txt/);
+    const creditFile = path.join(withCredit.opts.cwd, /textfile=([0-9a-f]+\.txt)/.exec(graph)[1]);
+    assert.strictEqual(fs.readFileSync(creditFile, 'utf8'), 'Köprü  ·  Foto: Ayşe  ·  CC BY-SA 4.0  ·  Wikimedia Commons');
+    const own = compose.find(c => c.args.includes(mine));
+    assert.ok(!/drawtext/.test(own.args[own.args.indexOf('-filter_complex') + 1]), 'kendi fotoğrafına künye yazılmaz');
+
+    const off = setup(t, { photos: [mine], city: 'Çanakkale', cityPhotos, cityOn: false });
+    await off.amb.start('192.168.1.52');
+    assert.strictEqual(asked.length, 1, 'kapalıyken internete gidilmez');
 });

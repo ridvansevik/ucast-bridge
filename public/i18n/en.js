@@ -1841,6 +1841,11 @@
   "Boşta ekran kapatıldı.": "Ambient screen closed.",
   "Şehir adı geçersiz.": "Invalid city name.",
   "Fotoğraf süresi 10 ile 600 saniye arasında olmalı.": "Photo duration must be between 10 and 600 seconds.",
+  "Şehrin fotoğraflarını da göster": "Also show photos of the city",
+  "Yazdığın şehrin manzara fotoğrafları internetten (Wikimedia Commons, özgür lisanslı) bir kez indirilir; senin fotoğraflarınla karışık döner. Fotoğrafçının adı ekranın altında küçük yazılır.": "Scenic photos of your city are downloaded once from the internet (Wikimedia Commons, freely licensed) and shown mixed with your own. The photographer's name appears in small print at the bottom.",
+  "Şehir fotoğrafları alınamadı ({0}): {1}": "Couldn't get city photos ({0}): {1}",
+  "\"{0}\" için uygun fotoğraf bulunamadı.": "No suitable photos found for \"{0}\".",
+  "\"{0}\" için {1} fotoğraf alındı (Wikimedia Commons).": "Got {1} photos for \"{0}\" (Wikimedia Commons).",
 };
   if (typeof module === 'object' && module.exports) module.exports = EN;
   else root.SUNGATE_I18N_EN = EN;

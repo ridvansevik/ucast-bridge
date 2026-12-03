@@ -260,6 +260,7 @@ const { EpgRoutes } = require('./src/routes/EpgRoutes');
 const { StatsRoutes } = require('./src/routes/StatsRoutes');
 const { SleepService } = require('./src/services/SleepService');
 const { AmbientScreen } = require('./src/AmbientScreen');
+const { CityPhotos } = require('./src/CityPhotos');
 const { FavoritesRoutes } = require('./src/routes/FavoritesRoutes');
 const { ScheduleRoutes } = require('./src/routes/ScheduleRoutes');
 const { CatalogRoutes } = require('./src/routes/CatalogRoutes');
@@ -488,6 +489,8 @@ app.post('/api/settings', (req, res) => {
         if (newSettings.osUser === '') newSettings.osPass = '';
         else if (newSettings.osPass === '' || newSettings.osPass === undefined) delete newSettings.osPass;
         const updated = ConfigManager.update(newSettings);
+        // Boşta ekranın şehri değiştiyse fotoğrafları şimdiden insin (ilk açılış beklemesin)
+        if (newSettings.ambientCity !== undefined && updated.ambientCity && updated.ambientCityPhotos !== false) cityPhotos.get(updated.ambientCity, { waitMs: 0 }).catch(() => { });
         // Ayarlardan TV adresi değiştiyse hemen geçerli olsun (eklentiden gelen IP'siz gönderimler de)
         if (newSettings && typeof newSettings.defaultTvIp === 'string' && updated.defaultTvIp) tvService.lastIp = updated.defaultTvIp;
         res.json({ success: true, settings: publicSettings(updated) });
@@ -1670,12 +1673,15 @@ async function ambientInfo() {
             out.push(`Yeni bölüm: ${it.title} ${it.season}. sezon ${it.episode}. bölüm · ${when}`);
         }
     } catch (e) { /* öneriler kapalı */ }
-    if (!uploadedImages().length) out.push('Telefondan fotoğraf gönder, burada sırayla görünsün');
+    if (!uploadedImages().length && !cityPhotos.cached(ConfigManager.get('ambientCity')).length) out.push('Telefondan fotoğraf gönder, burada sırayla görünsün');
     return out;
 }
+// Şehrin fotoğrafları (Wikimedia Commons): Ayarlar'dan şehir yazılınca arka planda iner
+const cityPhotos = new CityPhotos({ dir: Paths.data('gecici', 'ambient', 'sehir'), logger: Logger });
 const ambient = appContext.register('ambient', new AmbientScreen({
     workDir: Paths.data('gecici', 'ambient'),
     photos: uploadedImages,
+    cityPhotos,
     tv: tvService, playback: playbackService, port: PORT, config: ConfigManager, logger: Logger,
     info: ambientInfo
 }));

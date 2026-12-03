@@ -87,7 +87,7 @@ Başka bir cihazda denediyseniz sonucu bir issue olarak yazarsanız listeye ekle
 - **Canlı kanalda yeniden kodlama yok:** IPTV / internet kanalının listesi kutunun açabildiği H.264 görüntüyü bildiriyorsa (ör. TRT 1 720p 50 kare) görüntü kopyalanarak gider: işlemci neredeyse boşta kalır, kalite ve kare akıcılığı korunur. Bilinmeyen veya uyumsuz biçimler eskisi gibi dönüştürülür.
 - **Kendini onaran canlı yayın:** Kaynak koparsa veya FFmpeg donarsa TV bağlantısı kapanmadan yayın yeniden bağlanır.
 - **Uyku zamanlayıcısı:** 30/60/90 dk sonra yayını durdurur (isteğe bağlı TV'yi kapatır); sunucuda çalışır.
-- **Boşta ekran:** TV'de bir şey oynamıyorken büyük saat, tarih, hava durumu (Ayarlar'dan şehir) ve telefondan gönderdiğin fotoğraflar yumuşak geçişlerle döner. Kumandadaki "Boşta ekran › TV'de aç" ile açılır; TV başka bir şeye geçince kendiliğinden kapanır. İstersen film bitince kendiliğinden açılır.
+- **Boşta ekran:** TV'de bir şey oynamıyorken büyük saat, tarih, hava durumu (Ayarlar'dan şehir) ve telefondan gönderdiğin fotoğraflar yumuşak geçişlerle döner. Şehrin manzara fotoğrafları da internetten (Wikimedia Commons, özgür lisanslı, fotoğrafçının adıyla) kendiliğinden getirilir. Kumandadaki "Boşta ekran › TV'de aç" ile açılır; TV başka bir şeye geçince kendiliğinden kapanır. İstersen film bitince kendiliğinden açılır.
 - **Zamanlı yayın:** "Hafta içi 21:45'te TRT Spor'u aç" gibi programlar (Uydu & TV bölümü). `veri/schedules.json`'da saklanır, tarayıcı kapalıyken de çalışır. Bilgisayar tam o dakikada uykudaysa veya sunucu yeniden başlıyorsa program kaçmaz: 5 dakika içinde uyanırsa gecikmeyle çalıştırılır.
 - **Ses dengeleme:** Ayarlardan açılırsa kanallar arası ses farkı otomatik azaltılır.
 - **Canlı yayın kaydı:** TV'de açık canlı yayını (TV kanalları, IPTV) kumandadaki "Kaydet" ile `kayitlar/` klasörüne kaydeder; görüntü dönüştürülmeden kopyalanır (720p ≈ saatte 2 GB). Zamanlı yayında "TV'de açmadan kaydet" seçeneğiyle belirli saatte kayıt da yapılabilir. Sadece canlı yayınlar kaydedilir. Kayıtlar tek tıkla **MP4'e çevrilir** (yeniden kodlamadan, birkaç saniye) ve telefona **indirilebilir**. Ayarlar'daki **kayıt klasörü sınırı** (GB) aşılınca en eski kayıtlar otomatik silinir (0 = sınırsız). Kayıt sürerken diskin bu hızla ne kadar yeteceği gösterilir; 400 MB'tan az yer kalırsa kayıt güvenle durdurulur.
@@ -223,6 +223,7 @@ sungate/
 │   ├── ArchiveCatalog.js  Internet Archive'daki kamu malı klasikler
 │   ├── SubSync.js         Altyazıyı sese hizalar (konuşma algılama + FFT ile kayma ve kare hızı farkı)
 │   ├── AmbientScreen.js   Boşta ekran: saat, hava durumu, fotoğraflar (FFmpeg ile canlı yayın)
+│   ├── CityPhotos.js      Boşta ekran için şehrin fotoğrafları (Wikimedia Commons)
 │   ├── SubtitlePrep.js    Altyazıları (SRT/VTT/ASS, Türkçe kodlama) FFmpeg'e hazırlar
 │   ├── MediaInfo.js       Video içindeki ses/altyazı parçaları, yanındaki altyazılar
 │   ├── VideoSniffer.js    Sayfadan video yakalama (görünmez tarayıcı, yedek yol; yüklü Chrome/Edge kullanır)
