@@ -4,7 +4,7 @@
  */
 const test = require('node:test');
 const assert = require('node:assert');
-const { AmbientFeeds, prayerLine, duration, parseTcmb, marketLine, matchLines, parseStreamTitle } = require('../src/AmbientFeeds');
+const { AmbientFeeds, prayerLine, duration, parseTcmb, marketLine, matchLines, parseStreamTitle, matchTrtChannel, currentProgram } = require('../src/AmbientFeeds');
 
 const times = { imsak: '06:42', gunes: '08:12', ogle: '13:09', ikindi: '15:35', aksam: '17:56', yatsi: '19:20' };
 const at = (h, m) => new Date(2026, 11, 3, h, m, 0);
@@ -108,4 +108,51 @@ test('radyo arama: sunucu cevap vermezse diğerine geçer; aynı adlı istasyonl
     await f.radioSearch('');
     assert.strictEqual(new URL(urls[urls.length - 1]).searchParams.get('countrycode'), 'TR');
     assert.strictEqual(await f.nowPlaying('http://a.example/super'), 'Sanatçı - Şarkı');
+});
+
+const TRT = [
+    { title: 'TRT Türkü', path: '/channel/trt-turku', url: 'https://rd-trtturku.medya.trt.com.tr/master.m3u8' },
+    { title: 'Radyo 1', path: '/channel/radyo-1', url: 'https://trt.radyotvonline.net/trt_1.aac' },
+    { title: 'TRT FM', path: '/channel/trt-fm', url: 'https://trt.radyotvonline.net/trt_fm.aac' }
+];
+
+test('TRT: radyo adresi kanala eşlenir (aynı sunucudakiler dosya adından ayrılır)', () => {
+    assert.strictEqual(matchTrtChannel('https://rd-trtturku.medya.trt.com.tr/master_128.m3u8', TRT).title, 'TRT Türkü');
+    assert.strictEqual(matchTrtChannel('https://trt.radyotvonline.net/trtfm', TRT).title, 'TRT FM');
+    assert.strictEqual(matchTrtChannel('https://trt.radyotvonline.net/trt1', TRT).title, 'Radyo 1');
+    assert.strictEqual(matchTrtChannel('https://trt.radyotvonline.net/trthaber', TRT), null);
+    assert.strictEqual(matchTrtChannel('http://baska.example/yayin', TRT), null);
+    assert.strictEqual(matchTrtChannel('bozuk', TRT), null);
+});
+
+test('TRT: yayın akışından şu anki program', () => {
+    const detail = { epg: [{ epg: [
+        { name: 'Türkü Diyarı', startTime: '2026-12-03T11:05:00.000Z', endTime: '2026-12-03T12:00:00.000Z' },
+        { name: "Karadeniz'den", startTime: '2026-12-03T12:00:00.000Z', endTime: '2026-12-03T13:00:00.000Z' }
+    ] }] };
+    const s = new Date('2026-12-03T12:00:00.000Z'), e = new Date('2026-12-03T13:00:00.000Z');
+    const hm = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    assert.strictEqual(currentProgram(detail, new Date('2026-12-03T12:30:00Z')), `Karadeniz'den (${hm(s)}–${hm(e)})`);
+    assert.strictEqual(currentProgram(detail, new Date('2026-12-03T14:30:00Z')), '');
+    assert.strictEqual(currentProgram(null), '');
+});
+
+test('çalan: şarkı adı yoksa TRT istasyonunda program yazılır; diğerlerinde boş', async () => {
+    const now = new Date('2026-12-03T12:30:00Z').getTime();
+    const urls = [];
+    const f = new AmbientFeeds({
+        now: () => now, logger: { warn() { } }, icyTitle: async () => '',
+        fetchJson: async (u) => {
+            urls.push(u);
+            if (u.endsWith('/channel/trt-turku-turk-halk-muzigi')) return { ...{ path: '/channel/trt-turku', audio: { url: TRT[0].url }, title: 'TRT Türkü' }, otherChannels: TRT.slice(1).map(c => ({ ...c, audio: { url: c.url } })) };
+            if (u.endsWith('/channel/trt-fm')) return { epg: [{ epg: [{ name: 'TRT FM Tempo', startTime: '2026-12-03T12:00:00Z', endTime: '2026-12-03T13:00:00Z' }] }] };
+            throw new Error('beklenmeyen ' + u);
+        }
+    });
+    assert.match(await f.nowPlaying('https://trt.radyotvonline.net/trtfm'), /^TRT FM Tempo \(/);
+    assert.strictEqual(await f.nowPlaying('http://super.example/yayin'), '');
+    assert.ok(urls.every(u => u.startsWith('https://www.trtdinle.com/api/detail?path=')));
+    // Şarkı adı veren yayında TRT'ye hiç sorulmaz
+    const g = new AmbientFeeds({ now: () => now, logger: { warn() { } }, icyTitle: async () => 'Sanatçı - Şarkı', fetchJson: async () => { throw new Error('sorulmamalı'); } });
+    assert.strictEqual(await g.nowPlaying('https://trt.radyotvonline.net/trtfm'), 'Sanatçı - Şarkı');
 });

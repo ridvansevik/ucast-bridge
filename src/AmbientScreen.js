@@ -293,6 +293,7 @@ class AmbientScreen {
             starting: !!this.starting,
             city: this.weather ? this.weather.city : null,
             radio: this.active && this.radio ? this.radio.name : null,
+            song: this.active && this.radio ? (this.song || null) : null, // çalan şarkı / TRT'de program
             weather: this.weather ? { temp: this.weather.temp, sky: this.weather.sky } : null
         };
     }
@@ -437,6 +438,7 @@ class AmbientScreen {
         this.writeText('prayer.txt', prayer);
         let song = '';
         if (feeds && this.radio) { try { song = await feeds.nowPlaying(this.radio.url); } catch (e) { song = ''; } }
+        this.song = song;
         this.writeText('radio.txt', this.radio ? `Radyo: ${[this.radio.name, song].filter(Boolean).join('  ·  ')}` : '');
         if (rotate) {
             if (!this.infoItems.length || this.infoIndex >= this.infoItems.length) {

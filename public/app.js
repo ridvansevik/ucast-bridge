@@ -4511,6 +4511,11 @@
       $('#ambient-start').textContent = on ? 'Yeniden başlat' : "TV'de aç";
       const w = this.state.weather;
       $('#ambient-state').textContent = this.state.starting ? 'Hazırlanıyor…' : on ? (w ? `Açık · ${w.temp}° ${w.sky}` : 'Açık') : '';
+      // Radyoda çalan şarkı (TRT istasyonlarında o saatteki program)
+      const now = $('#ambient-now');
+      const song = on && this.state.radio && this.state.song;
+      now.hidden = !song;
+      now.textContent = song ? t('Şimdi çalıyor: {0}', song) : '';
     },
     async start(btn) {
       const restore = busy(btn, 'Hazırlanıyor…');

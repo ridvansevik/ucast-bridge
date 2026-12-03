@@ -1882,6 +1882,8 @@
   "Boşta ekran açıldı ({0} kare, {1} sn arayla{2})": "Ambient screen on ({0} frames, every {1} s{2})",
   "Radyo adresi geçersiz.": "Invalid radio address.",
   "Takım adı geçersiz.": "Invalid team name.",
+  "Şimdi çalıyor: {0}": "Now playing: {0}",
+  "TRT kanal listesi boş": "TRT channel list is empty",
 };
   if (typeof module === 'object' && module.exports) module.exports = EN;
   else root.SUNGATE_I18N_EN = EN;

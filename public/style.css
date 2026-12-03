@@ -815,6 +815,7 @@ select:focus { border-color: var(--accent); outline: none; }
 .ambient__radio-pick { display: flex; align-items: center; gap: 8px; }
 .ambient__radio-pick .field__label { margin: 0; flex: none; }
 .ambient__radio-pick select { flex: 1 1 auto; min-width: 0; }
+.ambient__now { margin: 0; font-size: 0.8rem; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ambient__radio-search { display: flex; gap: 6px; }
 .ambient__radio-search input { flex: 1 1 auto; min-width: 0; }
 .ambient__radio-search .rc-key { flex: none; padding-inline: 14px; }

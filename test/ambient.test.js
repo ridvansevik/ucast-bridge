@@ -320,3 +320,12 @@ test('ekran yazıları yerinde güncellenir: dosya hep aynı boyda, hiç silinme
     assert.ok(!fs.readFileSync(f).includes(10), 'dosyada satır sonu yok');
     assert.deepStrictEqual(fs.readdirSync(amb.liveDir).filter(n => n.endsWith('.tmp')), []);
 });
+
+test('durumda çalan şarkı görünür (kumandada gösterilir); radyo yoksa boş', async (t) => {
+    const feeds = { prayer: async () => '', nowPlaying: async () => "Karadeniz'den (15:00–16:00)", items: async () => [] };
+    const { amb } = setup(t, { feeds, conf: { ambientRadio: { name: 'TRT Türkü', url: 'https://rd-trtturku.medya.trt.com.tr/master.m3u8' } } });
+    const st = await amb.start('192.168.1.52');
+    assert.strictEqual(st.song, "Karadeniz'den (15:00–16:00)");
+    amb.stop('test', { silent: true });
+    assert.strictEqual(amb.status().song, null);
+});
