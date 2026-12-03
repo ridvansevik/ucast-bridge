@@ -58,6 +58,9 @@ test('yazı tipi: Windows\'ta Segoe UI, yoksa Arial; hiçbiri yoksa null', () =>
     assert.strictEqual(findFonts(() => false, 'linux'), null);
 });
 
+/** Ekran yazısı dosyası: sabit boydadır, sonu satır sonlarıyla doldurulur */
+const readText = (f) => fs.readFileSync(f, 'utf8').replace(/\n+$/, '');
+
 const isLive = (c) => c.args[c.args.length - 1] === 'live.m3u8';
 
 /** Sahte FFmpeg: kare işinde çıktı dosyasını yazar; canlı yayında çalışma klasörüne liste yazar */
@@ -115,7 +118,7 @@ test('boşta ekran açılır: TV yayını alır, oynatma "Boşta ekran" olur, ya
     assert.strictEqual(playback.current.ambient, true);
     assert.strictEqual(playback.current.title, 'Boşta ekran');
     assert.strictEqual(playback.current.seekable, false);
-    const live = (n) => fs.readFileSync(path.join(amb.liveDir, n), 'utf8');
+    const live = (n) => readText(path.join(amb.liveDir, n));
     assert.strictEqual(live('temp.txt'), '19°');
     assert.strictEqual(live('sky.txt'), 'Parçalı bulutlu');
     assert.strictEqual(live('place.txt'), 'İzmir  ·  21° / 12°');
@@ -164,7 +167,7 @@ test('fotoğraflar bir kez hazırlanır (önbellek); hava durumu alınamazsa bo�
     const { amb, calls, advance } = setup(t, { photos, fetchJson: async () => { throw new Error('internet yok'); } });
     await amb.start('192.168.1.52');
     assert.strictEqual(calls.filter(c => !isLive(c)).length, 2);
-    assert.strictEqual(fs.readFileSync(path.join(amb.liveDir, 'temp.txt'), 'utf8'), ' ');
+    assert.strictEqual(readText(path.join(amb.liveDir, 'temp.txt')), ' ');
     assert.match(fs.readFileSync(path.join(amb.liveDir, 'list.txt'), 'utf8'), /duration 30/);
     advance(1000);
     await amb.start('192.168.1.52');
@@ -246,7 +249,7 @@ test('yağmurlu hava ekranda büyük yazılır, rüzgar ve yaklaşan yağış ek
             }
     });
     await amb.start('192.168.1.52');
-    const live = (n) => fs.readFileSync(path.join(amb.liveDir, n), 'utf8');
+    const live = (n) => readText(path.join(amb.liveDir, n));
     assert.strictEqual(live('temp.txt'), '6°');
     assert.strictEqual(live('sky.txt'), 'Kapalı · Rüzgarlı');
     assert.strictEqual(live('place.txt'), 'Çanakkale  ·  Hissedilen 2°  ·  8° / 1°  ·  Yağış %85');
@@ -273,7 +276,7 @@ test('radyo, namaz vakti, döviz ve maç ekrana yazılır; radyo açılamazsa se
         return fake(cmd, args, opts);
     };
     const { amb, calls } = setup(t, { feeds, spawn, conf: { ambientRadio: { name: 'Süper FM', url: RADIO }, ambientTeam: 'Galatasaray' } });
-    const live = (n) => fs.readFileSync(path.join(amb.liveDir, n), 'utf8');
+    const live = (n) => readText(path.join(amb.liveDir, n));
     await amb.refreshWeather();
     const st = await amb.start('192.168.1.52');
     assert.strictEqual(st.active, true);
@@ -297,6 +300,21 @@ test('radyo çalışınca adı ve çalan şarkı yazılır; ses radyodan gelir',
     const args = calls.find(isLive).args;
     assert.ok(args.includes('http://radyo.example/yayin'));
     assert.match(args[args.lastIndexOf('-filter_complex') + 1], /amix/);
-    assert.strictEqual(fs.readFileSync(path.join(amb.liveDir, 'radio.txt'), 'utf8'), 'Radyo: Süper FM  ·  Sezen Aksu - Gülümse');
-    assert.strictEqual(fs.readFileSync(path.join(amb.liveDir, 'prayer.txt'), 'utf8'), ' ', 'namaz vakti kapalı');
+    assert.strictEqual(readText(path.join(amb.liveDir, 'radio.txt')), 'Radyo: Süper FM  ·  Sezen Aksu - Gülümse');
+    assert.strictEqual(readText(path.join(amb.liveDir, 'prayer.txt')), ' ', 'namaz vakti kapalı');
+});
+
+test('ekran yazıları yerinde güncellenir: dosya hep aynı boyda, hiç silinmez / boşalmaz (FFmpeg okurken kapanmasın)', async (t) => {
+    const { amb } = setup(t);
+    await amb.start('192.168.1.52');
+    const f = path.join(amb.liveDir, 'info.txt');
+    const ino = fs.statSync(f).size;
+    amb.writeText('info.txt', 'kısa');
+    assert.strictEqual(fs.statSync(f).size, ino);
+    amb.writeText('info.txt', 'ğ'.repeat(400));
+    assert.strictEqual(fs.statSync(f).size, ino, 'uzun yazı kesilir');
+    assert.strictEqual(readText(f), 'ğ'.repeat(160));
+    amb.writeText('info.txt', '');
+    assert.strictEqual(readText(f), ' ', 'boş yazı yerine boşluk');
+    assert.deepStrictEqual(fs.readdirSync(amb.liveDir).filter(n => n.endsWith('.tmp')), []);
 });

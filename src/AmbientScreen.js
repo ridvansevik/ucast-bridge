@@ -26,6 +26,8 @@ const { killTree } = require('./TranscodeEngine');
 const W = 1920, H = 1080;
 // Ekran neredeyse durgun: 15 kare/sn ve hızlı kodlama yeterli (1080p25'e göre işlemci yükü yarıdan az)
 const FPS = 15;
+// Ekran yazısı dosyalarının sabit boyu (bkz. writeText): en uzun yazı 160 karakter, Türkçe harfler 2 bayt
+const TEXT_BYTES = 512;
 
 const DAYS = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
 const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
@@ -353,17 +355,29 @@ class AmbientScreen {
         });
     }
 
-    /** Metin dosyası: önce geçici dosyaya yazıp taşı (FFmpeg yarım dosya okumasın) */
+    /**
+     * Ekran yazısı dosyası. FFmpeg (drawtext reload) bu dosyaları saniyede bir yeniden okur ve okuyamazsa
+     * yayının TAMAMI kapanır. Windows'ta dosyayı değiştirmenin iki olağan yolu da bunu tetikler:
+     *   - geçici dosyaya yazıp taşımak: o anda açmaya çalışan FFmpeg "Permission denied" (-13) alır;
+     *   - üstüne yazmak: dosya bir an boş kalır, FFmpeg boş dosyayı okuyamaz (-1).
+     * Bu yüzden dosya hep aynı boyda (TEXT_BYTES) tutulur ve yerinde güncellenir: hiç silinmez, hiç
+     * boşalmaz. Yazının sonu satır sonlarıyla doldurulur (genişliği değiştirmez). Değişmeyen yazı yeniden yazılmaz.
+     */
     writeText(name, text) {
         const f = path.join(this.liveDir, name);
-        const tmp = f + '.tmp';
+        const body = text && text.trim() ? String(text).slice(0, 160) : ' ';
+        if (!this.written) this.written = new Map();
+        if (this.written.get(f) === body) return;
+        const buf = Buffer.alloc(TEXT_BYTES, 0x0a);
+        Buffer.from(body).copy(buf, 0, 0, TEXT_BYTES - 1);
         try {
-            fs.writeFileSync(tmp, text && text.trim() ? text : ' ');
-            fs.renameSync(tmp, f);
-        } catch (e) {
-            // Windows: FFmpeg o an okuyorsa taşıma reddedilir; bir sonraki güncellemede olur
-            try { fs.unlinkSync(tmp); } catch (e2) { /* yok */ }
-        }
+            if (!fs.existsSync(f)) fs.writeFileSync(f, buf);
+            else {
+                const fd = fs.openSync(f, 'r+');
+                try { fs.writeSync(fd, buf, 0, buf.length, 0); } finally { fs.closeSync(fd); }
+            }
+            this.written.set(f, body);
+        } catch (e) { /* bir sonraki güncellemede */ }
     }
 
     /** Hava durumu (Open-Meteo, anahtarsız). Şehir yoksa / internet yoksa boş. 20 dk'da bir yenilenir. */
