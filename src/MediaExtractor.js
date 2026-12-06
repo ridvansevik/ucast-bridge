@@ -189,6 +189,21 @@ class MediaExtractor {
     get updating() { return !!this._updating; }
 
     /**
+     * Adres şu an canlı bir yayın mı? (yt-dlp'nin kendi bilgisi; indirme yapılmaz.) "Canlı yayın takibi"
+     * X arama sonuçlarından bitmiş yayınları ayıklamak için kullanır.
+     * @returns {Promise<boolean>}
+     */
+    async isLiveNow(url, { timeoutMs = 30000 } = {}) {
+        try {
+            const { stdout } = await execFileAsync(this.ytDlpPath, ['-s', '--no-playlist', '--no-warnings', '--print', 'SGL:%(is_live)s', ...this.cookieArgs(), url],
+                { encoding: 'utf-8', timeout: timeoutMs, windowsHide: true });
+            return /^SGL:True\s*$/m.test(stdout);
+        } catch (e) {
+            return false;
+        }
+    }
+
+    /**
      * @param {string} url
      * @param {{ referer?: string, timeoutMs?: number, maxHeight?: number }} [opts]
      */

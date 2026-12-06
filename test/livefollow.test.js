@@ -1,0 +1,201 @@
+/**
+ * Canlı yayın takibi (X): yayın bitince aynı aramayla sıradaki açık canlı yayın açılır.
+ * X'e, yt-dlp'ye ve TV'ye gidilmez: arama, canlılık ve gönderim sahtedir.
+ */
+const test = require('node:test');
+const assert = require('node:assert');
+const { EventEmitter } = require('events');
+const { PlaybackService } = require('../src/services/PlaybackService');
+const { LiveFollowService } = require('../src/services/LiveFollowService');
+const { loginWall, collectLiveCandidates } = require('../src/XLiveSearch');
+
+function setup({ results = [], live = () => true, castFails = () => false, graceMs = 0, now = () => Date.now() } = {}) {
+    const playback = new PlaybackService({ logger: { warn() { } } });
+    const engine = new EventEmitter();
+    const casts = [];
+    const timers = [];
+    let searches = 0;
+    let list = results;
+    const svc = new LiveFollowService({
+        playback, engineEvents: engine, logger: { info() { }, warn() { } }, graceMs, now,
+        cast: { cast: async (b) => {
+            casts.push(b);
+            if (castFails(b.videoUrl)) throw new Error('açılmadı');
+            playback.start({ videoUrl: 'http://pc/proxy/stream.ts', sourceUrl: b.videoUrl, title: b.title, seekable: false });
+            return { success: true };
+        } },
+        search: async () => { searches++; if (list instanceof Error) throw list; return list; },
+        isLive: async (u) => live(u),
+        timers: { setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout: () => { } }
+    });
+    const settle = async () => { for (let i = 0; i < 5; i++) { await new Promise((r) => setImmediate(r)); if (svc._run) await svc._run; } };
+    return { svc, playback, engine, casts, timers, settle, searches: () => searches, setResults: (r) => { list = r; } };
+}
+
+const A = { url: 'https://x.com/i/broadcasts/AAA', author: 'Kanal A', text: 'Cumhurbaşkanı canlı' };
+const B = { url: 'https://x.com/i/broadcasts/BBB', author: 'Kanal B', text: 'Canlı yayın' };
+const C = { url: 'https://x.com/kanalc/status/123', author: 'Kanal C', text: 'CANLI' };
+
+test('takip: arar ve ilk açık canlı yayını açar; bitince sıradakine geçer, biteni atlar', async () => {
+    const { svc, engine, casts, settle } = setup({ results: [A, B, C] });
+    await svc.start('  cumhurbaşkanı   canlı yayın ', { tvIp: '127.0.0.1' });
+    await settle();
+    assert.deepStrictEqual(casts.map((c) => c.videoUrl), [A.url]);
+    assert.strictEqual(casts[0].tvIp, '127.0.0.1');
+    assert.strictEqual(svc.status().state, 'watching');
+    assert.strictEqual(svc.status().query, 'cumhurbaşkanı canlı yayın');
+
+    engine.emit('liveEnded', {}, 'ended');
+    await settle();
+    // Arama yine A'yı ilk sırada verse de biten yayın atlanır
+    assert.deepStrictEqual(casts.map((c) => c.videoUrl), [A.url, B.url]);
+    assert.strictEqual(svc.status().switches, 2);
+});
+
+test('takip: bitmiş (artık canlı olmayan) sonuçlar atlanır; kopup gelmeyen yayından da geçilir', async () => {
+    const { svc, engine, casts, settle } = setup({ results: [A, B, C], live: (u) => u !== B.url });
+    await svc.start('cumhurbaşkanı');
+    await settle();
+    engine.emit('liveRetry', {}, 1);
+    engine.emit('liveRetry', {}, 2);
+    await settle();
+    assert.strictEqual(casts.length, 1, 'kısa kopmada beklenir');
+    engine.emit('liveRetry', {}, 4);
+    await settle();
+    assert.deepStrictEqual(casts.map((c) => c.videoUrl), [A.url, C.url], 'B canlı değil: atlandı');
+});
+
+test('takip: açık canlı yayın varsa önce o izlenir; X\'ten elle açılan yayın bitince aranır', async () => {
+    const { svc, playback, engine, casts, settle, searches } = setup({ results: [A, B] });
+    playback.start({ videoUrl: 'http://pc/proxy/stream.ts', sourceUrl: 'https://twitter.com/i/broadcasts/AAA?s=20', seekable: false, title: 'Elle açılan' });
+    const st = await svc.start('cumhurbaşkanı');
+    assert.strictEqual(st.state, 'watching');
+    assert.strictEqual(searches(), 0);
+    engine.emit('liveEnded', {}, 'ended');
+    await settle();
+    // Elle açılan yayın (twitter.com yazımıyla) A ile aynı: atlanır
+    assert.deepStrictEqual(casts.map((c) => c.videoUrl), [B.url]);
+});
+
+test('takip: kullanıcı başka şey açarsa ya da durdurursa biter; olay gelse de bir şey açılmaz', async () => {
+    const { svc, playback, engine, casts, settle } = setup({ results: [A, B] });
+    await svc.start('cumhurbaşkanı');
+    await settle();
+    playback.start({ videoUrl: 'http://pc/film.mp4', sourceUrl: 'C:/film.mp4', seekable: true });
+    assert.strictEqual(svc.status().active, false);
+    engine.emit('liveEnded', {}, 'ended');
+    await settle();
+    assert.strictEqual(casts.length, 1);
+
+    await svc.start('cumhurbaşkanı');
+    await settle();
+    playback.applyKey ? playback.applyKey('stop') : playback.stop('remote');
+    assert.strictEqual(svc.status().active, false);
+});
+
+test('takip: açık yayın yoksa dakikada bir yeniden arar; giriş gerekiyorsa söyler, arama yapılamazsa yeniden dener', async () => {
+    const { svc, casts, timers, settle, setResults } = setup({ results: [], live: () => false });
+    await svc.start('cumhurbaşkanı');
+    await settle();
+    assert.strictEqual(casts.length, 0);
+    assert.strictEqual(svc.status().state, 'waiting');
+    assert.strictEqual(timers.at(-1).ms, 60000);
+
+    setResults([A]);
+    svc.isLive = async () => true;
+    timers.at(-1).fn();
+    await settle();
+    assert.deepStrictEqual(casts.map((c) => c.videoUrl), [A.url]);
+
+    const s2 = setup({ results: Object.assign(new Error('X oturumu yok'), { code: 'X_LOGIN' }) });
+    await s2.svc.start('cumhurbaşkanı');
+    await s2.settle();
+    assert.strictEqual(s2.svc.status().state, 'login');
+    assert.strictEqual(s2.timers.length, 0, 'giriş yapılmadan boşuna aranmaz');
+
+    const s3 = setup({ results: new Error('zaman aşımı') });
+    await s3.svc.start('cumhurbaşkanı');
+    await s3.settle();
+    assert.strictEqual(s3.svc.status().state, 'waiting');
+    assert.strictEqual(s3.timers.length, 1);
+});
+
+test('takip: açılamayan yayından sonra sıradaki denenir; boş arama reddedilir', async () => {
+    const { svc, casts, timers, settle } = setup({ results: [A, B], castFails: (u) => u === A.url });
+    await svc.start('cumhurbaşkanı');
+    await settle();
+    assert.deepStrictEqual(casts.map((c) => c.videoUrl), [A.url]);
+    timers.at(-1).fn();
+    await settle();
+    assert.deepStrictEqual(casts.map((c) => c.videoUrl), [A.url, B.url]);
+    await assert.rejects(() => svc.start(' '), /Aranacak/);
+});
+
+test('takip: yeni yayın açılır açılmaz gelen olay (eski bağlantıdan) yeni yayını kapatmaz', async () => {
+    let clock = 1000;
+    const { svc, engine, casts, settle } = setup({ results: [A, B, C], graceMs: 30000, now: () => clock });
+    await svc.start('cumhurbaşkanı');
+    await settle();
+    clock += 5000;
+    engine.emit('liveRetry', {}, 6);
+    await settle();
+    assert.strictEqual(casts.length, 1, 'eski bağlantının denemesi sayılmaz');
+    clock += 40000;
+    engine.emit('liveEnded', {}, 'ended');
+    await settle();
+    assert.deepStrictEqual(casts.map((c) => c.videoUrl), [A.url, B.url]);
+});
+
+test('X: giriş / doğrulama sayfası tanınır', () => {
+    assert.ok(loginWall('https://x.com/i/flow/login?redirect_after_login=%2Fsearch'));
+    assert.ok(loginWall('https://x.com/i/jf/onboarding/web?mode=login'));
+    assert.ok(loginWall('https://x.com/account/access'));
+    assert.ok(!loginWall('https://x.com/search?q=canl%C4%B1&src=typed_query'));
+});
+
+test('X: arama sayfasından canlı yayınlar sırayla okunur (yayın bağlantısı, CANLI rozetli video)', () => {
+    // Sayfanın küçük bir taklidi (tarayıcı gerekmez)
+    const el = (tag, attrs = {}, kids = [], text = '') => ({
+        tag, attrs, kids, text, childElementCount: kids.length, parent: null,
+        get textContent() { return this.text + this.kids.map((k) => k.textContent).join(''); },
+        get innerText() { return this.textContent; },
+        getAttribute(n) { return this.attrs[n]; },
+        closest(sel) { let e = this; while (e) { if (sel === 'a' && e.tag === 'a') return e; e = e.parent; } return null; },
+        all() { return this.kids.flatMap((k) => [k, ...k.all()]); },
+        querySelectorAll(sel) { return this.all().filter((e) => match(e, sel)); },
+        querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+    });
+    function match(e, sel) {
+        return sel.split(',').map((s) => s.trim()).some((s) => {
+            let m;
+            if ((m = /^\[data-testid="(.+)"\]$/.exec(s))) return e.attrs['data-testid'] === m[1];
+            if ((m = /^a\[href\*="(.+)"\]$/.exec(s))) return e.tag === 'a' && String(e.attrs.href || '').includes(m[1]);
+            if ((m = /^a\[href\*="(.+)"\] time$/.exec(s))) return e.tag === 'time' && e.parent && e.parent.tag === 'a' && String(e.parent.attrs.href || '').includes(m[1]);
+            return e.tag === s;
+        });
+    }
+    const link = (tag, attrs, kids = [], text = '') => { const e = el(tag, attrs, kids, text); kids.forEach((k) => { k.parent = e; }); return e; };
+    const tweet = (name, text, extra) => link('article', {}, [
+        link('div', { 'data-testid': 'User-Name' }, [], name),
+        link('div', { 'data-testid': 'tweetText' }, [], text),
+        ...extra
+    ]);
+    const time = (href) => link('a', { href }, [link('time', {}, [], '1 sa')]);
+    const articles = [
+        tweet('Haber Kanalı', 'Sıradan gönderi', [time('/haber/status/1')]),
+        tweet('Kanal A', 'Cumhurbaşkanı konuşuyor', [time('/kanala/status/2'), link('a', { href: '/i/broadcasts/1AbC?s=20' }, [], 'Yayına git')]),
+        tweet('Kanal C', 'Canlı yayın', [time('/kanalc/status/3'), link('span', {}, [], 'CANLI')]),
+        tweet('Kanal A tekrar', 'Aynı yayın', [link('a', { href: 'https://x.com/i/broadcasts/1AbC' }, [], 'x')])
+    ];
+    global.document = { querySelectorAll: (s) => (s === 'article' ? articles : []) };
+    global.location = { origin: 'https://x.com' };
+    try {
+        assert.deepStrictEqual(collectLiveCandidates(), [
+            { url: 'https://x.com/i/broadcasts/1AbC', author: 'Kanal A', text: 'Cumhurbaşkanı konuşuyor' },
+            { url: 'https://x.com/kanalc/status/3', author: 'Kanal C', text: 'Canlı yayın' }
+        ]);
+    } finally {
+        delete global.document;
+        delete global.location;
+    }
+});

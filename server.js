@@ -1593,6 +1593,21 @@ const recordService = appContext.register('record', new RecordService({ recorder
 new RecordRoutes(appContext).mount(app);
 
 // ═══════════════════════════════════════════════
+// API: Canlı yayın takibi (X) — yayın bitince aynı aramayla sıradaki canlı yayın açılır
+// ═══════════════════════════════════════════════
+const { XLiveSearch } = require('./src/XLiveSearch');
+const { LiveFollowService } = require('./src/services/LiveFollowService');
+const { LiveFollowRoutes } = require('./src/routes/LiveFollowRoutes');
+const xLive = appContext.register('xLive', new XLiveSearch({
+    profileDir: Paths.data('x-tarayici'), findBrowser: () => VideoSniffer.findBrowser(), logger: Logger
+}));
+appContext.register('liveFollow', new LiveFollowService({
+    playback: playbackService, cast: castService, logger: Logger, engineEvents: TranscodeEngine.events,
+    search: (q) => xLive.search(q), isLive: (u) => mediaExtractor.isLiveNow(u)
+}));
+new LiveFollowRoutes(appContext).mount(app);
+
+// ═══════════════════════════════════════════════
 // API: Zamanlı yayın ("her gün 21:45'te TRT Spor'u aç")
 // ═══════════════════════════════════════════════
 const Scheduler = require('./src/Scheduler');

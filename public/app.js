@@ -5373,6 +5373,76 @@
   FreeFilms.init();
   Sleep.init();
   AmbientUI.init();
+  // ── Canlı yayın takibi (X): yayın bitince aynı aramayla sıradaki canlı yayın ──
+  const FollowUI = {
+    data: null,
+    timer: null,
+    init() {
+      $('#follow-form').addEventListener('submit', (e) => { e.preventDefault(); this.start(); });
+      $('#follow-stop').addEventListener('click', (e) => this.stop(e.currentTarget));
+      $('#follow-login').addEventListener('click', (e) => this.login(e.currentTarget));
+      this.refresh();
+      // Takip açıkken ya da sayfa görünürken durum güncel kalsın
+      this.timer = setInterval(() => {
+        if (document.hidden) return;
+        const visible = !$('#view-send').hidden;
+        if (visible || (this.data && this.data.follow && this.data.follow.active)) this.refresh();
+      }, 5000);
+    },
+    async refresh() {
+      try { this.render(await api('/api/livefollow', { quiet: true, timeout: 10000 })); } catch (e) { /* sunucu kapalı: Health gösterir */ }
+    },
+    render(res) {
+      this.data = res || {};
+      const f = this.data.follow || { active: false };
+      const x = this.data.x || {};
+      $('#follow-stop').hidden = !f.active;
+      $('#follow-start .btn__label').textContent = f.active ? t('Aramayı değiştir') : t('Takip et');
+      const q = $('#follow-q');
+      if (f.active && document.activeElement !== q && !q.value) q.value = f.query;
+      const st = $('#follow-state');
+      st.hidden = !f.active;
+      st.dataset.state = f.active ? f.state : '';
+      if (f.active) {
+        const head = t('"{0}" takip ediliyor', f.query) + (f.switches ? ' · ' + t('{0} kez yayın değişti', f.switches) : '');
+        const who = f.current ? (f.current.author || f.current.text || f.current.url) : '';
+        const msg = f.state === 'watching' && who ? t('İzleniyor: {0}', who) : f.state === 'opening' && who ? t('Açılıyor: {0}', who) : t(f.message || '');
+        st.textContent = `${head} — ${msg}`;
+      }
+      $('#follow-x').textContent = x.loginOpen ? t('Giriş penceresi açık') : x.loggedIn ? t('X oturumu açık') : x.loggedIn === false ? t('X girişi gerekli') : '';
+      $('#follow-login').hidden = !!x.loggedIn && !(f.active && f.state === 'login');
+      $('#follow-login').disabled = !!x.loginOpen;
+    },
+    async start() {
+      const q = $('#follow-q').value.trim();
+      if (q.length < 2) { toast('warn', 'Aranacak bir şey yazın', { text: 'ör. cumhurbaşkanı canlı yayın' }); return; }
+      const restore = busy($('#follow-start'), '…');
+      try {
+        const res = await api('/api/livefollow', { method: 'POST', body: { query: q, tvIp: Settings.tvIp() || undefined }, label: 'Canlı yayın takibi' });
+        this.render(res);
+        toast('success', t('Takip başladı'), { text: res.follow && res.follow.state === 'watching' ? t('Açık yayın bitince X\'te sıradakine geçilecek.') : t('X\'te canlı yayın aranıyor…') });
+      } catch (err) {
+        toast('error', 'Takip başlatılamadı', { text: err.message, hint: err.hint });
+      } finally { restore(); this.render(this.data); }
+    },
+    async stop(btn) {
+      const restore = busy(btn, '…');
+      try { this.render(await api('/api/livefollow', { method: 'POST', body: { off: true }, label: 'Canlı yayın takibi' })); toast('info', t('Takip bırakıldı')); }
+      catch (err) { toast('error', 'Takip bırakılamadı', { text: err.message, hint: err.hint }); }
+      finally { restore(); this.render(this.data); }
+    },
+    async login(btn) {
+      const restore = busy(btn, '…');
+      try {
+        const res = await api('/api/livefollow/login', { method: 'POST', body: {}, timeout: 60000, label: 'X girişi' });
+        this.render(res);
+        toast('info', t('X giriş penceresi bilgisayarda açıldı'), { text: t('Orada X\'e kendiniz giriş yapın; giriş görülünce pencere kendiliğinden kapanır.') });
+      } catch (err) {
+        toast('error', 'X giriş penceresi açılamadı', { text: err.message, hint: err.hint });
+      } finally { restore(); this.render(this.data); }
+    }
+  };
+  FollowUI.init();
   Schedules.init();
   Record.init();
   Local.init();

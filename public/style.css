@@ -1516,3 +1516,12 @@ select:focus { border-color: var(--accent); outline: none; }
   .egrid__detail img { display: none; }
 }
 .guide__desc { display: block; font-size: 0.8rem; color: var(--muted); margin-top: 2px; line-height: 1.4; }
+
+/* Canlı yayın takibi (X) */
+.follow__help { margin: 0 0 10px; font-size: 0.8rem; line-height: 1.45; white-space: normal; overflow: visible; text-overflow: clip; }
+.follow__state { white-space: normal; }
+#follow-box .row { gap: 8px; }
+.follow__state { margin: 10px 0 0; font-size: 0.85rem; color: var(--text-2); }
+.follow__state[data-state="searching"], .follow__state[data-state="opening"] { color: var(--accent, #ff8a3d); }
+.follow__state[data-state="login"], .follow__state[data-state="waiting"] { color: #f5b942; }
+#follow-login { margin-top: 10px; }

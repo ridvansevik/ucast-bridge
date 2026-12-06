@@ -47,6 +47,16 @@ class TranscodeEngine {
     static _activeProcesses = new Set();
     static _tempFiles = new Set();
     static _isExitHookRegistered = false;
+    /**
+     * Canlı yayın olayları ("canlı yayın takibi" dinler):
+     *   'liveEnded' (data, reason)  kaynak bitti ('ended') ya da bütün yeniden denemeler tükendi ('failed')
+     *   'liveRetry' (data, n)       kaynak koptu, n. kez yeniden bağlanılacak
+     */
+    static events = new (require('events').EventEmitter)();
+
+    static _emitLive(event, ...args) {
+        try { TranscodeEngine.events.emit(event, ...args); } catch (e) { Logger.warn('FFMPEG', `Canlı yayın olayı işlenemedi: ${e.message}`); }
+    }
 
     /** Donanım encoder'larının gerçekten çalışıp çalışmadığı (null = henüz test edilmedi) */
     static _encoderSupport = { nvenc: null, qsv: null };
@@ -863,6 +873,7 @@ class TranscodeEngine {
                         const delay = Math.min(1000 * restarts, 5000);
                         Logger.warn('FFMPEG', `Kaynak koptu (${TranscodeEngine._describeExit(code)}). TV bağlantısı açık tutuluyor, ${delay / 1000} sn sonra yeniden bağlanılıyor (deneme ${restarts}/${MAX_RESTARTS}).`);
                         restartTimer = setTimeout(start, delay);
+                        TranscodeEngine._emitLive('liveRetry', currentData, restarts);
                     };
                     // Temiz kapanış: yayın bitmiş olabilir. X'te yayın bitince liste baştan sona kayda dönüşüyor;
                     // yeniden bağlanmak biten yayını EN BAŞTAN oynatıyordu (30 kez). Bittiyse gönderim biter.
@@ -872,6 +883,7 @@ class TranscodeEngine {
                             if (!ended) return retry();
                             Logger.info('FFMPEG', '🏁 Canlı yayın sona erdi; TV\'ye gönderim bitirildi.');
                             finish();
+                            TranscodeEngine._emitLive('liveEnded', currentData, 'ended');
                         });
                         return;
                     }
@@ -882,6 +894,7 @@ class TranscodeEngine {
                     Logger.error('FFMPEG', `İşlem beklenmedik şekilde kapandı (${TranscodeEngine._describeExit(code)})${isLive ? ` — ${MAX_RESTARTS} yeniden deneme de başarısız oldu` : ''}.`);
                 }
                 finish();
+                if (isLive) TranscodeEngine._emitLive('liveEnded', currentData, 'failed');
             });
         };
 

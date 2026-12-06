@@ -275,6 +275,23 @@
           <div class="status" id="send-status" hidden></div>
         </div>
 
+        <div class="card" id="follow-box">
+          <div class="card__head card__head--row">
+            <h2>Canlı yayın takibi <small class="muted">· X</small></h2>
+            <span class="muted" id="follow-x"></span>
+          </div>
+          <p class="muted follow__help">Yayın kapanınca X'te aynı arama yapılır ve sonuçlardaki ilk açık canlı yayın TV'de kendiliğinden açılır. TV'de canlı yayın açıksa önce onu izlersiniz.</p>
+          <form class="row" id="follow-form">
+            <div class="field grow">
+              <input type="text" id="follow-q" class="field__input" placeholder="ör. cumhurbaşkanı canlı yayın" maxlength="100" autocomplete="off" spellcheck="false">
+            </div>
+            <button class="btn btn--primary" id="follow-start" type="submit"><span class="btn__label">Takip et</span></button>
+            <button class="btn btn--secondary" id="follow-stop" type="button" hidden><span class="btn__label">Bırak</span></button>
+          </form>
+          <p class="follow__state" id="follow-state" hidden></p>
+          <button class="btn btn--ghost" id="follow-login" type="button">X'e giriş yap (bilgisayarda bir kez)</button>
+        </div>
+
         <details class="card card--fold" id="extra-box">
           <summary class="card__fold">Müzik, resim veya M3U listesi linki <small>· TV'nin kendi oynatıcısında açılır</small></summary>
           <div class="seg" role="radiogroup" aria-label="Medya türü" id="extra-type">
