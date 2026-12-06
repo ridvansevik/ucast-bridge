@@ -1931,6 +1931,13 @@
   "Açılıyor: {0}": "Opening: {0}",
   "Açık yayın izleniyor; bitince X'te yeniden aranacak.": "Watching the current stream; X will be searched again when it ends.",
   "Şu an açık canlı yayın bulunamadı; her dakika yeniden aranıyor.": "No live stream found right now; searching again every minute.",
+  "X'e Google ile giriyorsanız bu pencere işe yaramaz: bilgisayardaki Chrome'da x.com'u açın, SunGate eklentisine tıklayıp": "If you sign in to X with Google, this window will not work: open x.com in Chrome on the computer, click the SunGate extension and press",
+  "X oturumunu SunGate'e aktar": "Send X session to SunGate",
+  "'a basın.": ".",
+  "X oturumu sadece SunGate'in çalıştığı bilgisayardaki Chrome'dan aktarılabilir.": "The X session can only be sent from Chrome on the computer running SunGate.",
+  "Bu Chrome'da X oturumu bulunamadı: önce Chrome'da x.com'a giriş yapın.": "No X session in this Chrome: sign in to x.com in Chrome first.",
+  "Oturum tarayıcıya yazılamadı.": "The session could not be written to the browser.",
+  "X oturumu Chrome'dan aktarıldı ({0} çerez).": "X session imported from Chrome ({0} cookies).",
 };
   if (typeof module === 'object' && module.exports) module.exports = EN;
   else root.SUNGATE_I18N_EN = EN;

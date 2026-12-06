@@ -1525,3 +1525,4 @@ select:focus { border-color: var(--accent); outline: none; }
 .follow__state[data-state="searching"], .follow__state[data-state="opening"] { color: var(--accent, #ff8a3d); }
 .follow__state[data-state="login"], .follow__state[data-state="waiting"] { color: #f5b942; }
 #follow-login { margin-top: 10px; }
+.follow__alt { margin: 8px 0 0; }

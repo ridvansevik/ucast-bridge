@@ -348,7 +348,7 @@ const CROSS_ORIGIN_ALLOWED = new Set(['/api/cast']);
 // Tampermonkey eklentisi istekleri GM_xmlhttpRequest ile gönderir (CORS dışında) ve bu başlığı ekler.
 // Normal bir web sitesi bu özel başlığı başka bir adrese gönderemez: tarayıcı önce izin (preflight)
 // ister, sunucu reddeder. Böylece kumanda vb. sadece eklentiye açılır, rastgele sitelere değil.
-const USERSCRIPT_ALLOWED = new Set(['/api/cast', '/api/remote', '/api/health', '/api/playback']);
+const USERSCRIPT_ALLOWED = new Set(['/api/cast', '/api/remote', '/api/health', '/api/playback', '/api/livefollow/session']);
 app.use((req, res, next) => {
     const origin = req.headers.origin;
     if (!origin || CROSS_ORIGIN_ALLOWED.has(req.path)) return next();

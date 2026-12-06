@@ -228,6 +228,24 @@
     catch (err) { say('err', `Kumanda: ${err.message}`, err.hint); }
   });
 
+  // Canlı yayın takibi: X araması bu Chrome'daki X oturumuyla yapılır (Google ile giriş otomatik
+  // pencerede çalışmıyor). Sadece x.com açıkken görünür; çerezler yalnızca SunGate sunucusuna gider.
+  const onX = /^https:\/\/(?:[\w-]+\.)?(?:x|twitter)\.com\//i.test(tabUrl);
+  $('#x-session').hidden = !onX || !chrome.cookies;
+  $('#x-session').addEventListener('click', async () => {
+    const btn = $('#x-session');
+    btn.disabled = true;
+    try {
+      const all = [...await chrome.cookies.getAll({ domain: 'x.com' }), ...await chrome.cookies.getAll({ domain: 'twitter.com' })];
+      if (!all.some(c => c.name === 'auth_token')) { say('err', 'Bu Chrome\'da X oturumu yok.', 'Önce x.com\'a giriş yapın, sonra yeniden deneyin.'); return; }
+      const cookies = all.map(c => ({ name: c.name, value: c.value, domain: c.domain, path: c.path, secure: c.secure, httpOnly: c.httpOnly, sameSite: c.sameSite, expirationDate: c.expirationDate }));
+      await request('POST', '/api/livefollow/session', { cookies }, 60000);
+      say('ok', 'X oturumu SunGate\'e aktarıldı.', 'Canlı yayın takibi artık X\'te arama yapabilir.');
+    } catch (e) {
+      say('err', e.message, e.hint);
+    } finally { btn.disabled = false; }
+  });
+
   render();
   refresh();
   checkServer();

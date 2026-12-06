@@ -215,3 +215,39 @@ test('X: arama sayfasından canlı yayınlar sırayla okunur (yayın bağlantıs
         delete global.location;
     }
 });
+
+test('X: Chrome\'dan aktarılan oturum sadece x.com çerezleriyle profile yazılır; oturum çerezi yoksa reddedilir', async () => {
+    const { XLiveSearch, toPuppeteerCookies } = require('../src/XLiveSearch');
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const got = toPuppeteerCookies([
+        { name: 'auth_token', value: 'a', domain: '.x.com', path: '/', secure: true, httpOnly: true, sameSite: 'no_restriction', expirationDate: 1900000000.7 },
+        { name: 'ct0', value: 'b', domain: '.twitter.com', sameSite: 'lax' },
+        { name: 'SID', value: 'g', domain: '.google.com' },
+        { name: 'kt', value: 'x\ny', domain: 'x.com' },
+        { name: 'bad name', value: 'z', domain: 'x.com' },
+        null
+    ]);
+    assert.deepStrictEqual(got.map((c) => c.name), ['auth_token', 'ct0']);
+    assert.deepStrictEqual([got[0].sameSite, got[0].expires, got[1].path, got[1].sameSite], ['None', 1900000000, '/', 'Lax']);
+    assert.deepStrictEqual(toPuppeteerCookies('çöp'), []);
+
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xlive-'));
+    const jar = [];
+    let closed = 0;
+    const page = { setCookie: async (...c) => { jar.push(...c); }, cookies: async () => jar };
+    const puppeteer = { launch: async () => ({ pages: async () => [page], close: async () => { closed++; } }) };
+    let logins = 0;
+    const x = new XLiveSearch({ profileDir: path.join(dir, 'x-tarayici'), puppeteer, logger: { info() { }, warn() { } }, onLogin: () => { logins++; } });
+    try {
+        await assert.rejects(() => x.importSession([{ name: 'ct0', value: 'b', domain: '.x.com' }]), (e) => e.code === 'BAD_INPUT');
+        const r = await x.importSession([{ name: 'auth_token', value: 'a', domain: '.x.com' }, { name: 'ct0', value: 'b', domain: '.x.com' }]);
+        assert.strictEqual(r.count, 2);
+        assert.strictEqual(closed, 1, 'tarayıcı kapatıldı');
+        assert.strictEqual(logins, 1, 'bekleyen takip hemen arar');
+        assert.strictEqual(x.status().loggedIn, true);
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});

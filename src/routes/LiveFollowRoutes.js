@@ -4,10 +4,12 @@
  *   POST /api/livefollow { query, tvIp? } → takibi başlatır
  *   POST /api/livefollow { off: true }   → takibi bırakır
  *   POST /api/livefollow/login           → bilgisayarda X giriş penceresini açar (bir kez)
+ *   POST /api/livefollow/session { cookies } → Chrome eklentisinden X oturumu (sadece bu bilgisayardan)
  * Hizmetler: 'liveFollow' (LiveFollowService), 'xLive' (XLiveSearch)
  */
 const { RouteModule } = require('../core/RouteModule');
 const { AppError } = require('../core/AppError');
+const { isLoopback } = require('../Security');
 
 class LiveFollowRoutes extends RouteModule {
     get follow() { return this.ctx.get('liveFollow'); }
@@ -32,6 +34,22 @@ class LiveFollowRoutes extends RouteModule {
                 throw e;
             }
             res.json(this.view());
+        }));
+        // SunGate Chrome eklentisi: kullanıcının Chrome'undaki X oturumu (Google ile girişte otomatik pencere
+        // çalışmıyor). Oturum çerezi hassastır: sadece bu bilgisayardan (eklenti aynı makinede) kabul edilir.
+        r.post('/api/livefollow/session', this.handle(async (req, res) => {
+            if (!isLoopback(req.socket && req.socket.remoteAddress)) {
+                throw new AppError('FORBIDDEN', 'X oturumu sadece SunGate\'in çalıştığı bilgisayardaki Chrome\'dan aktarılabilir.', { status: 403 });
+            }
+            const b = req.body || {};
+            let r2;
+            try {
+                r2 = await this.x.importSession(b.cookies);
+            } catch (e) {
+                if (e && e.code === 'BAD_INPUT') throw new AppError('BAD_INPUT', e.message);
+                throw e;
+            }
+            res.json({ ...this.view(), imported: r2.count });
         }));
         r.post('/api/livefollow/login', this.handle(async (req, res) => {
             const r2 = await this.x.openLogin();

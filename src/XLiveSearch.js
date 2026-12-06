@@ -57,6 +57,31 @@ function loginWall(url) {
     return /\/(login|i\/flow\/login|i\/jf\/onboarding|account\/access|i\/flow\/signup)\b/i.test(String(url || ''));
 }
 
+/**
+ * chrome.cookies biçimindeki X çerezlerini tarayıcıya yazılabilir hale getirir; sadece x.com / twitter.com
+ * çerezleri alınır, alanlar sınırlanır (sunucuya gelen veri kullanıcı girdisi sayılır).
+ */
+function toPuppeteerCookies(list) {
+    const out = [];
+    const SAME = { no_restriction: 'None', lax: 'Lax', strict: 'Strict', none: 'None' };
+    for (const c of Array.isArray(list) ? list.slice(0, 200) : []) {
+        if (!c || typeof c.name !== 'string' || typeof c.value !== 'string') continue;
+        const domain = String(c.domain || '').toLowerCase();
+        if (!/^\.?(?:[a-z0-9-]+\.)*(?:x|twitter)\.com$/.test(domain)) continue;
+        if (!/^[\w.-]{1,128}$/.test(c.name) || c.value.length > 4096 || /[\r\n;]/.test(c.value)) continue;
+        const cookie = {
+            name: c.name, value: c.value, domain,
+            path: typeof c.path === 'string' && c.path.startsWith('/') ? c.path.slice(0, 200) : '/',
+            secure: !!c.secure, httpOnly: !!c.httpOnly
+        };
+        const ss = SAME[String(c.sameSite || '').toLowerCase()];
+        if (ss) cookie.sameSite = ss;
+        if (Number.isFinite(c.expirationDate) && c.expirationDate > 0) cookie.expires = Math.floor(c.expirationDate);
+        out.push(cookie);
+    }
+    return out;
+}
+
 class XLiveSearch {
     /**
      * @param {{
@@ -117,6 +142,37 @@ class XLiveSearch {
 
     static async _hasSession(page) {
         try { return (await page.cookies(X_ORIGIN)).some((c) => c.name === 'auth_token' && c.value); } catch (e) { return false; }
+    }
+
+    /**
+     * Kullanıcının kendi Chrome'undaki X oturumunu (SunGate eklentisinin "X oturumunu aktar" düğmesi)
+     * bu profile yazar. Google ile girişin otomatik pencerede çalışmadığı durumlar için.
+     * @param {Array<object>} list  chrome.cookies.getAll({ domain: 'x.com' }) çıktısı
+     * @returns {Promise<{ count: number }>}
+     * @throws {Error} code 'BAD_INPUT' (oturum çerezi yok)
+     */
+    importSession(list) {
+        const cookies = toPuppeteerCookies(list);
+        if (!cookies.some((c) => c.name === 'auth_token') || !cookies.some((c) => c.name === 'ct0')) {
+            return Promise.reject(Object.assign(new Error('Bu Chrome\'da X oturumu bulunamadı: önce Chrome\'da x.com\'a giriş yapın.'), { code: 'BAD_INPUT' }));
+        }
+        if (this._login) { this._login.close().catch(() => {}); this._login = null; }
+        const run = (this._busy || Promise.resolve()).catch(() => {}).then(async () => {
+            const browser = await this._launch(false);
+            try {
+                const page = (await browser.pages())[0] || await browser.newPage();
+                await page.setCookie(...cookies);
+                if (!(await XLiveSearch._hasSession(page))) throw new Error('Oturum tarayıcıya yazılamadı.');
+            } finally {
+                await browser.close().catch(() => {});
+            }
+            this._setLoggedIn(true);
+            this.logger.info('XLIVE', `✅ X oturumu Chrome'dan aktarıldı (${cookies.length} çerez).`);
+            return { count: cookies.length };
+        });
+        const mine = run.finally(() => { if (this._busy === mine) this._busy = null; });
+        this._busy = mine;
+        return mine.then((r) => { try { this.onLogin(); } catch (e) { /* önemsiz */ } return r; });
     }
 
     /**
@@ -206,4 +262,4 @@ class XLiveSearch {
     }
 }
 
-module.exports = { XLiveSearch, collectLiveCandidates, loginWall };
+module.exports = { XLiveSearch, collectLiveCandidates, loginWall, toPuppeteerCookies };

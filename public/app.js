@@ -5411,6 +5411,7 @@
       }
       $('#follow-x').textContent = x.loginOpen ? t('Giriş penceresi açık') : x.loggedIn ? t('X oturumu açık') : x.loggedIn === false ? t('X girişi gerekli') : '';
       $('#follow-login').hidden = !!x.loggedIn && !(f.active && f.state === 'login');
+      $('#follow-login-help').hidden = $('#follow-login').hidden;
       $('#follow-login').disabled = !!x.loginOpen;
     },
     async start() {
