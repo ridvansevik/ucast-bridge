@@ -130,7 +130,9 @@ class XLiveSearch {
         // Arama penceresi ekranın dışında açılır (bilgisayarda çalışanı rahatsız etmesin); giriş penceresi görünür
         args.push(...(visible ? ['--window-size=1100,860'] : ['--window-position=-32000,-32000', '--window-size=1280,900']));
         const exe = this.findBrowser();
-        const opts = { headless: false, userDataDir: this.profileDir, defaultViewport: null, args };
+        // pipe: tarayıcıyla konuşma bir TCP portu (DevTools) yerine borudan yapılır. Profilde X oturumu var;
+        // açık port olsaydı bilgisayardaki herhangi bir program tarayıcıya bağlanıp çerezleri okuyabilirdi.
+        const opts = { headless: false, userDataDir: this.profileDir, defaultViewport: null, args, pipe: true };
         try {
             return await this.puppeteer.launch({ ...opts, executablePath: exe || undefined });
         } catch (e) {
@@ -161,8 +163,9 @@ class XLiveSearch {
             const browser = await this._launch(false);
             try {
                 const page = (await browser.pages())[0] || await browser.newPage();
-                await page.setCookie(...cookies);
-                if (!(await XLiveSearch._hasSession(page))) throw new Error('Oturum tarayıcıya yazılamadı.');
+                // Hata iletisi çerezin kendisini içerebilir: günlüğe ve cevaba sadece genel ileti gider
+                const ok = await page.setCookie(...cookies).then(() => XLiveSearch._hasSession(page), () => false);
+                if (!ok) throw new Error('Oturum tarayıcıya yazılamadı.');
             } finally {
                 await browser.close().catch(() => {});
             }
@@ -173,6 +176,30 @@ class XLiveSearch {
         const mine = run.finally(() => { if (this._busy === mine) this._busy = null; });
         this._busy = mine;
         return mine.then((r) => { try { this.onLogin(); } catch (e) { /* önemsiz */ } return r; });
+    }
+
+    /**
+     * X oturumunu bu bilgisayardan siler (profil klasörü). Takip artık X'te arama yapamaz.
+     * @returns {Promise<{ removed: boolean }>}
+     */
+    forget() {
+        if (this._login) { this._login.close().catch(() => {}); this._login = null; }
+        const run = (this._busy || Promise.resolve()).catch(() => {}).then(async () => {
+            const existed = fs.existsSync(this.profileDir);
+            // Tarayıcı yeni kapandıysa Windows dosyaları kısa süre kilitli tutabilir
+            for (let i = 0; i < 5; i++) {
+                try { fs.rmSync(this.profileDir, { recursive: true, force: true }); break; } catch (e) {
+                    if (i === 4) throw new Error('X oturum klasörü silinemedi; biraz sonra yeniden deneyin.');
+                    await new Promise((r) => setTimeout(r, 1000));
+                }
+            }
+            this._setLoggedIn(false);
+            this.logger.info('XLIVE', '🗑️ X oturumu bu bilgisayardan silindi.');
+            return { removed: existed };
+        });
+        const mine = run.finally(() => { if (this._busy === mine) this._busy = null; });
+        this._busy = mine;
+        return mine;
     }
 
     /**

@@ -234,6 +234,10 @@
   $('#x-session').hidden = !onX || !chrome.cookies;
   $('#x-session').addEventListener('click', async () => {
     const btn = $('#x-session');
+    // Oturum çerezi şifresiz HTTP ile ağda dolaşmasın: sadece bu bilgisayardaki SunGate'e gönderilir
+    let local = false;
+    try { local = /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(new URL(server).hostname); } catch (e) { /* geçersiz adres */ }
+    if (!local) { say('err', 'X oturumu sadece bu bilgisayardaki SunGate\'e aktarılabilir.', `Sunucu adresi ${server}; aktarmak için SunGate'in çalıştığı bilgisayardaki Chrome'u kullanın.`); return; }
     btn.disabled = true;
     try {
       const all = [...await chrome.cookies.getAll({ domain: 'x.com' }), ...await chrome.cookies.getAll({ domain: 'twitter.com' })];

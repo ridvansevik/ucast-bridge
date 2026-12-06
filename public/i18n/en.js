@@ -1938,6 +1938,12 @@
   "Bu Chrome'da X oturumu bulunamadı: önce Chrome'da x.com'a giriş yapın.": "No X session in this Chrome: sign in to x.com in Chrome first.",
   "Oturum tarayıcıya yazılamadı.": "The session could not be written to the browser.",
   "X oturumu Chrome'dan aktarıldı ({0} çerez).": "X session imported from Chrome ({0} cookies).",
+  "X oturumunu bu bilgisayardan sil": "Remove X session from this computer",
+  "X oturumu bu bilgisayardan silinsin mi? Canlı yayın takibi için yeniden aktarmanız gerekir.": "Remove the X session from this computer? You will need to send it again for live stream follow.",
+  "X oturumu": "X session",
+  "X oturumu silindi": "X session removed",
+  "X oturumu silinemedi": "Could not remove X session",
+  "X oturum klasörü silinemedi; biraz sonra yeniden deneyin.": "Could not delete the X session folder; try again shortly.",
 };
   if (typeof module === 'object' && module.exports) module.exports = EN;
   else root.SUNGATE_I18N_EN = EN;

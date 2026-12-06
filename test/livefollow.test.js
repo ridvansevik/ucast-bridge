@@ -251,3 +251,26 @@ test('X: Chrome\'dan aktarılan oturum sadece x.com çerezleriyle profile yazıl
         fs.rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('X: oturum silinince profil klasörü gider; tarayıcı DevTools portu açmadan (boruyla) başlatılır', async () => {
+    const { XLiveSearch } = require('../src/XLiveSearch');
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xlive-'));
+    let opts = null;
+    const page = { setCookie: async () => {}, cookies: async () => [{ name: 'auth_token', value: 'a' }] };
+    const puppeteer = { launch: async (o) => { opts = o; fs.mkdirSync(o.userDataDir, { recursive: true }); return { pages: async () => [page], close: async () => {} }; } };
+    const x = new XLiveSearch({ profileDir: path.join(dir, 'x-tarayici'), puppeteer, logger: { info() { }, warn() { } } });
+    try {
+        await x.importSession([{ name: 'auth_token', value: 'a', domain: '.x.com' }, { name: 'ct0', value: 'b', domain: '.x.com' }]);
+        assert.strictEqual(opts.pipe, true);
+        assert.ok(!opts.args.some((a) => /remote-debugging-port/.test(a)));
+        assert.ok(fs.existsSync(path.join(dir, 'x-tarayici')));
+        assert.deepStrictEqual(await x.forget(), { removed: true });
+        assert.ok(!fs.existsSync(path.join(dir, 'x-tarayici')));
+        assert.strictEqual(x.status().loggedIn, false);
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});

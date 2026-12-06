@@ -5381,6 +5381,7 @@
       $('#follow-form').addEventListener('submit', (e) => { e.preventDefault(); this.start(); });
       $('#follow-stop').addEventListener('click', (e) => this.stop(e.currentTarget));
       $('#follow-login').addEventListener('click', (e) => this.login(e.currentTarget));
+      $('#follow-logout').addEventListener('click', (e) => this.logout(e.currentTarget));
       this.refresh();
       // Takip açıkken ya da sayfa görünürken durum güncel kalsın
       this.timer = setInterval(() => {
@@ -5412,6 +5413,7 @@
       $('#follow-x').textContent = x.loginOpen ? t('Giriş penceresi açık') : x.loggedIn ? t('X oturumu açık') : x.loggedIn === false ? t('X girişi gerekli') : '';
       $('#follow-login').hidden = !!x.loggedIn && !(f.active && f.state === 'login');
       $('#follow-login-help').hidden = $('#follow-login').hidden;
+      $('#follow-logout').hidden = !x.loggedIn;
       $('#follow-login').disabled = !!x.loginOpen;
     },
     async start() {
@@ -5430,6 +5432,13 @@
       const restore = busy(btn, '…');
       try { this.render(await api('/api/livefollow', { method: 'POST', body: { off: true }, label: 'Canlı yayın takibi' })); toast('info', t('Takip bırakıldı')); }
       catch (err) { toast('error', 'Takip bırakılamadı', { text: err.message, hint: err.hint }); }
+      finally { restore(); this.render(this.data); }
+    },
+    async logout(btn) {
+      if (!confirm(t('X oturumu bu bilgisayardan silinsin mi? Canlı yayın takibi için yeniden aktarmanız gerekir.'))) return;
+      const restore = busy(btn, '…');
+      try { this.render(await api('/api/livefollow/logout', { method: 'POST', body: {}, timeout: 30000, label: 'X oturumu' })); toast('success', t('X oturumu silindi')); }
+      catch (err) { toast('error', 'X oturumu silinemedi', { text: err.message, hint: err.hint }); }
       finally { restore(); this.render(this.data); }
     },
     async login(btn) {
