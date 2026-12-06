@@ -468,8 +468,13 @@ class TranscodeEngine {
                 '-reconnect_streamed', '1', 
                 '-reconnect_delay_max', '5'
             );
+            // Canlı yayın: sunucuya bağlanırken zaman aşımı olursa (X'in görüntü sunucusunda "Error -138") FFmpeg
+            // kapanıp yeniden başlamasın, kendisi yeniden bağlansın
+            if (data.isLive) args.push('-reconnect_on_network_error', '1');
             if (data.isHls || data.video.includes('m3u8')) {
                 args.push('-extension_picky', '0', '-http_persistent', '0');
+                // Canlı listede bir parça alınamazsa birkaç kez yeniden istenir (varsayılan 0: tek hatada akış biterdi)
+                if (data.isLive) args.push('-seg_max_retry', '5');
             }
             // Adı .m3u8 olmayan, içerik tipi de belirsiz liste (ör. /stream?id=7): FFmpeg kendisi tanımaz
             if (data.isHls && !data.video.includes('m3u8')) args.push('-f', 'hls');

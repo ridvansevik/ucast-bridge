@@ -53,16 +53,38 @@ test('takip: arar ve ilk açık canlı yayını açar; bitince sıradakine geçe
 });
 
 test('takip: bitmiş (artık canlı olmayan) sonuçlar atlanır; kopup gelmeyen yayından da geçilir', async () => {
-    const { svc, engine, casts, settle } = setup({ results: [A, B, C], live: (u) => u !== B.url });
+    let aDead = false;
+    let clock = 1000;
+    const { svc, engine, casts, settle } = setup({ results: [A, B, C], live: (u) => u !== B.url && !(u === A.url && aDead), now: () => clock });
     await svc.start('cumhurbaşkanı');
     await settle();
     engine.emit('liveRetry', {}, 1);
     engine.emit('liveRetry', {}, 2);
     await settle();
     assert.strictEqual(casts.length, 1, 'kısa kopmada beklenir');
+    // Sık kopuyor ama yayın X'te hâlâ canlı: aynı yayında kalınır (bağlantı sorunu)
     engine.emit('liveRetry', {}, 4);
     await settle();
+    assert.strictEqual(casts.length, 1, 'canlı yayından atlanmaz');
+    assert.strictEqual(svc.status().state, 'watching');
+    engine.emit('liveRetry', {}, 5);
+    await settle();
+    assert.strictEqual(casts.length, 1, 'dakikada bir sorulur');
+    // Yayıncı kapattı
+    aDead = true;
+    clock += 61000;
+    engine.emit('liveRetry', {}, 6);
+    await settle();
     assert.deepStrictEqual(casts.map((c) => c.videoUrl), [A.url, C.url], 'B canlı değil: atlandı');
+});
+
+test('takip: bütün yeniden denemeler tükenirse (yayın canlı görünse de) sıradakine geçilir', async () => {
+    const { svc, engine, casts, settle } = setup({ results: [A, B] });
+    await svc.start('cumhurbaşkanı');
+    await settle();
+    engine.emit('liveEnded', {}, 'failed');
+    await settle();
+    assert.deepStrictEqual(casts.map((c) => c.videoUrl), [A.url, B.url]);
 });
 
 test('takip: açık canlı yayın varsa önce o izlenir; X\'ten elle açılan yayın bitince aranır', async () => {
@@ -137,9 +159,9 @@ test('takip: yeni yayın açılır açılmaz gelen olay (eski bağlantıdan) yen
     await svc.start('cumhurbaşkanı');
     await settle();
     clock += 5000;
-    engine.emit('liveRetry', {}, 6);
+    engine.emit('liveEnded', {}, 'ended');
     await settle();
-    assert.strictEqual(casts.length, 1, 'eski bağlantının denemesi sayılmaz');
+    assert.strictEqual(casts.length, 1, 'eski bağlantının olayı sayılmaz');
     clock += 40000;
     engine.emit('liveEnded', {}, 'ended');
     await settle();

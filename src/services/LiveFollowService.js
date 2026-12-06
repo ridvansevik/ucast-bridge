@@ -28,7 +28,7 @@ class LiveFollowService {
     constructor(deps) {
         Object.assign(this, {
             logger: console, now: () => Date.now(), timers: { setTimeout, clearTimeout },
-            failSwitchAfter: 4, retryMs: 60000, giveUpMs: 30 * 60000, maxCandidates: 8, graceMs: 30000
+            failSwitchAfter: 4, retryMs: 60000, giveUpMs: 30 * 60000, maxCandidates: 8, graceMs: 30000, recheckMs: 60000
         }, deps);
         /** @type {null|{ query: string, tvIp?: string, tried: Set<string>, pb: object|null, current: object|null, switches: number, state: string, message: string, since: number }} */
         this.follow = null;
@@ -43,7 +43,8 @@ class LiveFollowService {
                 this._endedPb = this.playback.current;
                 this._onLiveEnded(reason);
             });
-            this.engineEvents.on('liveRetry', (data, n) => { if (n >= this.failSwitchAfter) this._onLiveEnded('failed'); });
+            // Sık kopma: yayın bitmiş olabilir ya da sadece bağlantı sorunudur (yayın X'te hâlâ canlıysa geçilmez)
+            this.engineEvents.on('liveRetry', (data, n) => { if (n >= this.failSwitchAfter) this._onLiveEnded('unstable'); });
         }
     }
 
@@ -147,8 +148,31 @@ class LiveFollowService {
         if (!f.pb || this.playback.current !== f.pb) return;
         // Yeni yayın açıldıktan hemen sonra gelen olay, TV'nin henüz bırakmadığı ESKİ bağlantıdan olabilir
         if (f.openedAt && this.now() - f.openedAt < this.graceMs) return;
+        if (reason === 'unstable') {
+            // Bağlantı sık koptu ama yeniden bağlanmalar görüntü getiriyor olabilir: yayın X'te hâlâ canlıysa
+            // aynı yayında kalınır (yayıncı kapatmadıkça başka yayına atlanmaz). En fazla dakikada bir sorulur.
+            if (this._checking || (f.liveCheckedAt && this.now() - f.liveCheckedAt < this.recheckMs)) return;
+            const url = f.current && f.current.url;
+            if (!url) return this._switch(f, reason);
+            this._checking = true;
+            this.isLive(url).then((live) => live, () => false).then((live) => {
+                this._checking = false;
+                if (this.follow !== f || f.state !== 'watching' || this.playback.current !== f.pb) return;
+                f.liveCheckedAt = this.now();
+                if (live) {
+                    this.logger.info('LIVEFOLLOW', '📶 Bağlantı kopup geliyor ama yayın X\'te hâlâ canlı; aynı yayında kalınıyor.');
+                    return;
+                }
+                this._switch(f, 'failed');
+            });
+            return;
+        }
+        this._switch(f, reason);
+    }
+
+    _switch(f, reason) {
         f.since = this.now(); // "uzun süre bulunamadı" süresi buradan sayılır
-        this.logger.info('LIVEFOLLOW', `${reason === 'failed' ? '⚠️ Yayın geri gelmiyor' : '🏁 Yayın bitti'}; X'te sıradaki canlı yayın aranıyor…`);
+        this.logger.info('LIVEFOLLOW', `${reason === 'ended' ? '🏁 Yayın bitti' : '⚠️ Yayın geri gelmiyor'}; X'te sıradaki canlı yayın aranıyor…`);
         this.next().catch((e) => this.logger.warn('LIVEFOLLOW', e.message));
     }
 

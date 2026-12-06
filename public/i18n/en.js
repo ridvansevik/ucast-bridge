@@ -1944,6 +1944,7 @@
   "X oturumu silindi": "X session removed",
   "X oturumu silinemedi": "Could not remove X session",
   "X oturum klasörü silinemedi; biraz sonra yeniden deneyin.": "Could not delete the X session folder; try again shortly.",
+  "Bağlantı kopup geliyor ama yayın X'te hâlâ canlı; aynı yayında kalınıyor.": "The connection keeps dropping, but the stream is still live on X; staying on the same stream.",
 };
   if (typeof module === 'object' && module.exports) module.exports = EN;
   else root.SUNGATE_I18N_EN = EN;
