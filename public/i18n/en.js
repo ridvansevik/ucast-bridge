@@ -1945,6 +1945,11 @@
   "X oturumu silinemedi": "Could not remove X session",
   "X oturum klasörü silinemedi; biraz sonra yeniden deneyin.": "Could not delete the X session folder; try again shortly.",
   "Bağlantı kopup geliyor ama yayın X'te hâlâ canlı; aynı yayında kalınıyor.": "The connection keeps dropping, but the stream is still live on X; staying on the same stream.",
+  "Yedek hazır: {0}": "Backup ready: {0}",
+  "Yedek yayın hâlâ canlı; aramaya gerek kalmadan açılıyor.": "The backup stream is still live; opening it without searching.",
+  "Yedek yayın aranamadı: {0}": "Could not look for a backup stream: {0}",
+  "Yedek canlı yayın hazır: {0}": "Backup live stream ready: {0}",
+  "Yedek yayın deneniyor: {0}": "Trying the backup stream: {0}",
 };
   if (typeof module === 'object' && module.exports) module.exports = EN;
   else root.SUNGATE_I18N_EN = EN;

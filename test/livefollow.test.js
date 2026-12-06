@@ -9,7 +9,7 @@ const { PlaybackService } = require('../src/services/PlaybackService');
 const { LiveFollowService } = require('../src/services/LiveFollowService');
 const { loginWall, collectLiveCandidates } = require('../src/XLiveSearch');
 
-function setup({ results = [], live = () => true, castFails = () => false, graceMs = 0, now = () => Date.now() } = {}) {
+function setup({ results = [], live = () => true, castFails = () => false, graceMs = 0, now = () => Date.now(), backupMs = 0, releaseHold = null } = {}) {
     const playback = new PlaybackService({ logger: { warn() { } } });
     const engine = new EventEmitter();
     const casts = [];
@@ -17,7 +17,7 @@ function setup({ results = [], live = () => true, castFails = () => false, grace
     let searches = 0;
     let list = results;
     const svc = new LiveFollowService({
-        playback, engineEvents: engine, logger: { info() { }, warn() { } }, graceMs, now,
+        playback, engineEvents: engine, logger: { info() { }, warn() { } }, graceMs, now, backupMs, backupFirstMs: 90000, releaseHold,
         cast: { cast: async (b) => {
             casts.push(b);
             if (castFails(b.videoUrl)) throw new Error('açılmadı');
@@ -322,4 +322,120 @@ test('motor: sabit kare boyutu filtresi; kaynak sadece aynı boyuttaki canlı ba
     } finally {
         TE._liveSession = prev;
     }
+});
+
+test('takip: izlerken arka planda yedek canlı yayın bulunur; yayın bitince aranmadan yedeğe geçilir', async () => {
+    const { svc, engine, casts, timers, settle, searches, setResults } = setup({ results: [A, B, C], backupMs: 240000 });
+    await svc.start('cumhurbaşkanı');
+    await settle();
+    assert.deepStrictEqual(casts.map((c) => c.videoUrl), [A.url]);
+    const first = timers.find((t) => t.ms === 90000);
+    assert.ok(first, 'yedek araması açılıştan 90 sn sonra');
+    assert.strictEqual(svc.status().backup, null);
+    first.fn();
+    await settle(); await settle();
+    assert.strictEqual(svc.status().backup.url, B.url, 'izlenen yayın (A) yedek olmaz');
+    assert.ok(timers.some((t) => t.ms === 240000), 'sonra 4 dakikada bir yenilenir');
+
+    // Artık arama yapılamasa da (ör. X yavaş) yedek hemen açılır
+    const before = searches();
+    setResults(new Error('X yanıt vermedi'));
+    engine.emit('liveEnded', {}, 'ended');
+    await settle();
+    assert.deepStrictEqual(casts.map((c) => c.videoUrl), [A.url, B.url]);
+    assert.strictEqual(searches(), before, 'yedek varken X araması beklenmez');
+    assert.strictEqual(svc.status().state, 'watching');
+});
+
+test('takip: yedek yayın bu arada bittiyse normal arama yapılır; eski yedek kullanılmaz', async () => {
+    let bDead = false;
+    let clock = 1000;
+    const { svc, engine, casts, timers, settle, searches } = setup({ results: [A, B, C], backupMs: 240000, live: (u) => !(u === B.url && bDead), now: () => clock });
+    await svc.start('cumhurbaşkanı');
+    await settle();
+    timers.find((t) => t.ms === 90000).fn();
+    await settle(); await settle();
+    assert.strictEqual(svc.status().backup.url, B.url);
+    bDead = true;
+    const before = searches();
+    clock += 31000;
+    engine.emit('liveEnded', {}, 'ended');
+    await settle(); await settle();
+    assert.deepStrictEqual(casts.map((c) => c.videoUrl), [A.url, C.url], 'B bitmiş: aramadaki sıradaki (C) açıldı');
+    assert.strictEqual(searches(), before + 1);
+
+    // 6 dakikadan eski yedek denenmez (o arada çok şey değişmiş olabilir)
+    const s2 = setup({ results: [A, B, C], backupMs: 240000, now: () => clock });
+    await s2.svc.start('canlı');
+    await s2.settle();
+    s2.timers.find((t) => t.ms === 90000).fn();
+    await s2.settle(); await s2.settle();
+    assert.strictEqual(s2.svc.status().backup.url, B.url);
+    clock += 7 * 60000;
+    s2.setResults([A, C]);
+    s2.engine.emit('liveEnded', {}, 'ended');
+    await s2.settle(); await s2.settle();
+    assert.deepStrictEqual(s2.casts.map((c) => c.videoUrl), [A.url, C.url]);
+});
+
+test('takip: yayın bitip yenisi aranırken TV için bekleme ekranı istenir; takip bitince ekran kapatılır', async () => {
+    let released = 0;
+    const { svc, engine, settle, setResults } = setup({ results: [A], releaseHold: () => { released++; } });
+    await svc.start('cumhurbaşkanı canlı');
+    await settle();
+    assert.strictEqual(svc.holdInfo(), null, 'izlerken bekleme ekranı yok');
+    setResults([]);
+    engine.emit('liveEnded', {}, 'ended');
+    // Motor olayın hemen ardından sorar: takip aramaya başlamış olmalı
+    const h = svc.holdInfo();
+    assert.ok(h && h.lines.length === 3);
+    assert.match(h.lines[2], /cumhurbaşkanı canlı/);
+    await settle();
+    assert.strictEqual(svc.status().state, 'waiting');
+    assert.ok(svc.holdInfo(), 'bulunamadı, bekleniyor: ekran açık kalır');
+    // Yeni takip başlatmak ekranı kapatmaz (yeni yayın aynı bağlantıya gelebilir)
+    await svc.start('başka arama');
+    assert.strictEqual(released, 0);
+    svc.stop();
+    assert.strictEqual(released, 1);
+    assert.strictEqual(svc.holdInfo(), null);
+});
+
+test('motor: bekleme ekranı aynı kare boyutunda, sessiz, FFmpeg üreticisinden; yazılar filtreyi bozamaz', () => {
+    const TE = require('../src/TranscodeEngine');
+    const d = TE.slateData({ video: 'https://pscp/live.m3u8', isHls: true, referer: 'https://x.com/', isLive: true, fixedFrame: { w: 1280, h: 720, fps: 30 }, encoder: 'cpu', audioIndex: 1, subtitle: 'a.srt' },
+        { lines: ['Yayın sona erdi', "X'te aranıyor", "a:b,c;[d]='e' %{f}"] });
+    assert.strictEqual(d.slate, true);
+    assert.strictEqual(d.subtitle, null);
+    assert.strictEqual(d.audioIndex, undefined);
+    assert.match(d.video, /^color=c=0x10151c:s=1280x720:r=30,drawtext=/);
+    assert.match(d.video, /\[out0\];anullsrc=r=48000:cl=stereo\[out1\]$/);
+    assert.ok(d.video.includes("text='X’te aranıyor'"), 'kesme işareti tipografik olur');
+    assert.ok(d.video.includes("text='a b c d ’e’ f'"), 'filtre karakterleri atılır');
+    const args = new TE()._buildArgs(d);
+    const i = args.indexOf('-i');
+    assert.deepStrictEqual(args.slice(i - 3, i), ['-re', '-f', 'lavfi']);
+    assert.ok(!args.includes('-headers'), 'üreticiye HTTP başlığı gitmez');
+    const vf = args[args.indexOf('-vf') + 1];
+    assert.match(vf, /scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720/);
+    assert.ok(args.includes('mpegts') && args.includes('aac'));
+    // Bekleme ekranı kapatma: sadece ekran gösteriliyorsa
+    const prev = TE._liveSession;
+    try {
+        TE._liveSession = null;
+        assert.strictEqual(TE.endLiveHold(), false);
+        TE._liveSession = { release: () => true };
+        assert.strictEqual(TE.endLiveHold(), true);
+    } finally { TE._liveSession = prev; }
+});
+
+test('X: aramada resim, video ve yayın önizlemeleri indirilmez; sayfa ve veri istekleri geçer', () => {
+    const { skipRequest } = require('../src/XLiveSearch');
+    assert.strictEqual(skipRequest('image', 'https://pbs.twimg.com/a.jpg'), true);
+    assert.strictEqual(skipRequest('media', 'https://x.com/v.mp4'), true);
+    assert.strictEqual(skipRequest('xhr', 'https://video.twimg.com/ext_tw_video/1/a.m4s'), true);
+    assert.strictEqual(skipRequest('xhr', 'https://prod-fastly-eu-west-1.video.pscp.tv/live.m3u8'), true);
+    assert.strictEqual(skipRequest('script', 'https://abs.twimg.com/responsive-web/client-web/main.js'), false);
+    assert.strictEqual(skipRequest('xhr', 'https://x.com/i/api/graphql/abc/SearchTimeline'), false);
+    assert.strictEqual(skipRequest('document', 'https://x.com/search?q=a'), false);
 });

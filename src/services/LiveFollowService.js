@@ -10,6 +10,12 @@
  *   stop()                  takibi bırakır
  *   status()                arayüz için durum
  *
+ * Yedek yayın: izlenen yayın sürerken birkaç dakikada bir aynı arama arka planda yapılır ve açık bir başka canlı
+ * yayın "yedek" olarak not edilir (görüntüsü çekilmez; sadece adresi ve canlı olduğu). Yayın bitince arama
+ * beklenmeden önce yedek denenir: geçiş birkaç saniyeye iner.
+ * Bekleme ekranı: yayın bitip yenisi aranırken TV bağlantısı kapatılmaz (holdInfo); FFmpeg aynı bağlantıda
+ * "aranıyor" ekranı gösterir, yeni yayın da aynı bağlantıya geçer. Takip biterse releaseHold() ekranı kapatır.
+ *
  * Kullanıcı başka bir şey açarsa ya da kumandadan durdurursa takip kendiliğinden biter.
  * Yayının bittiğini TranscodeEngine söyler ('liveEnded' / 'liveRetry' olayları).
  */
@@ -28,8 +34,12 @@ class LiveFollowService {
     constructor(deps) {
         Object.assign(this, {
             logger: console, now: () => Date.now(), timers: { setTimeout, clearTimeout },
-            failSwitchAfter: 4, retryMs: 60000, giveUpMs: 30 * 60000, maxCandidates: 8, graceMs: 30000, recheckMs: 60000
+            failSwitchAfter: 4, retryMs: 60000, giveUpMs: 30 * 60000, maxCandidates: 8, graceMs: 30000, recheckMs: 60000,
+            // Yedek yayın: ilk arama açılıştan 90 sn sonra, sonra 4 dakikada bir; 6 dakikadan eski yedek yeniden sorulur
+            backupFirstMs: 90000, backupMs: 4 * 60000, backupMaxAgeMs: 6 * 60000, backupChecks: 3,
+            releaseHold: null
         }, deps);
+        this._bgTimer = null;
         /** @type {null|{ query: string, tvIp?: string, tried: Set<string>, pb: object|null, current: object|null, switches: number, state: string, message: string, since: number }} */
         this.follow = null;
         this._expect = null;   // bizim açtığımız adres ('started' olayında tanımak için)
@@ -57,8 +67,19 @@ class LiveFollowService {
         if (!f) return { active: false };
         return {
             active: true, query: f.query, state: f.state, message: f.message, switches: f.switches,
-            current: f.current ? { url: f.current.url, author: f.current.author || '', text: f.current.text || '' } : null
+            current: f.current ? { url: f.current.url, author: f.current.author || '', text: f.current.text || '' } : null,
+            backup: f.backup ? { url: f.backup.c.url, author: f.backup.c.author || '', text: f.backup.c.text || '' } : null
         };
+    }
+
+    /**
+     * Yayın bitti, yenisi aranıyor: TV bağlantısı açık tutulup bekleme ekranı gösterilsin mi?
+     * @returns {null|{ lines: string[] }}
+     */
+    holdInfo() {
+        const f = this.follow;
+        if (!f || !['searching', 'waiting', 'opening'].includes(f.state)) return null;
+        return { lines: ['Yayın sona erdi', 'Sıradaki canlı yayın X\'te aranıyor…', `«${f.query}»`] };
     }
 
     /**
@@ -68,7 +89,7 @@ class LiveFollowService {
     async start(query, { tvIp } = {}) {
         const q = LiveFollowService.cleanQuery(query);
         if (q.length < 2) throw Object.assign(new Error('Aranacak bir şey yazın (ör. "cumhurbaşkanı canlı yayın").'), { code: 'BAD_INPUT' });
-        this.stop(true);
+        this.stop(true, true);
         const pb = this.playback.current;
         // Açık canlı yayın: oynatma kaydı duruyor ama yayın zaten bittiyse (TV boş ekranda) beklenecek bir şey yok
         const alreadyEnded = !!(pb && this._endedPb === pb);
@@ -82,6 +103,7 @@ class LiveFollowService {
             this.follow.current = { url: pb.sourceUrl, author: '', text: pb.title || '' };
             this._set('watching', 'Açık yayın izleniyor; bitince X\'te yeniden aranacak.');
             this.logger.info('LIVEFOLLOW', `🔁 Canlı yayın takibi: "${q}" (açık yayın bitince sıradakine geçilecek)`);
+            this._scheduleBackup(this.follow, this.backupFirstMs);
             return this.status();
         }
         this.logger.info('LIVEFOLLOW', `🔁 Canlı yayın takibi: "${q}" — X'te aranıyor…`);
@@ -99,12 +121,21 @@ class LiveFollowService {
         return true;
     }
 
-    stop(silent = false) {
+    /**
+     * @param {boolean} [silent]
+     * @param {boolean} [keepHold] bekleme ekranı açık kalsın (yeni takip hemen başlıyor)
+     */
+    stop(silent = false, keepHold = false) {
         if (!this.follow) return;
         if (!silent) this.logger.info('LIVEFOLLOW', '⏹️ Canlı yayın takibi bırakıldı.');
         this.follow = null;
         this._expect = null;
         if (this._timer) { this.timers.clearTimeout(this._timer); this._timer = null; }
+        if (this._bgTimer) { this.timers.clearTimeout(this._bgTimer); this._bgTimer = null; }
+        // Bekleme ekranı gösteriliyorsa kapanır (TV yayının bittiğini görür)
+        if (!keepHold && typeof this.releaseHold === 'function') {
+            try { this.releaseHold(); } catch (e) { /* bağlantı zaten kapalı */ }
+        }
     }
 
     /** Aynı yayının farklı yazımları (sorgu, sonda /) aynı sayılsın */
@@ -172,6 +203,7 @@ class LiveFollowService {
 
     _switch(f, reason) {
         f.since = this.now(); // "uzun süre bulunamadı" süresi buradan sayılır
+        if (this._bgTimer) { this.timers.clearTimeout(this._bgTimer); this._bgTimer = null; }
         this.logger.info('LIVEFOLLOW', `${reason === 'ended' ? '🏁 Yayın bitti' : '⚠️ Yayın geri gelmiyor'}; X'te sıradaki canlı yayın aranıyor…`);
         this.next().catch((e) => this.logger.warn('LIVEFOLLOW', e.message));
     }
@@ -188,6 +220,19 @@ class LiveFollowService {
         if (!f) return null;
         if (this._timer) { this.timers.clearTimeout(this._timer); this._timer = null; }
         f.state = 'searching';
+        // Önce arka planda bulunan yedek yayın (X araması beklenmez); hâlâ canlıysa hemen açılır
+        const b = f.backup;
+        f.backup = null;
+        if (b && !f.tried.has(b.k) && this.now() - b.at < this.backupMaxAgeMs) {
+            this._set('searching', `Yedek yayın deneniyor: ${b.c.author || b.c.url}`);
+            let live = false;
+            try { live = await this.isLive(b.c.url); } catch (e) { live = false; }
+            if (this.follow !== f) return null;
+            if (live) {
+                this.logger.info('LIVEFOLLOW', '🛟 Yedek yayın hâlâ canlı; aramaya gerek kalmadan açılıyor.');
+                return this._open(f, b.c, b.k);
+            }
+        }
         this._set('searching', 'X\'te canlı yayın aranıyor…');
         let list;
         try {
@@ -239,7 +284,55 @@ class LiveFollowService {
         this._set('watching', `İzleniyor: ${c.author || c.url}`);
         f.since = this.now();
         f.openedAt = this.now();
+        this._scheduleBackup(f, this.backupFirstMs);
         return c;
+    }
+
+    /** Yedek yayın aramasını zamanlar (izlenirken birkaç dakikada bir) */
+    _scheduleBackup(f, ms = this.backupMs) {
+        if (this._bgTimer) { this.timers.clearTimeout(this._bgTimer); this._bgTimer = null; }
+        if (this.follow !== f || !(this.backupMs > 0)) return;
+        this._bgTimer = this.timers.setTimeout(() => {
+            this._bgTimer = null;
+            this._refreshBackup(f)
+                .catch((e) => this.logger.warn('LIVEFOLLOW', `Yedek yayın aranamadı: ${e.message}`))
+                .then(() => { if (this.follow === f && f.state === 'watching' && !this._bgTimer) this._scheduleBackup(f); });
+        }, ms);
+        if (this._bgTimer && this._bgTimer.unref) this._bgTimer.unref();
+    }
+
+    /**
+     * Arka planda aynı aramayı yapar; izlenen ve denenmiş yayınlar dışındaki ilk AÇIK canlı yayını yedek olarak
+     * not eder. Yayının görüntüsü çekilmez (internet harcamaz): sadece adresi ve X'te canlı olduğu.
+     */
+    async _refreshBackup(f) {
+        if (this.follow !== f || f.state !== 'watching' || this._run) return null;
+        let list;
+        try {
+            list = await this.search(f.query);
+        } catch (e) {
+            // Giriş gerekiyor / tarayıcı meşgul: yedek bu sefer yok; asıl geçişte zaten söylenir
+            return null;
+        }
+        const cur = f.current ? LiveFollowService.key(f.current.url) : '';
+        let checked = 0;
+        for (const c of list || []) {
+            if (this.follow !== f || f.state !== 'watching') return null;
+            const k = LiveFollowService.key(c.url);
+            if (k === cur || f.tried.has(k)) continue;
+            if (checked++ >= this.backupChecks) break;
+            let live = false;
+            try { live = await this.isLive(c.url); } catch (e) { live = false; }
+            if (this.follow !== f || f.state !== 'watching') return null;
+            if (live) {
+                const prev = f.backup;
+                f.backup = { c, k, at: this.now() };
+                if (!prev || prev.k !== k) this.logger.info('LIVEFOLLOW', `🛟 Yedek canlı yayın hazır: ${c.author || c.url}`);
+                return f.backup;
+            }
+        }
+        f.backup = null;
+        return null;
     }
 
     _later(f, message, ms = this.retryMs) {

@@ -70,6 +70,47 @@ class TranscodeEngine {
         return s.swap(data);
     }
 
+    /**
+     * Canlı yayın takibi: yayın bitince TV bağlantısı kapatılmasın mı? Takip yeni yayını ararken
+     * { lines: [...] } döndürür; bağlantıda bekleme ekranı gösterilir, yeni yayın aynı bağlantıya geçer.
+     * @type {null|(() => (null|{ lines: string[] }))}
+     */
+    static liveHold = null;
+
+    /** Bekleme ekranını kapatır (takip bitti / vazgeçildi): TV yayının bittiğini görür. */
+    static endLiveHold() {
+        const s = TranscodeEngine._liveSession;
+        return !!(s && s.release && s.release());
+    }
+
+    /** Bekleme ekranı yazısı: drawtext'i bozan karakterler atılır, satır uzunluğu sınırlanır */
+    static slateText(t) {
+        return String(t || '').replace(/'/g, '’').replace(/[\\'":;,%\[\]{}=\r\n\t]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+    }
+
+    /**
+     * Bekleme ekranı: aynı kare boyutunda / hızında, sessiz, ortada yazılar. Kaynak FFmpeg'in kendi üreticisi (lavfi);
+     * kodlama ayarları yayınla aynıdır (kutunun kod çözücüsü değişim görmez).
+     */
+    static slateData(d, info) {
+        const ff = d.fixedFrame;
+        const w = Number(ff.w), h = Number(ff.h), fps = Number(ff.fps) || 30;
+        let font = null;
+        try { font = require('./AmbientScreen').findFonts().regular; } catch (e) { font = null; }
+        const lines = ((info && info.lines) || []).map(TranscodeEngine.slateText).filter(Boolean).slice(0, 3);
+        const sizes = [Math.round(h / 12), Math.round(h / 20), Math.round(h / 26)];
+        const ys = [-Math.round(h / 9), Math.round(h / 30), Math.round(h / 7)];
+        const fontArg = font ? `fontfile='${String(font).replace(/\\/g, '/').replace(/:/g, '\\:')}':` : '';
+        const texts = lines.map((t, i) => `drawtext=${fontArg}text='${t}':expansion=none:fontsize=${sizes[i]}:fontcolor=white@${i ? '0.75' : '0.95'}:x=(w-tw)/2:y=(h-th)/2+${ys[i]}`);
+        const graph = `color=c=0x10151c:s=${w}x${h}:r=${fps}${texts.length ? ',' + texts.join(',') : ''}[out0];anullsrc=r=48000:cl=stereo[out1]`;
+        return {
+            ...d, video: graph, slate: true, isHls: false, audio: undefined, audioIndex: undefined, audioOffset: undefined,
+            subtitle: null, imageSubIndex: undefined, hdr: null, videoCopy: false, startTime: 0, referer: undefined,
+            sourceFps: fps, interlaced: false, smoothLive: false, audioDelay: 0, dialogBoost: false, audioChannels: 2,
+            title: d.title
+        };
+    }
+
     static _emitLive(event, ...args) {
         try { TranscodeEngine.events.emit(event, ...args); } catch (e) { Logger.warn('FFMPEG', `Canlı yayın olayı işlenemedi: ${e.message}`); }
     }
@@ -504,6 +545,8 @@ class TranscodeEngine {
         // 4K / HEVC dosya: ekran kartı çözer, kareler ekran kartında kalır (küçültme de orada yapılır)
         const gpu = TranscodeEngine.gpuDecodeFor(data, data.height || this.height);
         if (gpu) args.push('-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda');
+        // Bekleme ekranı (canlı yayın takibi): FFmpeg'in kendi ürettiği görüntü, gerçek zaman hızında
+        if (data.slate) args.push('-re', '-f', 'lavfi');
         args.push('-i', data.video);
 
         // Ses ayrı dosyadaysa (YouTube) onu da ekle ve map et
@@ -831,6 +874,9 @@ class TranscodeEngine {
         let restartTimer = null;
         let waitingDrain = false;    // TV okumayı yavaşlattı (duraklatıldı/arabellek dolu): bu donma sayılmaz
         let swapping = false;        // canlı yayın takibi: kaynak değişiyor (yeniden deneme sayılmaz)
+        let holding = false;         // canlı yayın takibi: yayın bitti, yenisi aranırken bekleme ekranı gösteriliyor
+        let holdSince = 0;
+        const HOLD_MAX_MS = 35 * 60000; // takip en fazla 30 dk arar; bekleme ekranı bundan uzun açık kalmaz
         let procBytes = 0;           // çalışan FFmpeg'in yazdığı bayt (TS paket hizası için)
 
         // Boş TS paketleri SADECE hiçbir FFmpeg çıktı yazmıyorken gönderilir
@@ -866,14 +912,38 @@ class TranscodeEngine {
             frame: () => currentData.fixedFrame || null,
             swap: (nd) => {
                 if (closed) return false;
+                holding = false;
                 currentData = { ...nd, startTime: 0 };
                 ffmpegArgs = this._buildArgs(currentData);
                 restarts = 0;
                 Logger.info('FFMPEG', '🔀 Canlı yayın aynı TV bağlantısında değiştiriliyor…');
                 if (current) { swapping = true; killTree(current); } else { clearTimeout(restartTimer); start(); }
                 return true;
+            },
+            release: () => {
+                if (closed || !holding) return false;
+                Logger.info('FFMPEG', '⏹️ Canlı yayın takibi bitti; bekleme ekranı kapatıldı.');
+                finish();
+                return true;
             }
         } : null;
+
+        // Yayın bitti: takip yenisini arıyorsa bağlantı kapatılmaz, bekleme ekranına geçilir
+        const enterHold = () => {
+            if (closed || !session || !currentData.fixedFrame || currentData.slate || typeof TranscodeEngine.liveHold !== 'function') return false;
+            let info = null;
+            try { info = TranscodeEngine.liveHold(); } catch (e) { info = null; }
+            if (!info) return false;
+            holding = true;
+            holdSince = Date.now();
+            restarts = 0;
+            currentData = TranscodeEngine.slateData(currentData, info);
+            ffmpegArgs = this._buildArgs(currentData);
+            Logger.info('FFMPEG', '⏳ Sıradaki yayın aranırken TV\'de bekleme ekranı gösteriliyor (bağlantı açık).');
+            clearTimeout(restartTimer);
+            start();
+            return true;
+        };
         if (session) TranscodeEngine._liveSession = session;
 
         const start = () => {
@@ -919,6 +989,8 @@ class TranscodeEngine {
                 if (rem) { try { res.write(Buffer.alloc(188 - rem, 0xFF)); } catch (e) { /* bağlantı kapanıyor */ } }
                 procBytes = 0;
                 if (swapping) { swapping = false; clearTimeout(restartTimer); start(); return; }
+                // Bekleme ekranı kendiliğinden kapandı (beklenmez): bağlantı biter
+                if (holding) { Logger.warn('FFMPEG', `Bekleme ekranı kapandı (${TranscodeEngine._describeExit(code)}).`); finish(); return; }
 
                 if (restarts < MAX_RESTARTS) {
                     const retry = () => {
@@ -934,9 +1006,11 @@ class TranscodeEngine {
                         TranscodeEngine.liveSourceEnded(currentData).then((ended) => {
                             if (closed) return;
                             if (!ended) return retry();
+                            // Önce takip haber alır (yenisini aramaya başlar), sonra bağlantı ya bekleme ekranına geçer ya da biter
+                            TranscodeEngine._emitLive('liveEnded', currentData, 'ended');
+                            if (enterHold()) return;
                             Logger.info('FFMPEG', '🏁 Canlı yayın sona erdi; TV\'ye gönderim bitirildi.');
                             finish();
-                            TranscodeEngine._emitLive('liveEnded', currentData, 'ended');
                         });
                         return;
                     }
@@ -946,14 +1020,22 @@ class TranscodeEngine {
                 if (code !== 0 && code !== 255 && code !== null) {
                     Logger.error('FFMPEG', `İşlem beklenmedik şekilde kapandı (${TranscodeEngine._describeExit(code)})${isLive ? ` — ${MAX_RESTARTS} yeniden deneme de başarısız oldu` : ''}.`);
                 }
+                if (isLive) {
+                    TranscodeEngine._emitLive('liveEnded', currentData, 'failed');
+                    if (enterHold()) return;
+                }
                 finish();
-                if (isLive) TranscodeEngine._emitLive('liveEnded', currentData, 'failed');
             });
         };
 
         // Donma bekçisi: canlı yayında FFmpeg çalıştığı halde uzun süre veri üretmiyorsa yeniden başlat
         const watchdog = setInterval(() => {
             // TV duraklatıldığında/arabelleği dolduğunda FFmpeg bilerek bekletilir: yeniden başlatılmaz
+            if (holding && !closed && Date.now() - holdSince > HOLD_MAX_MS) {
+                Logger.warn('FFMPEG', 'Bekleme ekranı çok uzun açık kaldı; bağlantı kapatılıyor.');
+                finish();
+                return;
+            }
             if (closed || !isLive || !current || waitingDrain) return;
             if (Date.now() - lastDataAt > STALL_MS && Date.now() - startedAt > STALL_MS) {
                 Logger.warn('FFMPEG', `Yayın ${Math.round(STALL_MS / 1000)} sn'dir veri üretmiyor (dondu). FFmpeg yeniden başlatılıyor…`);

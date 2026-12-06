@@ -53,6 +53,17 @@ function collectLiveCandidates() {
 }
 
 /** X giriş / doğrulama sayfasına mı yönlendirildik? */
+/**
+ * Arama sayfasında indirilmeyecek istekler: resim, video, yazı tipi ve X'in görüntü/yayın sunucuları.
+ * Canlı yayın bağlantıları sayfanın metninden okunduğu için bunlara gerek yok.
+ */
+function skipRequest(type, url) {
+    if (['image', 'media', 'font'].includes(type)) return true;
+    let host = '';
+    try { host = new URL(url).hostname.toLowerCase(); } catch (e) { return false; }
+    return host === 'video.twimg.com' || host === 'pbs.twimg.com' || /(^|\.)(pscp|periscope)\.tv$/.test(host);
+}
+
 function loginWall(url) {
     return /\/(login|i\/flow\/login|i\/jf\/onboarding|account\/access|i\/flow\/signup)\b/i.test(String(url || ''));
 }
@@ -261,6 +272,14 @@ class XLiveSearch {
                 this._setLoggedIn(false);
                 throw Object.assign(new Error('X oturumu yok: "X\'e giriş yap" ile bir kez giriş yapın.'), { code: 'X_LOGIN' });
             }
+            // Arama sadece sayfadaki bağlantıları okur: resim, video ve yayın önizlemeleri indirilmez
+            // (takip birkaç dakikada bir yedek yayın arıyor; internet ve işlemci harcanmasın)
+            try {
+                await page.setRequestInterception(true);
+                page.on('request', (r) => {
+                    try { if (skipRequest(r.resourceType(), r.url())) r.abort(); else r.continue(); } catch (e) { /* istek zaten bitti */ }
+                });
+            } catch (e) { /* desteklenmiyorsa her şey indirilir */ }
             await page.goto(`${X_ORIGIN}/search?q=${encodeURIComponent(q)}&src=typed_query`, { waitUntil: 'domcontentloaded', timeout: this.searchTimeoutMs });
             const deadline = Date.now() + this.searchTimeoutMs;
             let found = [];
@@ -289,4 +308,4 @@ class XLiveSearch {
     }
 }
 
-module.exports = { XLiveSearch, collectLiveCandidates, loginWall, toPuppeteerCookies };
+module.exports = { XLiveSearch, collectLiveCandidates, loginWall, toPuppeteerCookies, skipRequest };

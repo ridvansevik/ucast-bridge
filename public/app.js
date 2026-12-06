@@ -5408,7 +5408,9 @@
         const head = t('"{0}" takip ediliyor', f.query) + (f.switches ? ' · ' + t('{0} kez yayın değişti', f.switches) : '');
         const who = f.current ? (f.current.author || f.current.text || f.current.url) : '';
         const msg = f.state === 'watching' && who ? t('İzleniyor: {0}', who) : f.state === 'opening' && who ? t('Açılıyor: {0}', who) : t(f.message || '');
-        st.textContent = `${head} — ${msg}`;
+        // Arka planda bulunan yedek yayın: bu yayın bitince aramadan hemen buna geçilir
+        const bk = f.state === 'watching' && f.backup ? ' · ' + t('Yedek hazır: {0}', f.backup.author || f.backup.text || f.backup.url) : '';
+        st.textContent = `${head} — ${msg}${bk}`;
       }
       $('#follow-x').textContent = x.loginOpen ? t('Giriş penceresi açık') : x.loggedIn ? t('X oturumu açık') : x.loggedIn === false ? t('X girişi gerekli') : '';
       $('#follow-login').hidden = !!x.loggedIn && !(f.active && f.state === 'login');
