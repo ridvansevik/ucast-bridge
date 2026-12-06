@@ -66,7 +66,8 @@ class XLiveSearch {
      *   logger?: object, loginTimeoutMs?: number, searchTimeoutMs?: number
      * }} deps
      */
-    constructor({ profileDir, stateFile = null, puppeteer = null, findBrowser = () => null, logger = console, loginTimeoutMs = 15 * 60000, searchTimeoutMs = 45000 }) {
+    constructor({ profileDir, stateFile = null, puppeteer = null, findBrowser = () => null, logger = console, loginTimeoutMs = 15 * 60000, searchTimeoutMs = 45000, onLogin = () => {} }) {
+        this.onLogin = onLogin;
         this.profileDir = profileDir;
         this.stateFile = stateFile || path.join(path.dirname(profileDir), 'x-oturum.json');
         this._puppeteer = puppeteer;
@@ -133,18 +134,23 @@ class XLiveSearch {
             const page = (await browser.pages())[0] || await browser.newPage();
             await page.goto(`${X_ORIGIN}/i/flow/login`, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => {});
             const until = Date.now() + this.loginTimeoutMs;
+            let loggedIn = false;
             while (this._login === browser && Date.now() < until) {
                 if (await XLiveSearch._hasSession(page)) {
                     this._setLoggedIn(true);
                     this.logger.info('XLIVE', '✅ X oturumu açıldı; pencere kapatılıyor.');
                     await new Promise((r) => setTimeout(r, 2500));
+                    loggedIn = true;
                     break;
                 }
                 await new Promise((r) => setTimeout(r, 2000));
             }
-        })().catch((e) => this.logger.warn('XLIVE', `Giriş penceresi: ${e.message}`)).finally(() => {
-            browser.close().catch(() => {});
+            return loggedIn;
+        })().catch((e) => { this.logger.warn('XLIVE', `Giriş penceresi: ${e.message}`); return false; }).then(async (ok) => {
+            await browser.close().catch(() => {});
             done();
+            // Profil kapandıktan sonra: bekleyen arama hemen yapılabilir
+            if (ok) { try { this.onLogin(); } catch (e) { /* önemsiz */ } }
         });
         return { opened: true };
     }

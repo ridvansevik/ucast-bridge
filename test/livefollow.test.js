@@ -146,6 +146,22 @@ test('takip: yeni yayın açılır açılmaz gelen olay (eski bağlantıdan) yen
     assert.deepStrictEqual(casts.map((c) => c.videoUrl), [A.url, B.url]);
 });
 
+test('takip: yayın zaten bittikten SONRA açılırsa beklemez, hemen arar; giriş yapılınca hemen yeniden arar', async () => {
+    const { svc, playback, engine, casts, settle, setResults } = setup({ results: Object.assign(new Error('X oturumu yok'), { code: 'X_LOGIN' }) });
+    playback.start({ videoUrl: 'http://pc/proxy/stream.ts', sourceUrl: 'https://x.com/i/broadcasts/AAA', seekable: false });
+    engine.emit('liveEnded', {}, 'ended'); // takip yokken bitti (TV boş ekranda)
+    const st = await svc.start('canlı yayın');
+    assert.strictEqual(st.state, 'searching', 'biten yayın beklenmez');
+    await settle();
+    assert.strictEqual(svc.status().state, 'login');
+
+    setResults([A, B]); // giriş yapıldı
+    assert.strictEqual(svc.retryNow(), true);
+    await settle();
+    assert.deepStrictEqual(casts.map((c) => c.videoUrl), [B.url], 'biten yayın (A) yeniden açılmaz');
+    assert.strictEqual(svc.retryNow(), false, 'izlerken yeniden aranmaz');
+});
+
 test('X: giriş / doğrulama sayfası tanınır', () => {
     assert.ok(loginWall('https://x.com/i/flow/login?redirect_after_login=%2Fsearch'));
     assert.ok(loginWall('https://x.com/i/jf/onboarding/web?mode=login'));

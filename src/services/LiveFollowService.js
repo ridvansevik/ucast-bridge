@@ -38,7 +38,11 @@ class LiveFollowService {
         this.playback.on('started', (pb) => this._onStarted(pb));
         this.playback.on('ended', (pb, reason) => this._onEnded(pb, reason));
         if (this.engineEvents) {
-            this.engineEvents.on('liveEnded', (data, reason) => this._onLiveEnded(reason));
+            this.engineEvents.on('liveEnded', (data, reason) => {
+                // Takip açık olmasa da hatırlanır: takip SONRADAN açılırsa biten yayını beklemesin
+                this._endedPb = this.playback.current;
+                this._onLiveEnded(reason);
+            });
             this.engineEvents.on('liveRetry', (data, n) => { if (n >= this.failSwitchAfter) this._onLiveEnded('failed'); });
         }
     }
@@ -65,8 +69,11 @@ class LiveFollowService {
         if (q.length < 2) throw Object.assign(new Error('Aranacak bir şey yazın (ör. "cumhurbaşkanı canlı yayın").'), { code: 'BAD_INPUT' });
         this.stop(true);
         const pb = this.playback.current;
-        const watchingLive = !!(pb && pb.isPlaying !== false && pb.seekable === false && pb.sourceUrl);
+        // Açık canlı yayın: oynatma kaydı duruyor ama yayın zaten bittiyse (TV boş ekranda) beklenecek bir şey yok
+        const alreadyEnded = !!(pb && this._endedPb === pb);
+        const watchingLive = !!(pb && !alreadyEnded && pb.isPlaying !== false && pb.seekable === false && pb.sourceUrl);
         this.follow = { query: q, tvIp, tried: new Set(), pb: null, current: null, switches: 0, state: 'searching', message: '', since: this.now() };
+        if (alreadyEnded && pb.sourceUrl) this.follow.tried.add(LiveFollowService.key(pb.sourceUrl));
         if (watchingLive) {
             // Zaten bir canlı yayın açık (ör. X'ten elle açıldı): onu izle, bitince aramaya geç
             this.follow.pb = pb;
@@ -80,6 +87,15 @@ class LiveFollowService {
         // Arama sürerken cevap beklemesin: durum arayüzde "aranıyor" olarak görünür
         this.next().catch((e) => this.logger.warn('LIVEFOLLOW', e.message));
         return this.status();
+    }
+
+    /** X'e giriş yapıldı vb.: bekleyen takip dakikayı beklemeden hemen yeniden arasın */
+    retryNow() {
+        const f = this.follow;
+        if (!f || !['login', 'waiting'].includes(f.state)) return false;
+        f.since = this.now();
+        this.next().catch((e) => this.logger.warn('LIVEFOLLOW', e.message));
+        return true;
     }
 
     stop(silent = false) {

@@ -1599,7 +1599,9 @@ const { XLiveSearch } = require('./src/XLiveSearch');
 const { LiveFollowService } = require('./src/services/LiveFollowService');
 const { LiveFollowRoutes } = require('./src/routes/LiveFollowRoutes');
 const xLive = appContext.register('xLive', new XLiveSearch({
-    profileDir: Paths.data('x-tarayici'), findBrowser: () => VideoSniffer.findBrowser(), logger: Logger
+    profileDir: Paths.data('x-tarayici'), findBrowser: () => VideoSniffer.findBrowser(), logger: Logger,
+    // Giriş yapılınca bekleyen takip dakikayı beklemeden arasın
+    onLogin: () => appContext.get('liveFollow').retryNow()
 }));
 appContext.register('liveFollow', new LiveFollowService({
     playback: playbackService, cast: castService, logger: Logger, engineEvents: TranscodeEngine.events,
