@@ -297,3 +297,38 @@ test('maç: TV 720p 50 kareyi açıyorsa canlı kanal akıcı gider; yoklama ge�
     await new DirectSource(c.env).resolve(mkJob({ videoUrl: 'https://iptv/live/u/p/7', useFfmpeg: true, targetHeight: 1080 }));
     assert.strictEqual(c.log.pipe[0].data.smoothLive, false);
 });
+
+test('MediaSiteSource: canlı yayın takibinde görüntü sabit boyutta kodlanır; TV açık yayını okuyorsa aynı bağlantıda değiştirilir', async () => {
+    const { remoteCopyOk } = require('../src/MediaInfo');
+    const swaps = [];
+    class FakeEngine { static swapLive(d) { swaps.push(d); return FakeEngine.ok; } stopHls() {} }
+    FakeEngine.ok = true;
+    const mk = () => mkEnv({
+        mediaExtractor: { resolve: async () => ({ video: 'https://pscp/live.m3u8', isLive: true, vcodec: 'avc1.64001F', height: 720, fps: 30 }) },
+        MediaInfo: { remoteCopyOk, remoteVideoFormat: async () => ({}) },
+        transcodeEngine: new FakeEngine(),
+        smoothLiveOk: () => true
+    });
+    const a = mk();
+    const job = mkJob({ seamless: true, swapped: false });
+    await new MediaSiteSource(a.env).resolve(job);
+    const data = a.log.pipe[0].data;
+    assert.deepEqual(data.fixedFrame, { w: 1280, h: 720, fps: 30 });
+    assert.equal(data.videoCopy, undefined, 'kopyalanmaz (boyut değişebilir)');
+    assert.equal(data.smoothLive, undefined);
+    assert.equal(job.swapped, true);
+    assert.equal(swaps.length, 1);
+    // TV'de değiştirilebilecek yayın yoksa normal gönderilir
+    FakeEngine.ok = false;
+    const j2 = mkJob({ seamless: true, swapped: false });
+    await new MediaSiteSource(mk().env).resolve(j2);
+    assert.equal(j2.swapped, false);
+    // Takip dışında: eskisi gibi kopyalanır, değiştirme denenmez
+    swaps.length = 0;
+    const c = mk();
+    const j3 = mkJob();
+    await new MediaSiteSource(c.env).resolve(j3);
+    assert.equal(c.log.pipe[0].data.videoCopy, true);
+    assert.equal(c.log.pipe[0].data.fixedFrame, undefined);
+    assert.equal(swaps.length, 0);
+});

@@ -296,3 +296,30 @@ test('X: oturum silinince profil klasörü gider; tarayıcı DevTools portu açm
         fs.rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('motor: sabit kare boyutu filtresi; kaynak sadece aynı boyuttaki canlı bağlantıda değiştirilir', () => {
+    const TE = require('../src/TranscodeEngine');
+    const args = new TE()._buildArgs({ video: 'https://pscp/live.m3u8', isLive: true, fixedFrame: { w: 1280, h: 720, fps: 30 }, encoder: 'cpu', sourceFps: 60 });
+    const vf = args[args.indexOf('-vf') + 1];
+    assert.match(vf, /fps=30,scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:\(ow-iw\)\/2:\(oh-ih\)\/2,setsar=1$/);
+    assert.ok(!args.includes('-fpsmax'));
+    assert.ok(args.includes('-seg_max_retry') && args.includes('-reconnect_on_network_error'), 'canlı yayın dayanıklı bağlanır');
+
+    const prev = TE._liveSession;
+    const swapped = [];
+    try {
+        TE._liveSession = { frame: () => ({ w: 1280, h: 720, fps: 30 }), swap: (d) => { swapped.push(d.video); return true; } };
+        const live = { isLive: true, fixedFrame: { w: 1280, h: 720, fps: 30 } };
+        assert.equal(TE.swapLive({ ...live, video: 'a' }), true);
+        assert.equal(TE.swapLive({ ...live, fixedFrame: { w: 1920, h: 1080, fps: 30 }, video: 'b' }), false, 'farklı boyut');
+        assert.equal(TE.swapLive({ isLive: true, video: 'c' }), false, 'sabit boyutsuz (kopyalanan) yayın');
+        assert.equal(TE.swapLive({ ...live, isLive: false, video: 'd' }), false, 'canlı değil');
+        TE._liveSession = { frame: () => null, swap: () => true };
+        assert.equal(TE.swapLive({ ...live, video: 'e' }), false, 'TV elle açılmış (kopyalanan) yayını okuyor');
+        TE._liveSession = null;
+        assert.equal(TE.swapLive({ ...live, video: 'f' }), false, 'TV bağlı değil');
+        assert.deepEqual(swapped, ['a']);
+    } finally {
+        TE._liveSession = prev;
+    }
+});

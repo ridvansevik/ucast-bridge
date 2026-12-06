@@ -138,7 +138,10 @@ class CastService {
             videoUrl, subtitleUrl, subtitleTrack, subSize, subStyle, dialogBoost, audioDelay, audioIndex, subDelay, encoder,
             startTime, duration, title, tvIp, useFfmpeg, quality, preset, referer, mode, streamType,
             audioLang, audioUrl, subRate, subtitleData, browserHeaders, fromBrowser: !!browserHeaders,
-            resumedFrom, castRequest
+            resumedFrom, castRequest,
+            // Canlı yayın takibi: yeni canlı yayın TV'ye yeni komut gönderilmeden açık bağlantıda değiştirilir
+            // (TV'de bilgi çubuğu açılmaz). Görüntü hep aynı boyutta kodlanır (kaynaklar arası geçişte kutu bozulmasın).
+            seamless: b.seamless === true
         };
     }
 }

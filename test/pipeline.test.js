@@ -188,3 +188,16 @@ test('cleanupTempSubtitles: eski geçici altyazılar silinir', () => {
     assert.strictEqual(fs.existsSync(f), false);
     assert.strictEqual(fs.existsSync(SRT), true);
 });
+
+test('deliver: kesintisiz geçişte (canlı yayın takibi) bekleme ekranı ve TV komutu gönderilmez', async () => {
+    const { pipe, log } = mk({}, (job) => { job.videoUrl = 'http://10.0.0.2:3999/proxy/stream.ts'; job.swapped = job.seamless; });
+    const r = await pipe.deliver(req({ videoUrl: 'https://x.com/i/broadcasts/1', streamType: undefined, seamless: true }));
+    assert.equal(r.success, true);
+    assert.equal(log.plays.length, 0, 'TV\'ye komut gitmedi');
+    assert.equal(log.jobs[0].seamless, true);
+    assert.ok(log.started, 'oynatma durumu yine başlar');
+    // Değiştirilemediyse (TV başka şey oynatıyor) normal gönderilir
+    const b = mk({}, (job) => { job.videoUrl = 'http://10.0.0.2:3999/proxy/stream.ts'; job.swapped = false; });
+    await b.pipe.deliver(req({ videoUrl: 'https://x.com/i/broadcasts/1', seamless: true }));
+    assert.equal(b.log.plays.length, 1);
+});

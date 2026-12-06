@@ -53,7 +53,7 @@ class CastPipeline {
         const { tv, logger: Logger, config: ConfigManager, qualityParams } = this.env;
         let { videoUrl, subSize, subDelay, startTime, title, tvIp, useFfmpeg } = request;
         const { subtitleUrl, subtitleTrack, subStyle, dialogBoost, audioDelay, audioIndex, encoder, duration, quality, preset, referer, mode, streamType,
-            audioLang, audioUrl, subRate, fromBrowser, browserHeaders, resumedFrom, castRequest } = request;
+            audioLang, audioUrl, subRate, fromBrowser, browserHeaders, resumedFrom, castRequest, seamless } = request;
         let { subtitleData } = request;
         this.applyBrowserHeaders(browserHeaders);
 
@@ -80,7 +80,8 @@ class CastPipeline {
         videoUrl = this.tvReachableUrl(videoUrl, localIp);
 
         let { isMediaSite, shouldSniff } = await this.classify(videoUrl, streamType);
-        const loadingSentAt = await this.showLoading({ videoUrl, mode, useFfmpeg, startTime, shouldSniff, tvIp, localIp });
+        // Kesintisiz geçişte (canlı yayın takibi) TV'ye bekleme ekranı gönderilmez: TV açık yayında kalır
+        const loadingSentAt = seamless ? 0 : await this.showLoading({ videoUrl, mode, useFfmpeg, startTime, shouldSniff, tvIp, localIp });
         // Web sayfası: bota göndermeden önce yt-dlp'ye sor (tanırsa birkaç saniyede çözer)
         const preStreams = shouldSniff ? await this.preResolve(videoUrl, { referer, targetHeight }) : null;
         if (preStreams) { isMediaSite = true; shouldSniff = false; }
@@ -89,7 +90,7 @@ class CastPipeline {
         const job = {
             videoUrl, title, duration, startTime, referer, streamType, audioUrl, audioLang, audioIndex, useFfmpeg, mode, encoder, preset,
             targetHeight, maxrate, bufsize, localSubtitlePath: subs.path, imageSubIndex: subs.imageSubIndex, subSize, subStyle, subDelay,
-            dialogBoost, audioDelay, fromBrowser, localIp, preStreams, isLocalFile,
+            dialogBoost, audioDelay, fromBrowser, localIp, preStreams, isLocalFile, seamless: !!seamless, swapped: false,
             // Kayıt için: canlı yayının asıl adresi (TV'ye giden yerel adres değil). Sadece canlıysa dolar.
             seekable: false, vodStarted: null, recordSource: null, recordReferer: referer, syncSource: null, localPlan: null, localInfo: null
         };
@@ -97,7 +98,12 @@ class CastPipeline {
         ({ videoUrl, title, startTime } = job);
 
         Logger.info('SERVER', `📺 Hedef TV IP: ${tvIp || 'Otomatik Yayın (Broadcast)'}`);
-        await this.sendToTv({ tvIp, videoUrl, title, localIp, loadingSentAt, vodStarted: job.vodStarted });
+        if (job.swapped) {
+            // TV zaten bu bilgisayarın canlı yayın bağlantısını okuyor: kaynak o bağlantıda değişti, komut gerekmez
+            Logger.success('SERVER', "✅ Yayın TV'ye yeni komut gönderilmeden değiştirildi (aynı bağlantı).");
+        } else {
+            await this.sendToTv({ tvIp, videoUrl, title, localIp, loadingSentAt, vodStarted: job.vodStarted });
+        }
 
         const warnings = [...subs.warnings];
         if (!tvIp || tvIp === BROADCAST) {

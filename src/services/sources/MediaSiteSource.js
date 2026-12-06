@@ -51,14 +51,20 @@ class MediaSiteSource extends SourceResolver {
                 // Seçilen kaliteden büyükse (yt-dlp tek boy bulup onu almış olabilir) kopyalanmaz, küçültülür
                 if (f.vcodec && !(Number(targetHeight) > 0 && f.height > Number(targetHeight))) Object.assign(streams, f);
             }
+            // Canlı yayın takibi: yayınlar aynı TV bağlantısında art arda değişebilsin diye görüntü hep aynı boyut ve
+            // kare hızında kodlanır (kopyalanmaz). Boyutu değişen akış ortasında kutunun kod çözücüsü bozulabilir.
+            if (job.seamless && mediaLive) {
+                const h = Number(targetHeight) > 0 ? Math.min(Number(targetHeight), 1080) : 720;
+                mediaData.fixedFrame = { w: Math.round((h * 16) / 9 / 2) * 2, h, fps: 30 };
+            }
             // Kutunun açabildiği H.264 ise görüntü kopyalanır (altyazı yazılmayacaksa)
-            if (!localSubtitlePath && imageSubIndex === undefined && !streams.audioOnly && MediaInfo.remoteCopyOk(streams, this.env.deviceCaps ? this.env.deviceCaps() : {})) {
+            if (!mediaData.fixedFrame && !localSubtitlePath && imageSubIndex === undefined && !streams.audioOnly && MediaInfo.remoteCopyOk(streams, this.env.deviceCaps ? this.env.deviceCaps() : {})) {
                 mediaData.videoCopy = true;
                 Logger.info('SERVER', `🎞️ Görüntü kopyalanacak (${streams.vcodec}, ${streams.height}p): yeniden kodlama yok.`);
             }
             // Kaynağın kare hızı (60 kare 30'a düzenli iner) ve maç / spor için akıcı canlı yayın (cihaz testi)
             if (Number(streams.fps) > 0) mediaData.sourceFps = Number(streams.fps);
-            if (!streams.audioOnly && this.smoothLive(mediaLive, targetHeight)) mediaData.smoothLive = true;
+            if (!streams.audioOnly && !mediaData.fixedFrame && this.smoothLive(mediaLive, targetHeight)) mediaData.smoothLive = true;
             if (!mediaData.audio) await this.probeLive(mediaData);
             // Film/kayıtlı video: baştan tam liste (TV kumandasıyla sarılabilir)
             if (!mediaLive && Number(job.duration) > 30) {
@@ -68,6 +74,9 @@ class MediaSiteSource extends SourceResolver {
             }
             if (!job.vodStarted) {
                 job.videoUrl = this.pipeUrl(mediaData, localIp);
+                // TV zaten aynı boyutta kodlanan bir canlı yayını okuyorsa: kaynak o bağlantıda değiştirilir (TV'ye komut yok)
+                const Engine = this.env.transcodeEngine && this.env.transcodeEngine.constructor;
+                if (mediaData.fixedFrame && Engine && typeof Engine.swapLive === 'function') job.swapped = Engine.swapLive(mediaData);
                 Logger.success('SERVER', `✅ Medya Proxy linki oluşturuldu: ${job.videoUrl}`);
             }
         } catch (e) {

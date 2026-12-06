@@ -225,7 +225,7 @@ class LiveFollowService {
         this._set('opening', `Açılıyor: ${c.author || c.url}`);
         this.logger.info('LIVEFOLLOW', `▶️ Sıradaki canlı yayın açılıyor: ${c.author || ''} ${c.url}`.trim());
         try {
-            await this.cast.cast({ videoUrl: c.url, title: c.text || c.author || 'X canlı yayın', ...(f.tvIp ? { tvIp: f.tvIp } : {}) });
+            await this.cast.cast({ videoUrl: c.url, title: c.text || c.author || 'X canlı yayın', seamless: true, ...(f.tvIp ? { tvIp: f.tvIp } : {}) });
         } catch (e) {
             this._expect = null;
             if (this.follow !== f) return null;

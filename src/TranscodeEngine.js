@@ -54,6 +54,22 @@ class TranscodeEngine {
      */
     static events = new (require('events').EventEmitter)();
 
+    /** TV'nin şu an okuduğu canlı yayın bağlantısı (kaynağı değiştirilebilir) ya da null */
+    static _liveSession = null;
+
+    /**
+     * Canlı yayın takibi: TV'nin okuduğu canlı yayın bağlantısında kaynağı değiştirir (TV'ye yeni komut gitmez).
+     * Sadece iki yayın da aynı sabit kare boyutunda / hızında kodlanıyorsa: kutunun kod çözücüsü değişimi görmez.
+     * @returns {boolean} değiştirildiyse true (değilse çağıran TV'ye normal komut gönderir)
+     */
+    static swapLive(data) {
+        const s = TranscodeEngine._liveSession;
+        if (!s || !data || !data.isLive || data.videoCopy) return false;
+        const a = s.frame(), b = data.fixedFrame;
+        if (!a || !b || a.w !== b.w || a.h !== b.h || (Number(a.fps) || 30) !== (Number(b.fps) || 30)) return false;
+        return s.swap(data);
+    }
+
     static _emitLive(event, ...args) {
         try { TranscodeEngine.events.emit(event, ...args); } catch (e) { Logger.warn('FFMPEG', `Canlı yayın olayı işlenemedi: ${e.message}`); }
     }
@@ -544,8 +560,13 @@ class TranscodeEngine {
         // kare atlaması düzenli olduğu için akıcı. Kaynak hızı bilinmiyorsa -fpsmax ile 30'la sınırlanır
         // (akıcı canlı yayında 60).
         const srcFps = Number(data.sourceFps) || 0;
-        const fpsFilter = srcFps > (smooth ? 61 : 31) ? `,fps=${Math.round((srcFps / 2) * 1000) / 1000}` : '';
-        let vfFilter = `${deint}${fpsFilter},` + (data.isFile ? `scale=-2:min(${height}\\,ih)` : `scale=-2:${height}`);
+        // Sabit kare (canlı yayın takibi): her kaynak aynı boyuta sığdırılır (dikey yayın iki yanı siyah), kare hızı sabit.
+        // Böylece aynı TV bağlantısında yayın değişince kutunun kod çözücüsü boyut / hız değişimi görmez.
+        const ff = data.fixedFrame && !data.videoCopy && Number(data.fixedFrame.w) > 0 && Number(data.fixedFrame.h) > 0 ? data.fixedFrame : null;
+        const fpsFilter = ff ? `,fps=${Number(ff.fps) || 30}` : srcFps > (smooth ? 61 : 31) ? `,fps=${Math.round((srcFps / 2) * 1000) / 1000}` : '';
+        let vfFilter = ff
+            ? `${deint}${fpsFilter},scale=${ff.w}:${ff.h}:force_original_aspect_ratio=decrease,pad=${ff.w}:${ff.h}:(ow-iw)/2:(oh-ih)/2,setsar=1`
+            : `${deint}${fpsFilter},` + (data.isFile ? `scale=-2:min(${height}\\,ih)` : `scale=-2:${height}`);
         // Ekran kartında küçültülüp hedef boyutta işlemciye alınır (4K kare hiç kopyalanmaz); gerisi aynı
         if (gpu) vfFilter = `scale_cuda=-2:min(${height}\\,ih):format=${gpu.fmt}:interp_algo=bicubic,hwdownload,format=${gpu.fmt},${deint}${fpsFilter}`;
         // HDR → SDR: ölçeklemeden sonra (tablo 4K'da değil hedef boyutta uygulanır), altyazıdan önce
@@ -601,8 +622,8 @@ class TranscodeEngine {
         // Sadece ses (X Spaces, radyo): TV görüntüsüz akışı açamaz; sesten hareketli dalga görüntüsü üretilir.
         // Ses ayrıca olduğu gibi (ses ayarlarıyla) gönderilir.
         if (data.audioOnly && !data.audio) {
-            const h = Math.min(Number(height) || 720, 720), w = Math.round(h * 16 / 9 / 2) * 2;
-            videoFilterArgs = ['-filter_complex', `[0:a:0]showwaves=s=${w}x${h}:mode=cline:rate=25:colors=0x1D9BF0,format=yuv420p[vout]`];
+            const h = ff ? ff.h : Math.min(Number(height) || 720, 720), w = ff ? ff.w : Math.round(h * 16 / 9 / 2) * 2;
+            videoFilterArgs = ['-filter_complex', `[0:a:0]showwaves=s=${w}x${h}:mode=cline:rate=${ff ? (Number(ff.fps) || 30) : 25}:colors=0x1D9BF0,format=yuv420p[vout]`];
             const vMap = args.indexOf('0:v:0');
             if (vMap !== -1 && args[vMap - 1] === '-map') args[vMap] = '[vout]';
             const aMap = args.indexOf('0:a?');
@@ -800,7 +821,7 @@ class TranscodeEngine {
         const STALL_MS = 25000;            // bu kadar süre veri gelmezse "dondu" say
         const HEALTHY_RESET_MS = 120000;   // 2 dk sorunsuz akış → yeniden deneme sayacı sıfırlanır
 
-        const ffmpegArgs = this._buildArgs(currentData);
+        let ffmpegArgs = this._buildArgs(currentData);
         let current = null;          // çalışan FFmpeg
         let currentHasOutput = false; // çalışan FFmpeg veri üretmeye başladı mı?
         let closed = false;
@@ -809,6 +830,8 @@ class TranscodeEngine {
         let startedAt = Date.now();
         let restartTimer = null;
         let waitingDrain = false;    // TV okumayı yavaşlattı (duraklatıldı/arabellek dolu): bu donma sayılmaz
+        let swapping = false;        // canlı yayın takibi: kaynak değişiyor (yeniden deneme sayılmaz)
+        let procBytes = 0;           // çalışan FFmpeg'in yazdığı bayt (TS paket hizası için)
 
         // Boş TS paketleri SADECE hiçbir FFmpeg çıktı yazmıyorken gönderilir
         // (ilk açılışta veya iki FFmpeg arasında). Akışın ortasına eklenirse 188 baytlık
@@ -833,14 +856,32 @@ class TranscodeEngine {
             clearTimeout(restartTimer);
             if (current) killTree(current);
             cleanupSubtitle();
+            if (TranscodeEngine._liveSession === session) TranscodeEngine._liveSession = null;
             try { res.end(); } catch (e) { }
         };
+
+        // Canlı yayın takibi: TV bu bağlantıyı okurken kaynak değiştirilebilir (TV'ye yeni komut gitmez,
+        // bilgi çubuğu açılmaz). Sadece aynı sabit kare boyutunda kodlanan yayınlar arasında (swapLive bakar).
+        const session = isLive ? {
+            frame: () => currentData.fixedFrame || null,
+            swap: (nd) => {
+                if (closed) return false;
+                currentData = { ...nd, startTime: 0 };
+                ffmpegArgs = this._buildArgs(currentData);
+                restarts = 0;
+                Logger.info('FFMPEG', '🔀 Canlı yayın aynı TV bağlantısında değiştiriliyor…');
+                if (current) { swapping = true; killTree(current); } else { clearTimeout(restartTimer); start(); }
+                return true;
+            }
+        } : null;
+        if (session) TranscodeEngine._liveSession = session;
 
         const start = () => {
             if (closed) return;
             const proc = spawn('ffmpeg', ffmpegArgs, { windowsHide: true });
             current = proc;
             currentHasOutput = false;
+            procBytes = 0;
             startedAt = Date.now();
             lastDataAt = Date.now();
             TranscodeEngine._activeProcesses.add(proc);
@@ -855,6 +896,7 @@ class TranscodeEngine {
             proc.stdout.on('data', (chunk) => {
                 if (closed) return;
                 currentHasOutput = true;
+                procBytes += chunk.length;
                 lastDataAt = Date.now();
                 if (restarts && Date.now() - startedAt > HEALTHY_RESET_MS) restarts = 0;
                 // TV yavaş okuyorsa FFmpeg'i beklet (bellek şişmesin)
@@ -871,6 +913,12 @@ class TranscodeEngine {
                 TranscodeEngine._activeProcesses.delete(proc);
                 if (current === proc) { current = null; currentHasOutput = false; }
                 if (closed) return;
+                // Durdurulan FFmpeg yarım bir TS paketi bırakmış olabilir: 188 bayta tamamlanır ki sonraki
+                // çıktının paket hizası bozulmasın (TV ilk 0x47 baytında yeniden yakalar)
+                const rem = procBytes % 188;
+                if (rem) { try { res.write(Buffer.alloc(188 - rem, 0xFF)); } catch (e) { /* bağlantı kapanıyor */ } }
+                procBytes = 0;
+                if (swapping) { swapping = false; clearTimeout(restartTimer); start(); return; }
 
                 if (restarts < MAX_RESTARTS) {
                     const retry = () => {
