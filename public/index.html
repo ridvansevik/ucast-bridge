@@ -842,16 +842,6 @@
             </div>
           </div>
         </div>
-
-        <div class="card card--quiet">
-          <div class="card__head card__head--row">
-            <div>
-              <h2>Film kataloğu</h2>
-              <p>Katalogdan seçilen filmin magnet linki otomatik doldurulur.</p>
-            </div>
-            <button class="btn btn--ghost" id="btn-open-yts" type="button"><svg class="ic"><use href="#i-grid"/></svg>Kataloğu aç</button>
-          </div>
-        </div>
       </section>
 
       <!-- ── Öneriler (TMDB) ── -->
@@ -1658,24 +1648,6 @@
         <input type="search" id="file-filter" class="field__input" placeholder="Bu klasörde ara…" autocomplete="off">
       </div>
       <ul class="files" id="modal-file-list"></ul>
-    </div>
-  </div>
-
-  <!-- ═════════ Film Kataloğu ═════════ -->
-  <div class="modal" id="movie-catalog-modal" hidden>
-    <div class="modal__box modal__box--wide" role="dialog" aria-modal="true" aria-labelledby="catalog-title">
-      <div class="modal__head">
-        <h2 id="catalog-title">Film kataloğu</h2>
-        <button class="icon-btn icon-btn--sm" data-close type="button" aria-label="Kapat"><svg class="ic"><use href="#i-x"/></svg></button>
-      </div>
-      <div class="row pad">
-        <div class="field grow">
-          <svg class="ic field__icon"><use href="#i-search"/></svg>
-          <input type="search" id="yts-search" class="field__input" placeholder="Film ara…" autocomplete="off" spellcheck="false">
-        </div>
-        <button class="btn btn--secondary" id="btn-turkish-movies" type="button">Yerli filmler</button>
-      </div>
-      <div class="movies" id="yts-grid"></div>
     </div>
   </div>
 

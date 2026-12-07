@@ -2,7 +2,7 @@
  * SunGate Cast — Arayüz
  *
  * Bölümler:
- *   1. Yardımcılar           6. Gönder sekmesi          11. Torrent + katalog
+ *   1. Yardımcılar           6. Gönder sekmesi          11. Torrent
  *   2. Günlük (log)           7. Ek medya               12. Geçmiş
  *   3. API istemcisi          8. Uydu & TV              13. Eklenti
  *   4. Bildirim/durum kutusu  9. IPTV                   14. Kumanda
@@ -2601,77 +2601,6 @@
       } catch { /* sağlık kontrolü sunucu durumunu gösterir */ }
     }
   };
-
-  const Catalog = {
-    grid: $('#yts-grid'),
-    TR_IDS: ['tt1130082', 'tt0273103', 'tt1045618', 'tt1175402', 'tt1577061', 'tt3344074', 'tt6412586', 'tt8963240', 'tt10437228', 'tt6306064',
-      'tt8885622', 'tt4676222', 'tt3221974', 'tt0836665', 'tt7583648', 'tt0425061', 'tt0273010', 'tt0252487', 'tt0252326', 'tt0252514'],
-    init() {
-      $('#btn-open-yts').addEventListener('click', () => { Modal.open('#movie-catalog-modal'); this.search(''); });
-      $('#yts-search').addEventListener('input', debounce((e) => this.search(e.target.value.trim()), 500));
-      $('#btn-turkish-movies').addEventListener('click', () => { $('#yts-search').value = ''; this.turkish(); });
-    },
-    loading(text) { this.grid.innerHTML = `<p class="files__msg">${escapeHtml(text)}</p>`; },
-    fail(title, err) {
-      const box = document.createElement('div'); box.className = 'status';
-      this.grid.replaceChildren(box);
-      setStatus(box, 'error', { title, hint: 'Katalog servisi şu an yanıt vermiyor veya internet sağlayıcınız engelliyor olabilir.', detail: err?.message || '', closable: false });
-    },
-    async search(q) {
-      this.loading('Filmler yükleniyor…');
-      try {
-        const url = q ? `https://v3-cinemeta.strem.io/catalog/movie/top/search=${encodeURIComponent(q)}.json`
-          : 'https://v3-cinemeta.strem.io/catalog/movie/top/skip=0.json';
-        const res = await fetch(url);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        data.metas && data.metas.length ? this.render(data.metas) : this.loading('Film bulunamadı.');
-      } catch (err) { this.fail('Filmler yüklenemedi.', err); }
-    },
-    async turkish() {
-      this.loading('Yerli filmler yükleniyor…');
-      try {
-        const results = await Promise.all(this.TR_IDS.map(id => fetch(`https://v3-cinemeta.strem.io/meta/movie/${id}.json`).then(r => r.json()).catch(() => null)));
-        const movies = results.filter(r => r && r.meta).map(r => r.meta);
-        if (!movies.length) throw new Error('Servis yanıt vermedi');
-        this.render(movies);
-      } catch (err) { this.fail('Yerli filmler yüklenemedi.', err); }
-    },
-    render(movies) {
-      this.grid.innerHTML = movies.map((m, i) => `
-        <button class="movie" type="button" data-i="${i}">
-          <img src="${escapeHtml(safeUrl(m.poster) || POSTER_PLACEHOLDER)}" alt="" loading="lazy">
-          <span class="movie__title">${escapeHtml(m.name)}</span>
-          <span class="movie__meta">${escapeHtml(m.year || '')}${m.imdbRating ? ` · ★ ${escapeHtml(m.imdbRating)}` : ''}</span>
-        </button>`).join('');
-      this.grid.onclick = async (e) => {
-        const card = e.target.closest('.movie'); if (!card || card.classList.contains('is-busy')) return;
-        const movie = movies[Number(card.dataset.i)];
-        card.classList.add('is-busy');
-        try {
-          const res = await fetch(`https://torrentio.strem.fun/stream/movie/${movie.id || movie.imdb_id}.json`);
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          const data = await res.json();
-          if (!data.streams || !data.streams.length) {
-            toast('warn', 'Bu film için kaynak bulunamadı', { text: 'Başka bir film deneyin.' });
-            return;
-          }
-          const s = data.streams.find(x => x.name && x.name.includes('1080p')) || data.streams.find(x => x.name && x.name.includes('720p')) || data.streams[0];
-          Modal.close('#movie-catalog-modal');
-          Torrent.input.value = `magnet:?xt=urn:btih:${s.infoHash}&dn=${encodeURIComponent(movie.name)}`;
-          Torrent.update();
-          Torrent.start();
-        } catch (err) {
-          LogStore.add('error', 'Film kaynağı aranırken hata', { detail: err.message });
-          toast('error', 'Kaynak aranırken hata oluştu', { text: 'Kaynak servisi yoğun olabilir; biraz sonra tekrar deneyin.' });
-        } finally { card.classList.remove('is-busy'); }
-      };
-    }
-  };
-
-  const POSTER_PLACEHOLDER = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300" viewBox="0 0 200 300"><rect width="200" height="300" fill="#272c37"/>' +
-    '<text x="100" y="155" fill="#8a93a3" font-family="sans-serif" font-size="16" text-anchor="middle">Afiş yok</text></svg>');
 
   // ════════════════════════════════════════════════════════════
   // 12. Geçmiş
@@ -5526,7 +5455,6 @@
   Upload.init();
   FileBrowser.init();
   Torrent.init();
-  Catalog.init();
   History.init();
   Remote.init();
   Seek.init();
