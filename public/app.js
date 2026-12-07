@@ -4833,7 +4833,7 @@
           ? { ok: 'warn', name: `Kodlayıcı: ${encName[chosen]}`, text: 'Bu bilgisayarda çalışmıyor; otomatik olarak işlemci (CPU) kullanılacak.' }
           : h.ffmpeg.available ? { ok: true, name: `Kodlayıcı: ${encName[chosen]}`, text: 'Çalışıyor.' } : null,
         h.ffmpeg.fruc === true
-          ? { ok: true, name: 'Maçlarda ara kare', text: 'Hazır: 25/30 karelik maç yayınları ekran kartıyla 50/60 kareye çıkarılır.' }
+          ? { ok: true, name: 'Maçlarda ara kare', text: 'Hazır: maç yayınları sesinden tanınır; 25/30 kare ekran kartıyla 50/60 kareye çıkarılır.' }
           : h.ffmpeg.fruc === false && h.ffmpeg.encoders && h.ffmpeg.encoders.nvenc
             ? { ok: 'warn', name: 'Maçlarda ara kare', text: 'Kullanılamıyor: ara kare eklemek için vendor/ffmpeg klasöründe FFmpeg 9.1 (full build) gerekir.' }
             : null,

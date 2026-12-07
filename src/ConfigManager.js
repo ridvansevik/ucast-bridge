@@ -13,7 +13,7 @@ class ConfigManager {
         defaultMode: 'pipe',
         useFfmpeg: true,
         normalizeAudio: false,
-        liveFruc: true,          // maçlarda 25/30 karelik yayına ekran kartıyla ara kare eklenip 50/60 kareye çıkarılsın (FFmpeg 9.1 + NVIDIA)
+        liveFruc: true,          // maçlarda 25/30 karelik yayına ekran kartıyla ara kare eklenip 50/60 kareye çıkarılsın (FFmpeg 9.1 + NVIDIA); maç sesinden tanınır (MatchDetect)
         autoUpdateYtdlp: true,
         recordMaxGb: 0, // kayitlar/ klasörü sınırı (GB); 0 = sınırsız
         autoNextEpisode: false, // yerel dizi bölümü bitince klasördeki sonrakini aç

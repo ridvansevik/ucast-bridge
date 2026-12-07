@@ -19,6 +19,7 @@ const HdrTonemap = require('./HdrTonemap');
 const { HlsRelay } = require('./HlsRelay');
 const os = require('os');
 const ConfigManager = require('./ConfigManager');
+const MatchDetect = require('./MatchDetect');
 
 /**
  * Süreci ALT SÜREÇLERİYLE BİRLİKTE kapatır.
@@ -194,11 +195,24 @@ class TranscodeEngine {
      * ayar açık ve fruc hazır. Sabit kareli yayın takibi ve bekleme ekranı hariç.
      * @returns {string|null} çıkış kare hızı
      */
-    static frucFor(data, { smooth, ff, gpu } = {}) {
+    static frucFor(data, o = {}) {
+        const fps = TranscodeEngine.frucCapable(data, o);
+        if (!fps) return null;
+        const on = data.fruc !== undefined ? data.fruc : ConfigManager.get('liveFruc');
+        return on === false ? null : fps;
+    }
+
+    /** frucCapable için _buildArgs'taki koşullar (akıcı canlı yayın, sabit kare, ekran kartıyla çözme) */
+    static frucOpts(data, defaultHeight) {
+        const smooth = !!data.smoothLive && !!data.isLive && !data.isFile && !data.vod;
+        const ff = data.fixedFrame && !data.videoCopy && Number(data.fixedFrame.w) > 0 && Number(data.fixedFrame.h) > 0 ? data.fixedFrame : null;
+        return { smooth, ff, gpu: TranscodeEngine.gpuDecodeFor(data, data.height || defaultHeight) };
+    }
+
+    /** Bu yayına ara kare eklenebilir mi (açık / kapalı olmasından bağımsız): çıkış kare hızı ya da null */
+    static frucCapable(data, { smooth, ff, gpu } = {}) {
         if (TranscodeEngine._fruc !== true || !smooth || ff || gpu || !data || data.slate || data.videoCopy || data.audioOnly) return null;
         if (data.interlaced !== false) return null;
-        const on = data.fruc !== undefined ? data.fruc : ConfigManager.get('liveFruc');
-        if (on === false) return null;
         return TranscodeEngine.frucFps(data.sourceFps);
     }
 
@@ -704,6 +718,11 @@ class TranscodeEngine {
             vfFilter += `,${TranscodeEngine.frucFilter(frucFps)}`;
             args.unshift('-init_hw_device', `vulkan=fruc:${TranscodeEngine.FRUC_DEVICE}`, '-filter_hw_device', 'fruc');
             Logger.info('FFMPEG', `⚽ Ara kare ekleniyor: ${Math.round(Number(data.sourceFps))} → ${Math.round(Number(data.sourceFps) * 2)} kare (ekran kartı).`);
+        } else if (data.frucAuto) {
+            // Maç algılama açık ama şu an maç yok: kareler sadece tekrarlanır. TV'ye giden kare hızı maç
+            // başlayınca / bitince değişmez (kutunun kod çözücüsü yayın ortasında hız değişimini sevmiyor).
+            const holdFps = TranscodeEngine.frucCapable(data, { smooth, ff, gpu });
+            if (holdFps) vfFilter += `,fps=${holdFps}`;
         }
         // HDR → SDR: ölçeklemeden sonra (tablo 4K'da değil hedef boyutta uygulanır), altyazıdan önce
         // (altyazı renkleri bozulmasın). Tablo yazılamazsa renk çevrilmeden devam edilir.
@@ -957,6 +976,33 @@ class TranscodeEngine {
         const STALL_MS = 25000;            // bu kadar süre veri gelmezse "dondu" say
         const HEALTHY_RESET_MS = 120000;   // 2 dk sorunsuz akış → yeniden deneme sayacı sıfırlanır
 
+        // ── MAÇ ALGILAMA ──
+        // Ara kare eklenebilen canlı yayında ayar açıksa ve yayın için ayrıca karar verilmemişse: ilk karar kanal
+        // hafızasından / adından gelir, sonra TV'ye giden yayının sesinden düzenli örnek alınır (src/MatchDetect.js).
+        // Karar değişince FFmpeg aynı TV bağlantısında yeniden başlatılır (kısa takılma).
+        let sampler = null;
+        if (isLive && currentData.fruc === undefined && ConfigManager.get('liveFruc') !== false && MatchDetect.available()
+            && TranscodeEngine.frucCapable(currentData, TranscodeEngine.frucOpts(currentData, this.height))) {
+            const key = MatchDetect.channelKey(currentData);
+            const init = MatchDetect.initialVerdict(currentData);
+            const decider = new MatchDetect.MatchDecider({ initial: init.match });
+            currentData = { ...currentData, fruc: init.match, frucAuto: true };
+            Logger.info('FFMPEG', `⚽ Maç algılama açık — ilk karar: ${init.match ? 'maç (ara kare açık)' : 'maç değil'} (${init.why}).`);
+            sampler = new MatchDetect.StreamSampler({
+                onResult: (p) => {
+                    if (closed || holding || !currentData.frucAuto) return;
+                    MatchDetect.memory().note(key, p);
+                    Logger.debug('FFMPEG', `Maç olasılığı: ${p.toFixed(2)}`);
+                    const change = decider.push(p);
+                    if (change === null) return;
+                    currentData = { ...currentData, fruc: change, startTime: 0 };
+                    ffmpegArgs = this._buildArgs(currentData);
+                    Logger.info('FFMPEG', change ? '⚽ Maç algılandı (seyirci ve spiker sesi): ara kare açılıyor.' : '📺 Yayın artık maç değil: ara kare kapatılıyor.');
+                    if (current) { swapping = true; killTree(current); }
+                }
+            });
+        }
+
         let ffmpegArgs = this._buildArgs(currentData);
         let current = null;          // çalışan FFmpeg
         let currentHasOutput = false; // çalışan FFmpeg veri üretmeye başladı mı?
@@ -993,6 +1039,7 @@ class TranscodeEngine {
             clearInterval(keepAlive);
             clearInterval(watchdog);
             clearTimeout(restartTimer);
+            if (sampler) sampler.stop();
             if (current) killTree(current);
             cleanupSubtitle();
             if (TranscodeEngine._liveSession === session) TranscodeEngine._liveSession = null;
@@ -1063,6 +1110,7 @@ class TranscodeEngine {
                 produced = true;
                 procBytes += chunk.length;
                 lastDataAt = Date.now();
+                if (sampler) sampler.feed(chunk);
                 if (restarts && Date.now() - startedAt > HEALTHY_RESET_MS) restarts = 0;
                 // TV yavaş okuyorsa FFmpeg'i beklet (bellek şişmesin)
                 if (!res.write(chunk)) {
