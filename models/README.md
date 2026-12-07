@@ -20,7 +20,7 @@ YAMNet audio event classifier (521 AudioSet classes), used by `src/Yamnet.js` to
 - SHA-256 (`yamnet.bin`): `2a7689f3e225b6b234ac02c01336dfed944da53d3ea20cce0e02bb0d05c27220`
 - License: Apache License 2.0, Copyright Google LLC (see `LICENSE-yamnet.txt`)
 
-The JavaScript implementation matches a NumPy re-implementation of the original Keras model within 0.004 per class score (the difference is the Float16 rounding). Its log-mel features match the official TFLite model within 1e-5.
+The JavaScript implementation matches the official Keras model (`yamnet.py` + `yamnet.h5`, TensorFlow 2.22) within 0.004 per class score on 3 test clips, with the same top class in all 123 patches (the difference is the Float16 rounding). Its log-mel features match the official TFLite model within 1e-5.
 
 ## match-model.json
 
