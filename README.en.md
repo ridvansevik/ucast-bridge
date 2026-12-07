@@ -1,16 +1,38 @@
-# SunGate Cast
+# UCast Bridge
 
 [Türkçe](README.md) · **English**
 
-[![Testler](https://github.com/ridvansevik/ucast/actions/workflows/test.yml/badge.svg)](https://github.com/ridvansevik/ucast/actions/workflows/test.yml)
+[![Tests](https://github.com/ridvansevik/ucast-bridge/actions/workflows/test.yml/badge.svg)](https://github.com/ridvansevik/ucast-bridge/actions/workflows/test.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Platform: Windows | macOS | Linux](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
+![Node.js 18+](https://img.shields.io/badge/node-18%2B-339933)
 
-A casting panel that runs on your computer and replaces the discontinued **UCast** phone app for TV boxes and satellite receivers with a UCast receiver. From a browser (computer or phone) it sends videos, IPTV, local files and satellite channels to the TV and works as a remote control.
+**Cast anything to your UCast TV box from your PC or phone:** web videos, live streams, IPTV, local movies and satellite channels, with on-the-fly transcoding, subtitles and a full remote control.
+
+It replaces the discontinued **UCast** phone app for TV boxes and satellite receivers with a UCast receiver. It's a panel that runs on your computer (the app is called **SunGate Cast**): from a browser (computer or phone) it sends videos, IPTV, local files and satellite channels to the TV and works as a remote control.
+
+### Highlights
+
+- 🎬 **Send anything:** YouTube, Twitch, X and Vimeo links, direct streams, movies on your computer, photos and videos uploaded from your phone
+- 📺 **IPTV:** M3U playlists, Xtream Codes accounts, TV guide, favourites
+- 🔁 **Live stream follow:** when the stream you're watching ends, it switches to the next live stream on X by itself
+- 💬 **Subtitles & resume:** embedded, external and OpenSubtitles subtitles, resume where you left off, skip intro, next episode
+- 📱 **Remote from anywhere:** Android app, Chrome / Edge extension, your phone's browser
+- 🔒 **Runs on your own computer:** no sign-up, no cloud; settings, history and stats stay on your PC
+
+### Quick start
+
+1. Download and unzip the code (**Code › Download ZIP** or the [latest release](https://github.com/ridvansevik/ucast-bridge/releases/latest)).
+2. Double-click `Baslat.bat` (Windows) · `mac-linux/Baslat.command` (macOS) · `mac-linux/baslat.sh` (Linux). It installs Node.js, FFmpeg and yt-dlp if they're missing, asking first.
+3. The panel opens at `http://localhost:3000`. Press **Settings › Find TV** and send a video.
+
+Details: [Installation](#installation-one-click).
 
 The panel speaks **Turkish and English**. On first visit it follows your browser's language; you can change it under **Settings › Dil / Language**. The one-click launcher follows your system language (force it with `SUNGATE_LANG=en` or `tr`).
 
 ## Which devices does it work with?
 
-The name comes from Sungate, but it **isn't specific to Sungate**. It talks to the **UCast receiver** inside the device, which ships with the same software on many satellite receivers and Android TV boxes. The code doesn't check the device's brand or name, and neither did the original UCast app.
+The app's name (SunGate Cast) comes from Sungate, but it **isn't specific to Sungate**. It talks to the **UCast receiver** inside the device, which ships with the same software on many satellite receivers and Android TV boxes. The code doesn't check the device's brand or name, and neither did the original UCast app.
 
 | Status | Device |
 |---|---|

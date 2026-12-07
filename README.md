@@ -1,14 +1,36 @@
-# SunGate Cast
+# UCast Bridge
 
 **Türkçe** · [English](README.en.md)
 
-[![Testler](https://github.com/ridvansevik/ucast/actions/workflows/test.yml/badge.svg)](https://github.com/ridvansevik/ucast/actions/workflows/test.yml)
+[![Tests](https://github.com/ridvansevik/ucast-bridge/actions/workflows/test.yml/badge.svg)](https://github.com/ridvansevik/ucast-bridge/actions/workflows/test.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Platform: Windows | macOS | Linux](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
+![Node.js 18+](https://img.shields.io/badge/node-18%2B-339933)
 
-UCast alıcısı olan TV kutuları ve uydu alıcıları için, artık desteklenmeyen **UCast** telefon uygulamasının yerine yazılmış, bilgisayardan çalışan bir yayın paneli. Tarayıcıdan (bilgisayar veya telefon) video, IPTV, yerel dosya ve uydu kanalı gönderir; TV'yi kumanda eder.
+**UCast alıcılı TV kutunuza bilgisayardan ya da telefondan her şeyi gönderin:** web videoları, canlı yayınlar, IPTV, bilgisayardaki filmler ve uydu kanalları. Gerekirse görüntü anında dönüştürülür, altyazı eklenir, TV kumanda edilir.
+
+Artık desteklenmeyen **UCast** telefon uygulamasının yerine yazıldı; UCast alıcısı olan TV kutuları ve uydu alıcılarıyla çalışır. Bilgisayarda çalışan bir paneldir (uygulamanın adı **SunGate Cast**): tarayıcıdan (bilgisayar veya telefon) video, IPTV, yerel dosya ve uydu kanalı gönderir, TV'yi kumanda eder.
+
+### Öne çıkanlar
+
+- 🎬 **Her şeyi gönderin:** YouTube, Twitch, X ve Vimeo linkleri, doğrudan yayın adresleri, bilgisayardaki filmler, telefondan yüklenen fotoğraf ve videolar
+- 📺 **IPTV:** M3U listeleri, Xtream Codes hesapları, TV rehberi, favoriler
+- 🔁 **Canlı yayın takibi:** izlenen yayın bitince X'te sıradaki canlı yayına kendiliğinden geçer
+- 💬 **Altyazı ve kaldığın yer:** gömülü / dış / OpenSubtitles altyazıları, kaldığı yerden devam, intro atlama, sonraki bölüm
+- 📱 **Her yerden kumanda:** Android uygulaması, Chrome / Edge eklentisi, telefonun tarayıcısı
+- 🔒 **Kendi bilgisayarınızda:** üyelik ve bulut yok; ayarlar, geçmiş ve istatistikler bilgisayarınızda kalır
+
+### Hızlı başlangıç
+
+1. Kodu indirip açın (**Code › Download ZIP** ya da [son sürüm](https://github.com/ridvansevik/ucast-bridge/releases/latest)).
+2. Çift tıklayın: `Baslat.bat` (Windows) · `mac-linux/Baslat.command` (macOS) · `mac-linux/baslat.sh` (Linux). Node.js, FFmpeg ve yt-dlp eksikse önce sorup kendisi kurar.
+3. Panel `http://localhost:3000` adresinde açılır. **Ayarlar › TV'yi bul**'a basın ve bir video gönderin.
+
+Ayrıntılar: [Kurulum](#kurulum-tek-tık).
 
 ## Hangi cihazlarla çalışır?
 
-Adı Sungate'ten gelir, ama **Sungate'e özel değildir.** Cihazın içindeki **UCast alıcısıyla** konuşur. Bu alıcı birçok uydu alıcısında ve Android TV kutusunda aynı yazılımla gelir. Kod cihazın markasına ya da adına bakmaz. Orijinal UCast uygulaması da bakmıyordu.
+Uygulamanın adı (SunGate Cast) Sungate'ten gelir, ama **Sungate'e özel değildir.** Cihazın içindeki **UCast alıcısıyla** konuşur. Bu alıcı birçok uydu alıcısında ve Android TV kutusunda aynı yazılımla gelir. Kod cihazın markasına ya da adına bakmaz. Orijinal UCast uygulaması da bakmıyordu.
 
 | Durum | Cihaz |
 |---|---|
