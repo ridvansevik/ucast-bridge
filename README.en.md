@@ -2,6 +2,8 @@
 
 [Türkçe](README.md) · **English**
 
+[![Testler](https://github.com/ridvansevik/ucast/actions/workflows/test.yml/badge.svg)](https://github.com/ridvansevik/ucast/actions/workflows/test.yml)
+
 A casting panel that runs on your computer and replaces the discontinued **UCast** phone app for TV boxes and satellite receivers with a UCast receiver. From a browser (computer or phone) it sends videos, IPTV, local files and satellite channels to the TV and works as a remote control.
 
 The panel speaks **Turkish and English**. On first visit it follows your browser's language; you can change it under **Settings › Dil / Language**. The one-click launcher follows your system language (force it with `SUNGATE_LANG=en` or `tr`).

@@ -2,6 +2,8 @@
 
 **Türkçe** · [English](README.en.md)
 
+[![Testler](https://github.com/ridvansevik/ucast/actions/workflows/test.yml/badge.svg)](https://github.com/ridvansevik/ucast/actions/workflows/test.yml)
+
 UCast alıcısı olan TV kutuları ve uydu alıcıları için, artık desteklenmeyen **UCast** telefon uygulamasının yerine yazılmış, bilgisayardan çalışan bir yayın paneli. Tarayıcıdan (bilgisayar veya telefon) video, IPTV, yerel dosya ve uydu kanalı gönderir; TV'yi kumanda eder.
 
 ## Hangi cihazlarla çalışır?

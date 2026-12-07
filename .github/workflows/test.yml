@@ -1,0 +1,34 @@
+# Her push ve pull request'te testler GitHub'ın Windows makinesinde çalışır.
+# TV'ye, X'e ya da internetteki yayınlara gidilmez: testler sahte TV / sahte kaynaklarla çalışır.
+# FFmpeg gerektiren birkaç test, makinede FFmpeg yoksa atlanır.
+name: Testler
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      # Testler gerçek tarayıcı açmaz; Puppeteer'ın ~150 MB Chrome indirmesine gerek yok
+      PUPPETEER_SKIP_DOWNLOAD: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
