@@ -1975,6 +1975,11 @@
   "ONNX dosyasında model bulunamadı.": "No model found in the ONNX file.",
   "Silero VAD modeli beklenen biçimde değil ({0}).": "The Silero VAD model is not in the expected format ({0}).",
   "Konuşma algılama zamanında bitmedi.": "Speech detection did not finish in time.",
+  "Maçlarda ara kare ekle": "Add in-between frames to matches",
+  "25/30 karelik canlı yayına ekran kartıyla ara kare eklenip 50/60 kareye çıkarılır; top ve kamera daha akıcı görünür. TV'nin 50 kareyi açtığı cihaz testiyle, NVIDIA ekran kartı ve FFmpeg 9.1 gerekir (Durum bölümünde görünür). 720p'de çalışır.": "The graphics card adds in-between frames to 25/30 fps live streams, turning them into 50/60 fps so the ball and camera move more smoothly. Needs a device test showing the TV plays 50 fps, an NVIDIA graphics card and FFmpeg 9.1 (shown under Status). Works at 720p.",
+  "Maçlarda ara kare": "In-between frames for matches",
+  "Hazır: 25/30 karelik maç yayınları ekran kartıyla 50/60 kareye çıkarılır.": "Ready: 25/30 fps match streams are raised to 50/60 fps by the graphics card.",
+  "Kullanılamıyor: ara kare eklemek için vendor/ffmpeg klasöründe FFmpeg 9.1 (full build) gerekir.": "Unavailable: adding in-between frames needs FFmpeg 9.1 (full build) in the vendor/ffmpeg folder.",
 };
   if (typeof module === 'object' && module.exports) module.exports = EN;
   else root.SUNGATE_I18N_EN = EN;

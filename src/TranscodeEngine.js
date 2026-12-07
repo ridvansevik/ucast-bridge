@@ -129,6 +129,91 @@ class TranscodeEngine {
     static NVENC_HQ = ['-tune', 'hq', '-rc', 'vbr', '-cq', '23', '-spatial_aq', '1', '-temporal_aq', '1', '-rc-lookahead', '20'];
     static _ffmpegAvailable = null;
 
+    // ── Maçlarda ara kare ekleme (FFmpeg 9.1+ fruc_vulkan, NVIDIA optik akış) ──
+    /** Ara kare eklemeyi yapabilen FFmpeg: önce projedeki vendor/ffmpeg, yoksa sistemdeki */
+    static FRUC_BIN = path.join(__dirname, '..', 'vendor', 'ffmpeg', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
+    /** Vulkan aygıtı adıyla seçilir: varsayılan çoğu dizüstünde Intel karttır, optik akış yalnız NVIDIA'da var */
+    static FRUC_DEVICE = 'NVIDIA';
+    /** Optik akış ayarı: medium, RTX 3060'ta 720p 25→50'yi kodlamayla birlikte gerçek zamanın 1,5 katı hızda yaptı */
+    static FRUC_PERF = 'medium';
+    /** true: hazır, false: yok / çalışmadı, null: henüz denenmedi */
+    static _fruc = null;
+    /** Ara kare ekleyen FFmpeg'in yolu (bulunduysa) */
+    static _frucBin = null;
+
+    /** Bir FFmpeg'le küçük bir ara kare ekleme denemesi (filtre, Vulkan ve NVIDIA optik akış birlikte çalışıyor mu) */
+    static _testFruc(bin) {
+        return new Promise((resolve) => {
+            let proc;
+            try {
+                proc = spawn(bin, ['-hide_banner', '-loglevel', 'error',
+                    '-init_hw_device', `vulkan=fruc:${TranscodeEngine.FRUC_DEVICE}`, '-filter_hw_device', 'fruc',
+                    '-f', 'lavfi', '-i', 'testsrc2=s=320x240:r=25:d=0.4',
+                    '-vf', TranscodeEngine.frucFilter('50'), '-f', 'null', '-'], { windowsHide: true });
+            } catch (e) { return resolve(false); }
+            const timer = setTimeout(() => { killTree(proc); resolve(false); }, 20000);
+            proc.on('error', () => { clearTimeout(timer); resolve(false); });
+            proc.on('close', (code) => { clearTimeout(timer); resolve(code === 0); });
+        });
+    }
+
+    /** Ara kare eklemenin yapılabildiği FFmpeg'i bulur (sunucu açılışında, NVIDIA kart varsa) */
+    static async probeFruc({ exists = fs.existsSync, test = TranscodeEngine._testFruc } = {}) {
+        const candidates = [];
+        if (exists(TranscodeEngine.FRUC_BIN)) candidates.push(TranscodeEngine.FRUC_BIN);
+        candidates.push('ffmpeg');
+        for (const bin of candidates) {
+            if (await test(bin)) {
+                TranscodeEngine._fruc = true;
+                TranscodeEngine._frucBin = bin;
+                Logger.info('FFMPEG', '⚽ Maçlarda ara kare eklenebilecek: 25/30 karelik canlı yayın ekran kartıyla 50/60 kareye çıkarılır.');
+                return true;
+            }
+        }
+        TranscodeEngine._fruc = false;
+        return false;
+    }
+
+    /** Ara kare filtresi: kare ekran kartına çıkar, optik akışla ara kare üretilir, geri alınır */
+    static frucFilter(fps) {
+        return `format=nv12,hwupload,fruc_vulkan=fps=${fps}:perf=${TranscodeEngine.FRUC_PERF},hwdownload,format=nv12`;
+    }
+
+    /** Kaynak kare hızının iki katı (FFmpeg biçiminde); 23–31 kare dışında null */
+    static frucFps(srcFps) {
+        const f = Number(srcFps) || 0;
+        if (!(f >= 23 && f <= 31)) return null;
+        if (Math.abs(f - 24000 / 1001) < 0.01) return '48000/1001';
+        if (Math.abs(f - 30000 / 1001) < 0.01) return '60000/1001';
+        return String(Math.round(f) * 2);
+    }
+
+    /**
+     * Bu yayına ara kare eklensin mi: akıcı canlı yayın (TV 720p 50 kareyi açıyor), kaynak progresif ve
+     * 23–31 kare (geçmeli yayın zaten alan alan 50 kareye açılır, 50/60 karelik kaynak zaten akıcı),
+     * ayar açık ve fruc hazır. Sabit kareli yayın takibi ve bekleme ekranı hariç.
+     * @returns {string|null} çıkış kare hızı
+     */
+    static frucFor(data, { smooth, ff, gpu } = {}) {
+        if (TranscodeEngine._fruc !== true || !smooth || ff || gpu || !data || data.slate || data.videoCopy || data.audioOnly) return null;
+        if (data.interlaced !== false) return null;
+        const on = data.fruc !== undefined ? data.fruc : ConfigManager.get('liveFruc');
+        if (on === false) return null;
+        return TranscodeEngine.frucFps(data.sourceFps);
+    }
+
+    /** Ara kare ekleyen FFmpeg yayında açılamadıysa: bu açılışta bir daha denenmez */
+    static noteFrucFailure() {
+        if (TranscodeEngine._fruc === false) return;
+        TranscodeEngine._fruc = false;
+        Logger.warn('FFMPEG', 'Ara kare ekleme yayında çalışmadı; maçlar ara kare eklenmeden gönderilecek.');
+    }
+
+    /** Argümanlara göre çalıştırılacak FFmpeg (ara kare ekleniyorsa onu yapabilen sürüm) */
+    static binFor(args) {
+        return TranscodeEngine._frucBin && args.some(a => typeof a === 'string' && a.includes('fruc_vulkan')) ? TranscodeEngine._frucBin : 'ffmpeg';
+    }
+
     /**
      * Canlı yayına ortasından bağlanınca veya akışta küçük kopmalar olunca FFmpeg'in yazdığı,
      * görüntüyü etkilemeyen bilinen uyarılar. FFmpeg bu kareleri atlayıp ilk tam kareden
@@ -339,6 +424,7 @@ class TranscodeEngine {
         // NVIDIA kartı varsa çözme de denenir (kodlayıcı hangisi seçilirse seçilsin işe yarar)
         TranscodeEngine._gpuDecode = nvenc ? await TranscodeEngine._testGpuDecode() : false;
         if (TranscodeEngine._gpuDecode) Logger.info('FFMPEG', '🎮 4K / HEVC dosyalar ekran kartıyla çözülüp küçültülecek (işlemci daha az yorulur).');
+        if (nvenc) await TranscodeEngine.probeFruc(); else TranscodeEngine._fruc = false;
         Logger.info('FFMPEG', `🔧 Encoder desteği → NVIDIA (nvenc): ${nvenc ? '✅' : '❌'}, Intel (qsv): ${qsv ? '✅' : '❌'}, CPU (libx264): ${libx ? '✅' : '❌'}`);
         return TranscodeEngine._encoderSupport;
     }
@@ -612,6 +698,13 @@ class TranscodeEngine {
             : `${deint}${fpsFilter},` + (data.isFile ? `scale=-2:min(${height}\\,ih)` : `scale=-2:${height}`);
         // Ekran kartında küçültülüp hedef boyutta işlemciye alınır (4K kare hiç kopyalanmaz); gerisi aynı
         if (gpu) vfFilter = `scale_cuda=-2:min(${height}\\,ih):format=${gpu.fmt}:interp_algo=bicubic,hwdownload,format=${gpu.fmt},${deint}${fpsFilter}`;
+        // Maç: 25/30 karelik progresif yayına ekran kartıyla ara kare eklenir (küçültmeden sonra: daha az piksel)
+        const frucFps = TranscodeEngine.frucFor(data, { smooth, ff, gpu });
+        if (frucFps) {
+            vfFilter += `,${TranscodeEngine.frucFilter(frucFps)}`;
+            args.unshift('-init_hw_device', `vulkan=fruc:${TranscodeEngine.FRUC_DEVICE}`, '-filter_hw_device', 'fruc');
+            Logger.info('FFMPEG', `⚽ Ara kare ekleniyor: ${Math.round(Number(data.sourceFps))} → ${Math.round(Number(data.sourceFps) * 2)} kare (ekran kartı).`);
+        }
         // HDR → SDR: ölçeklemeden sonra (tablo 4K'da değil hedef boyutta uygulanır), altyazıdan önce
         // (altyazı renkleri bozulmasın). Tablo yazılamazsa renk çevrilmeden devam edilir.
         const hdrVf = !data.videoCopy && data.hdr && TranscodeEngine.hdrFilter(data.hdr);
@@ -948,7 +1041,8 @@ class TranscodeEngine {
 
         const start = () => {
             if (closed) return;
-            const proc = spawn('ffmpeg', ffmpegArgs, { windowsHide: true });
+            const proc = spawn(TranscodeEngine.binFor(ffmpegArgs), ffmpegArgs, { windowsHide: true });
+            let produced = false;
             current = proc;
             currentHasOutput = false;
             procBytes = 0;
@@ -966,6 +1060,7 @@ class TranscodeEngine {
             proc.stdout.on('data', (chunk) => {
                 if (closed) return;
                 currentHasOutput = true;
+                produced = true;
                 procBytes += chunk.length;
                 lastDataAt = Date.now();
                 if (restarts && Date.now() - startedAt > HEALTHY_RESET_MS) restarts = 0;
@@ -989,6 +1084,11 @@ class TranscodeEngine {
                 if (rem) { try { res.write(Buffer.alloc(188 - rem, 0xFF)); } catch (e) { /* bağlantı kapanıyor */ } }
                 procBytes = 0;
                 if (swapping) { swapping = false; clearTimeout(restartTimer); start(); return; }
+                // Ara kare ekleyen FFmpeg hiç görüntü veremeden kapandıysa: ara karesiz yeniden başlanır
+                if (!produced && code !== 0 && TranscodeEngine.binFor(ffmpegArgs) !== 'ffmpeg') {
+                    TranscodeEngine.noteFrucFailure();
+                    ffmpegArgs = this._buildArgs(currentData);
+                }
                 // Bekleme ekranı kendiliğinden kapandı (beklenmez): bağlantı biter
                 if (holding) { Logger.warn('FFMPEG', `Bekleme ekranı kapandı (${TranscodeEngine._describeExit(code)}).`); finish(); return; }
 
@@ -1081,7 +1181,7 @@ class TranscodeEngine {
         const ffmpegArgs = this._buildArgs(data, this._hlsDir);
         // Bu oturumun sürecini yerel değişkende tut: eski sürecin geç gelen 'close'
         // olayı yeni süreci (this._hlsProcess) silmesin.
-        const proc = spawn('ffmpeg', ffmpegArgs, { windowsHide: true });
+        const proc = spawn(TranscodeEngine.binFor(ffmpegArgs), ffmpegArgs, { windowsHide: true });
         this._hlsProcess = proc;
         TranscodeEngine._activeProcesses.add(proc);
 

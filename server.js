@@ -1849,7 +1849,8 @@ app.get('/api/health', (req, res) => {
         },
         ffmpeg: {
             available: TranscodeEngine._ffmpegAvailable, // null = henüz test ediliyor
-            encoders: TranscodeEngine._encoderSupport
+            encoders: TranscodeEngine._encoderSupport,
+            fruc: TranscodeEngine._fruc // maçlarda ara kare ekleme hazır mı (null = denenmedi)
         },
         ytdlp: {
             available: fs.existsSync(mediaExtractor.ytDlpPath), path: mediaExtractor.ytDlpPath,

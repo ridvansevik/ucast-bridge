@@ -4569,6 +4569,7 @@
       $('#default-mode').value = this.data.defaultMode || 'pipe';
       $('#use-ffmpeg').checked = this.useFfmpeg();
       $('#normalize-audio').checked = !!this.data.normalizeAudio;
+      $('#live-fruc').checked = this.data.liveFruc !== false;
       $('#auto-next-episode').checked = !!this.data.autoNextEpisode;
       $('#auto-update-ytdlp').checked = this.data.autoUpdateYtdlp !== false;
       $('#record-max-gb').value = this.data.recordMaxGb ? String(this.data.recordMaxGb) : '';
@@ -4694,6 +4695,7 @@
         defaultMode: $('#default-mode').value,
         useFfmpeg: $('#use-ffmpeg').checked,
         normalizeAudio: $('#normalize-audio').checked,
+        liveFruc: $('#live-fruc').checked,
         autoNextEpisode: $('#auto-next-episode').checked,
         autoUpdateYtdlp: $('#auto-update-ytdlp').checked,
         recordMaxGb: $('#record-max-gb').value.trim() === '' ? 0 : Number($('#record-max-gb').value),
@@ -4830,6 +4832,11 @@
         h.ffmpeg.available && encOk === false
           ? { ok: 'warn', name: `Kodlayıcı: ${encName[chosen]}`, text: 'Bu bilgisayarda çalışmıyor; otomatik olarak işlemci (CPU) kullanılacak.' }
           : h.ffmpeg.available ? { ok: true, name: `Kodlayıcı: ${encName[chosen]}`, text: 'Çalışıyor.' } : null,
+        h.ffmpeg.fruc === true
+          ? { ok: true, name: 'Maçlarda ara kare', text: 'Hazır: 25/30 karelik maç yayınları ekran kartıyla 50/60 kareye çıkarılır.' }
+          : h.ffmpeg.fruc === false && h.ffmpeg.encoders && h.ffmpeg.encoders.nvenc
+            ? { ok: 'warn', name: 'Maçlarda ara kare', text: 'Kullanılamıyor: ara kare eklemek için vendor/ffmpeg klasöründe FFmpeg 9.1 (full build) gerekir.' }
+            : null,
         h.ytdlp.available
           ? (h.ytdlp.ageDays !== null && h.ytdlp.ageDays > 14
             ? { ok: 'warn', name: `yt-dlp ${h.ytdlp.version || ''}`, text: `${h.ytdlp.ageDays} günlük sürüm. Bazı siteler çözülemeyebilir; aşağıdan güncelleyin.${h.ytdlp.updating ? ' (Şu an güncelleniyor…)' : ''}` }
