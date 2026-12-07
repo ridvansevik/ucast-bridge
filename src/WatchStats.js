@@ -91,7 +91,19 @@ class WatchStats {
      */
     tick(pb, position) {
         const now = this.now();
-        if (!pb || !pb.isPlaying || pb.pausedAt) { this.last = pb && this.last && this.last.startedAt === pb.startedAt ? { ...this.last, at: now } : null; return 0; }
+        if (!pb || !pb.isPlaying || pb.pausedAt) {
+            const same = pb && this.last && this.last.startedAt === pb.startedAt;
+            // Duraklama geriye dönük işlendiyse (TV o an kapanmıştı, sunucu sonra fark etti) o aradan sayılan süre geri alınır
+            if (same && pb.pausedAt && this.last.fixed !== pb.pausedAt && this.last.at > pb.pausedAt) {
+                const over = Math.min(Math.round((this.last.at - pb.pausedAt) / 1000), this.last.total);
+                if (over > 0) {
+                    this.last.total -= over;
+                    this.add(classify(pb), -over, this.last.at);
+                }
+            }
+            this.last = same ? { ...this.last, at: now, fixed: pb.pausedAt } : null;
+            return 0;
+        }
         if (pb.duration && position !== undefined && position >= pb.duration) return 0;
         if (!this.last || this.last.startedAt !== pb.startedAt) {
             // Yeni oynatma: başlangıçtan bu yana (en fazla bir tick kadar) say
@@ -111,9 +123,11 @@ class WatchStats {
         const day = dayKey(at);
         const d = this.data.days[day] || (this.data.days[day] = {});
         const it = d[key] || (d[key] = { t: title, k: kind, s: 0 });
-        it.s += sec;
+        // Geri alma (eksi süre) gün / saat dönümüne denk gelirse sıfırın altına inmesin
+        it.s = Math.max(0, it.s + sec);
         it.t = title;
-        this.data.hours[new Date(at).getHours()] += sec;
+        const h = new Date(at).getHours();
+        this.data.hours[h] = Math.max(0, this.data.hours[h] + sec);
         this._prune(at);
         this._save();
     }

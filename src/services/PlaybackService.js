@@ -84,13 +84,17 @@ class PlaybackService extends EventEmitter {
         return pb;
     }
 
-    /** Duraklat: konum sayacı durur. Yayın yoksa false. */
-    pause() {
+    /**
+     * Duraklat: konum sayacı durur. Yayın yoksa false.
+     * @param {number} [at] duraklamanın asıl anı (ör. TV o an kapandı); şimdiden ileri olamaz
+     */
+    pause(at) {
         const pb = this._current;
         if (!pb) return false;
         if (pb.isPlaying) {
+            const now = this.now();
             pb.isPlaying = false;
-            pb.pausedAt = this.now();
+            pb.pausedAt = Number.isFinite(at) ? Math.max(pb.startedAt || 0, Math.min(at, now)) : now;
         }
         this._emit('paused', pb);
         return true;

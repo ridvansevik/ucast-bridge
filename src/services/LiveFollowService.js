@@ -244,7 +244,7 @@ class LiveFollowService {
         const f = this.follow;
         if (!f || !pb || pb !== f.pb) return;
         // Kumandadan durduruldu / uyku zamanlayıcısı: kullanıcının isteği, takip biter
-        if (reason === 'remote' || reason === 'sleep' || reason === 'stop') this.stop();
+        if (reason === 'remote' || reason === 'sleep' || reason === 'stop' || reason === 'tv-off') this.stop();
     }
 
     _onLiveEnded(reason) {
@@ -395,6 +395,8 @@ class LiveFollowService {
      */
     async _refreshBackup(f) {
         if (this.follow !== f || f.state !== 'watching' || this._run) return null;
+        // TV kapalı / yayın duraklatılmış: X boşuna aranmaz (zamanlayıcı sürer, TV dönünce yine aranır)
+        if (f.pb && f.pb.isPlaying === false) return null;
         let list;
         try {
             list = await this.search(f.query);

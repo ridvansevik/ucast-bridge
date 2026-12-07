@@ -319,6 +319,24 @@ setInterval(() => {
     try { watchStats.tick(pb && !pb.ambient ? pb : null, pb && !pb.ambient ? playbackService.position(pb) : undefined); } catch (e) { Logger.warn('STATS', e.message); }
 }, 30000).unref();
 
+// ─── TV gerçekten izliyor mu? (src/services/TvPresence.js) ───
+// TV kendi kumandasıyla kapatılınca sunucu bilmez: TV yayını çekmeyi bırakınca ya da "açığım" sinyali
+// kesilince oynatma duraklatılmış sayılır (istatistik saymaz), TV dönerse sürer, 30 dk dönmezse biter.
+const { TvPresence } = require('./src/services/TvPresence');
+const tvPresence = appContext.register('tvPresence', new TvPresence({
+    playback: playbackService, logger: Logger,
+    devices: () => tvService.devices(), resolveIp: () => tvService.resolveIp(''),
+    // TV dönmedi: bilgisayardaki işler de durur (FFmpeg, parça parça film, aktarıcı, torrent)
+    onGone: () => {
+        transcodeEngine.stopHls();
+        vodService.stop();
+        proxyManager.remove('stream.ts');
+        torrentEngine.stop();
+    }
+}));
+app.use((req, res, next) => { tvPresence.track(req, res); next(); });
+tvPresence.start(15000);
+
 app.use((req, res, next) => {
     if (!isLanAddress(req.socket.remoteAddress)) {
         Logger.warn('SECURITY', `⛔ Ev ağı dışından istek reddedildi: ${req.socket.remoteAddress} ${req.method} ${req.path}`);

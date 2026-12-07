@@ -2842,7 +2842,7 @@
       }
       const playing = this.current.isPlaying !== false;
       box.dataset.state = playing ? 'playing' : 'paused';
-      $('#now-label').textContent = playing ? 'Oynatılıyor' : 'Duraklatıldı';
+      $('#now-label').textContent = playing ? 'Oynatılıyor' : this.current.tvAway ? t('Duraklatıldı · TV kapalı görünüyor') : 'Duraklatıldı';
       $('#now-title').textContent = this.current.title;
       $('#now-title').title = this.current.title;
       pp.setAttribute('href', playing ? '#i-pause' : '#i-play');
