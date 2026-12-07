@@ -505,3 +505,41 @@ test('listeden seçme: sadece son aramadaki yayın açılır; canlı değilse iz
     assert.strictEqual(svc.status().current.url, C.url);
     svc.stop(true);
 });
+
+test('takip: kopup "bitti" sayılan yayın hâlâ canlıysa birkaç dakika sonra yeniden açılır (kalıcı olarak dışarıda kalmaz)', async () => {
+    let clock = 1000;
+    const { svc, engine, casts, timers, settle } = setup({ results: [A], now: () => clock });
+    await svc.start('canlı yayın');
+    await settle();
+    assert.deepStrictEqual(casts.map((c) => c.videoUrl), [A.url]);
+    engine.emit('liveEnded', {}, 'ended');
+    await settle();
+    // Hemen yeniden açılmaz (aynı yayına dönüp durmasın)
+    assert.strictEqual(casts.length, 1);
+    assert.match(svc.status().message, /bulunamadı/);
+    assert.strictEqual(svc.status().candidates[0].tried, true);
+    // 3 dakika sonra X'te hâlâ canlıysa yeniden açılır
+    clock += 3 * 60000 + 1;
+    timers[timers.length - 1].fn();
+    await settle();
+    assert.deepStrictEqual(casts.map((c) => c.videoUrl), [A.url, A.url]);
+    assert.strictEqual(svc.status().state, 'watching');
+});
+
+test('takip: kullanıcının "sıradakine geç" dediği yayın takip boyunca yeniden açılmaz', async () => {
+    let clock = 1000;
+    const { svc, casts, timers, settle, setResults } = setup({ results: [A, B], now: () => clock });
+    await svc.start('canlı yayın');
+    await settle();
+    await svc.skip();
+    await settle();
+    assert.deepStrictEqual(casts.map((c) => c.videoUrl), [A.url, B.url]);
+    setResults([A]);
+    clock += 60 * 60000;
+    svc.engineEvents.emit('liveEnded', {}, 'ended');
+    await settle();
+    clock += 10 * 60000;
+    for (const t of timers.slice()) t.fn();
+    await settle();
+    assert.ok(!casts.slice(2).some((c) => c.videoUrl === A.url), 'geçilen yayına dönülmez');
+});
