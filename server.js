@@ -1607,7 +1607,9 @@ appContext.register('liveFollow', new LiveFollowService({
     playback: playbackService, cast: castService, logger: Logger, engineEvents: TranscodeEngine.events,
     search: (q) => xLive.search(q), isLive: (u) => mediaExtractor.isLiveNow(u),
     // Takip bitince TV'deki bekleme ekranı kapanır
-    releaseHold: () => TranscodeEngine.endLiveHold()
+    releaseHold: () => TranscodeEngine.endLiveHold(),
+    // Tercih edilen / engellenen hesaplar (ayarlarda saklanır)
+    lists: () => ({ prefer: ConfigManager.get('liveFollowPrefer'), block: ConfigManager.get('liveFollowBlock') })
 }));
 // Yayın bitince takip yenisini arıyorsa TV bağlantısı kapatılmaz, bekleme ekranı gösterilir
 TranscodeEngine.liveHold = () => appContext.get('liveFollow').holdInfo();

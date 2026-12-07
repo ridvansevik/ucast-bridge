@@ -8,7 +8,7 @@
  * X'in korumalarını aşmaya çalışılmaz: giriş ya da doğrulama isterse arama durur ve kullanıcıya söylenir.
  *
  *   openLogin()      giriş penceresini açar (bilgisayarın ekranında); giriş görülünce kendiliğinden kapanır
- *   search(query)    → [{ url, author, text }] (sayfadaki sırayla; ilk sıradaki ilk denenir)
+ *   search(query)    → [{ url, author, handle, text }] (sayfadaki sırayla; ilk sıradaki ilk denenir)
  *   status()         → { loggedIn, loginOpen, busy }
  */
 const fs = require('fs');
@@ -26,28 +26,32 @@ function collectLiveCandidates() {
     /* global document, location */
     const out = [];
     const seen = new Set();
-    const add = (href, author, text) => {
+    const add = (href, author, text, handle) => {
         let u;
         try { u = new URL(href, location.origin); } catch (e) { return; }
         const p = u.pathname.replace(/\/+$/, '');
         if (!/^\/i\/broadcasts\/[A-Za-z0-9]+$/.test(p) && !/^\/[A-Za-z0-9_]{1,15}\/status\/\d+$/.test(p)) return;
         if (seen.has(p)) return;
         seen.add(p);
-        out.push({ url: 'https://x.com' + p, author, text });
+        out.push({ url: 'https://x.com' + p, author, handle, text });
     };
     for (const art of document.querySelectorAll('article')) {
         const nameEl = art.querySelector('[data-testid="User-Name"]');
-        const author = nameEl ? String(nameEl.innerText || nameEl.textContent || '').split('\n')[0].trim().slice(0, 60) : '';
+        const nameLines = nameEl ? String(nameEl.innerText || nameEl.textContent || '').split('\n').map((s) => s.trim()) : [];
+        const author = (nameLines[0] || '').slice(0, 60);
         const textEl = art.querySelector('[data-testid="tweetText"]');
         const text = textEl ? String(textEl.innerText || textEl.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 140) : '';
-        for (const a of art.querySelectorAll('a[href*="/i/broadcasts/"]')) add(a.getAttribute('href'), author, text);
+        // Hesap adı (@kullanici): tercih edilen / engellenen hesaplar bununla eşleşir.
+        // Ad satırında "@…" yoksa gönderinin kendi adresinden (/kullanici/status/…) okunur.
+        const at = nameLines.map((s) => /^@([A-Za-z0-9_]{1,15})$/.exec(s)).find(Boolean);
+        const timeEl = art.querySelector('a[href*="/status/"] time');
+        const timeLink = timeEl && timeEl.closest('a');
+        const sm = timeLink ? /^(?:https?:\/\/[^/]+)?\/([A-Za-z0-9_]{1,15})\/status\//.exec(String(timeLink.getAttribute('href') || '')) : null;
+        const handle = at ? at[1] : sm ? sm[1] : '';
+        for (const a of art.querySelectorAll('a[href*="/i/broadcasts/"]')) add(a.getAttribute('href'), author, text, handle);
         const live = [...art.querySelectorAll('span, div')]
             .some((e) => e.childElementCount === 0 && /^(LIVE|CANLI)$/i.test(String(e.textContent || '').trim()));
-        if (live) {
-            const t = art.querySelector('a[href*="/status/"] time');
-            const a = t && t.closest('a');
-            if (a) add(a.getAttribute('href'), author, text);
-        }
+        if (live && timeLink) add(timeLink.getAttribute('href'), author, text, handle);
     }
     return out;
 }

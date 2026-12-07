@@ -5382,6 +5382,15 @@
       $('#follow-stop').addEventListener('click', (e) => this.stop(e.currentTarget));
       $('#follow-login').addEventListener('click', (e) => this.login(e.currentTarget));
       $('#follow-logout').addEventListener('click', (e) => this.logout(e.currentTarget));
+      $('#follow-skip').addEventListener('click', (e) => this.skip(e.currentTarget));
+      $('#follow-lists-form').addEventListener('submit', (e) => { e.preventDefault(); this.saveLists(); });
+      $('#follow-cands').addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-act]');
+        if (!b) return;
+        const li = b.closest('li');
+        if (b.dataset.act === 'open') this.open(b, li.dataset.url);
+        else if (b.dataset.act === 'block') this.block(b, li.dataset.handle || li.dataset.author);
+      });
       this.refresh();
       // Takip açıkken ya da sayfa görünürken durum güncel kalsın
       this.timer = setInterval(() => {
@@ -5412,11 +5421,67 @@
         const bk = f.state === 'watching' && f.backup ? ' · ' + t('Yedek hazır: {0}', f.backup.author || f.backup.text || f.backup.url) : '';
         st.textContent = `${head} — ${msg}${bk}`;
       }
+      this.renderCands(f);
+      const lists = this.data.lists;
+      if (lists && !$('#follow-prefs').contains(document.activeElement)) {
+        $('#follow-prefer').value = (lists.prefer || []).map(this.fmtAcct).join(', ');
+        $('#follow-block').value = (lists.block || []).map(this.fmtAcct).join(', ');
+      }
       $('#follow-x').textContent = x.loginOpen ? t('Giriş penceresi açık') : x.loggedIn ? t('X oturumu açık') : x.loggedIn === false ? t('X girişi gerekli') : '';
       $('#follow-login').hidden = !!x.loggedIn && !(f.active && f.state === 'login');
       $('#follow-login-help').hidden = $('#follow-login').hidden;
       $('#follow-logout').hidden = !x.loggedIn;
       $('#follow-login').disabled = !!x.loginOpen;
+    },
+    /** "trthaber" → "@trthaber"; görünen ad (boşluklu vb.) olduğu gibi */
+    fmtAcct(s) { return /^[a-z0-9_]{1,15}$/.test(s) ? '@' + s : s; },
+    renderCands(f) {
+      const box = $('#follow-cands-box');
+      const list = f.active && Array.isArray(f.candidates) ? f.candidates : [];
+      box.hidden = !f.active;
+      if (!f.active) return;
+      $('#follow-skip').disabled = !['watching', 'waiting'].includes(f.state);
+      const ul = $('#follow-cands');
+      if (!list.length) {
+        ul.innerHTML = `<li class="follow__empty muted">${escapeHtml(t('Henüz arama yapılmadı; ilk aramadan sonra burada listelenir.'))}</li>`;
+        return;
+      }
+      const busyNow = !['watching', 'waiting'].includes(f.state);
+      ul.innerHTML = list.map((c) => {
+        const name = c.author || (c.handle ? '@' + c.handle : '') || c.url;
+        const badge = c.current ? t('İzleniyor') : c.live === true ? t('Canlı') : c.live === false ? t('Bitti') : c.tried ? t('Denendi') : t('Bakılmadı');
+        const kind = c.current ? 'current' : c.live === true ? 'live' : c.live === false ? 'off' : 'unknown';
+        const acct = c.handle || '';
+        return `<li class="follow__cand" data-url="${escapeHtml(c.url)}" data-handle="${escapeHtml(acct)}" data-author="${escapeHtml(c.author || '')}">
+          <span class="follow__badge" data-kind="${kind}">${escapeHtml(badge)}</span>
+          <span class="follow__who"><b>${escapeHtml(name)}</b>${acct && c.author ? ` <small class="muted">@${escapeHtml(acct)}</small>` : ''}<br><small class="muted">${escapeHtml(c.text || '')}</small></span>
+          ${c.current ? '' : `<button class="btn btn--ghost" type="button" data-act="open" ${busyNow || c.live === false ? 'disabled' : ''}>${escapeHtml(t('Aç'))}</button>`}
+          ${acct || c.author ? `<button class="btn btn--ghost" type="button" data-act="block" title="${escapeHtml(t('Bu hesabın yayınları bir daha açılmasın'))}">${escapeHtml(t('Engelle'))}</button>` : ''}
+        </li>`;
+      }).join('');
+    },
+    async post(btn, body, label) {
+      const restore = busy(btn, '…');
+      try { const res = await api('/api/livefollow', { method: 'POST', body, label: 'Canlı yayın takibi' }); this.render(res); return res; }
+      catch (err) { toast('error', label, { text: err.message, hint: err.hint }); return null; }
+      finally { restore(); this.render(this.data); }
+    },
+    async skip(btn) {
+      if (await this.post(btn, { skip: true }, t('Sıradakine geçilemedi'))) toast('info', t('Sıradaki canlı yayın aranıyor…'), { text: t('Başka açık yayın yoksa bu yayında kalınır.') });
+    },
+    async open(btn, url) {
+      if (await this.post(btn, { open: url }, t('Yayın açılamadı'))) toast('info', t('Seçilen yayın açılıyor…'));
+    },
+    async block(btn, who) {
+      if (!who) return;
+      const shown = this.fmtAcct(String(who).toLowerCase());
+      if (!confirm(t('{0} hesabının yayınları bir daha açılmasın mı?', shown))) return;
+      const cur = (this.data.lists && this.data.lists.block) || [];
+      if (await this.post(btn, { block: [...cur, who] }, t('Kaydedilemedi'))) toast('success', t('{0} engellendi', shown), { text: t('İzlenen yayın buysa "Sıradakine geç" ile bırakabilirsiniz.') });
+    },
+    async saveLists() {
+      const res = await this.post($('#follow-lists-save'), { prefer: $('#follow-prefer').value, block: $('#follow-block').value }, t('Kaydedilemedi'));
+      if (res) toast('success', t('Hesap tercihleri kaydedildi'));
     },
     async start() {
       const q = $('#follow-q').value.trim();

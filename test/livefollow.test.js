@@ -9,7 +9,7 @@ const { PlaybackService } = require('../src/services/PlaybackService');
 const { LiveFollowService } = require('../src/services/LiveFollowService');
 const { loginWall, collectLiveCandidates } = require('../src/XLiveSearch');
 
-function setup({ results = [], live = () => true, castFails = () => false, graceMs = 0, now = () => Date.now(), backupMs = 0, releaseHold = null } = {}) {
+function setup({ results = [], live = () => true, castFails = () => false, graceMs = 0, now = () => Date.now(), backupMs = 0, releaseHold = null, lists = null } = {}) {
     const playback = new PlaybackService({ logger: { warn() { } } });
     const engine = new EventEmitter();
     const casts = [];
@@ -17,7 +17,7 @@ function setup({ results = [], live = () => true, castFails = () => false, grace
     let searches = 0;
     let list = results;
     const svc = new LiveFollowService({
-        playback, engineEvents: engine, logger: { info() { }, warn() { } }, graceMs, now, backupMs, backupFirstMs: 90000, releaseHold,
+        playback, engineEvents: engine, logger: { info() { }, warn() { } }, graceMs, now, backupMs, backupFirstMs: 90000, releaseHold, lists,
         cast: { cast: async (b) => {
             casts.push(b);
             if (castFails(b.videoUrl)) throw new Error('açılmadı');
@@ -222,15 +222,15 @@ test('X: arama sayfasından canlı yayınlar sırayla okunur (yayın bağlantıs
     const articles = [
         tweet('Haber Kanalı', 'Sıradan gönderi', [time('/haber/status/1')]),
         tweet('Kanal A', 'Cumhurbaşkanı konuşuyor', [time('/kanala/status/2'), link('a', { href: '/i/broadcasts/1AbC?s=20' }, [], 'Yayına git')]),
-        tweet('Kanal C', 'Canlı yayın', [time('/kanalc/status/3'), link('span', {}, [], 'CANLI')]),
+        tweet('Kanal C\n@KanalC\n·\n1 sa', 'Canlı yayın', [time('/kanalc/status/3'), link('span', {}, [], 'CANLI')]),
         tweet('Kanal A tekrar', 'Aynı yayın', [link('a', { href: 'https://x.com/i/broadcasts/1AbC' }, [], 'x')])
     ];
     global.document = { querySelectorAll: (s) => (s === 'article' ? articles : []) };
     global.location = { origin: 'https://x.com' };
     try {
         assert.deepStrictEqual(collectLiveCandidates(), [
-            { url: 'https://x.com/i/broadcasts/1AbC', author: 'Kanal A', text: 'Cumhurbaşkanı konuşuyor' },
-            { url: 'https://x.com/kanalc/status/3', author: 'Kanal C', text: 'Canlı yayın' }
+            { url: 'https://x.com/i/broadcasts/1AbC', author: 'Kanal A', handle: 'kanala', text: 'Cumhurbaşkanı konuşuyor' },
+            { url: 'https://x.com/kanalc/status/3', author: 'Kanal C', handle: 'KanalC', text: 'Canlı yayın' }
         ]);
     } finally {
         delete global.document;
@@ -438,4 +438,70 @@ test('X: aramada resim, video ve yayın önizlemeleri indirilmez; sayfa ve veri 
     assert.strictEqual(skipRequest('script', 'https://abs.twimg.com/responsive-web/client-web/main.js'), false);
     assert.strictEqual(skipRequest('xhr', 'https://x.com/i/api/graphql/abc/SearchTimeline'), false);
     assert.strictEqual(skipRequest('document', 'https://x.com/search?q=a'), false);
+});
+
+test('hesap tercihleri: engellenen hesap hiç açılmaz, tercih edilen önce denenir; liste yazımı düzenlenir', async () => {
+    assert.deepStrictEqual(LiveFollowService.normList(' @TRTHaber, Kanal  B ,,@trthaber\n<x>, @AnadoluIletisim'),['trthaber', 'kanal b', 'x', 'anadoluiletisim']);
+    assert.strictEqual(LiveFollowService.handleOf({ url: 'https://twitter.com/KanalC/status/9' }), 'kanalc');
+    assert.strictEqual(LiveFollowService.handleOf({ url: 'https://x.com/i/broadcasts/AAA' }), '');
+    const lists = { prefer: ['@kanalc'], block: ['Kanal A'] };
+    const { svc, engine, casts, settle } = setup({ results: [A, B, C], lists: () => lists });
+    await svc.start('canlı');
+    await settle();
+    // A engelli (görünen ad), C tercihli (gönderi adresindeki hesap): önce C açılır
+    assert.deepStrictEqual(casts.map((c) => c.videoUrl), [C.url]);
+    const cands = svc.status().candidates;
+    assert.deepStrictEqual(cands.map((c) => c.url), [C.url, B.url]);
+    assert.strictEqual(cands[0].current, true);
+    assert.strictEqual(cands[0].live, true);
+    assert.strictEqual(cands[1].live, null);
+    engine.emit('liveEnded', {}, 'ended');
+    await settle();
+    assert.deepStrictEqual(casts.map((c) => c.videoUrl), [C.url, B.url]);
+    // Hepsi biter / engellenir: A yine açılmaz
+    lists.block.push('@kanalc');
+    engine.emit('liveEnded', {}, 'ended');
+    await settle();
+    assert.deepStrictEqual(casts.map((c) => c.videoUrl), [C.url, B.url]);
+    assert.strictEqual(svc.status().state, 'waiting');
+    svc.stop(true);
+});
+
+test('sıradakine geç: izlenen yayın bırakılır; başka açık yayın yoksa izlenen yayında kalınır', async () => {
+    const { svc, casts, settle } = setup({ results: [A, B] });
+    await svc.start('canlı');
+    await settle();
+    svc.skip();
+    await settle();
+    assert.deepStrictEqual(casts.map((c) => c.videoUrl), [A.url, B.url]);
+    assert.strictEqual(svc.status().state, 'watching');
+    // A denendi, B izleniyor: başka yayın yok → B'de kalınır, TV'ye komut gitmez
+    svc.skip();
+    await settle();
+    assert.deepStrictEqual(casts.map((c) => c.videoUrl), [A.url, B.url]);
+    assert.strictEqual(svc.status().state, 'watching');
+    assert.strictEqual(svc.status().current.url, B.url);
+    assert.match(svc.status().message, /bu yayında kalındı/);
+    svc.stop(true);
+    assert.throws(() => svc.skip(), /açık değil/);
+});
+
+test('listeden seçme: sadece son aramadaki yayın açılır; canlı değilse izlenen yayında kalınır', async () => {
+    let bLive = true;
+    const { svc, casts, settle } = setup({ results: [A, B, C], live: (u) => u !== B.url || bLive });
+    await svc.start('canlı');
+    await settle();
+    assert.throws(() => svc.openCandidate('https://x.com/i/broadcasts/ZZZ'), /son arama sonuçlarında yok/);
+    bLive = false;
+    await svc.openCandidate(B.url);
+    await settle();
+    assert.deepStrictEqual(casts.map((c) => c.videoUrl), [A.url]);
+    assert.strictEqual(svc.status().state, 'watching');
+    assert.strictEqual(svc.status().candidates.find((c) => c.url === B.url).live, false);
+    await svc.openCandidate(C.url);
+    await settle();
+    assert.deepStrictEqual(casts.map((c) => c.videoUrl), [A.url, C.url]);
+    assert.strictEqual(casts[1].seamless, true);
+    assert.strictEqual(svc.status().current.url, C.url);
+    svc.stop(true);
 });

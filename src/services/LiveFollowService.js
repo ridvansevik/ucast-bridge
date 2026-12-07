@@ -16,6 +16,12 @@
  * Bekleme ekranı: yayın bitip yenisi aranırken TV bağlantısı kapatılmaz (holdInfo); FFmpeg aynı bağlantıda
  * "aranıyor" ekranı gösterir, yeni yayın da aynı bağlantıya geçer. Takip biterse releaseHold() ekranı kapatır.
  *
+ * Hesap tercihleri: lists() → { prefer, block }. Tercih edilen hesapların yayınları sonuçlarda önce denenir,
+ * engellenen hesapların yayınları hiç açılmaz (hesap adı "@kullanici" ya da görünen ad ile eşleşir).
+ * Aday listesi: son aramada bulunan yayınlar (status().candidates) panelde gösterilir; kullanıcı birini seçip
+ * açabilir (openCandidate) ya da izlenen yayını bırakıp sıradakine geçebilir (skip). Başka açık yayın yoksa
+ * izlenen yayında kalınır.
+ *
  * Kullanıcı başka bir şey açarsa ya da kumandadan durdurursa takip kendiliğinden biter.
  * Yayının bittiğini TranscodeEngine söyler ('liveEnded' / 'liveRetry' olayları).
  */
@@ -37,7 +43,7 @@ class LiveFollowService {
             failSwitchAfter: 4, retryMs: 60000, giveUpMs: 30 * 60000, maxCandidates: 8, graceMs: 30000, recheckMs: 60000,
             // Yedek yayın: ilk arama açılıştan 90 sn sonra, sonra 4 dakikada bir; 6 dakikadan eski yedek yeniden sorulur
             backupFirstMs: 90000, backupMs: 4 * 60000, backupMaxAgeMs: 6 * 60000, backupChecks: 3,
-            releaseHold: null
+            releaseHold: null, lists: null, candidateMax: 8
         }, deps);
         this._bgTimer = null;
         /** @type {null|{ query: string, tvIp?: string, tried: Set<string>, pb: object|null, current: object|null, switches: number, state: string, message: string, since: number }} */
@@ -58,6 +64,70 @@ class LiveFollowService {
         }
     }
 
+    /** Hesap listesi girdisi: "@Kullanici, Görünen Ad" → ['kullanici', 'görünen ad'] (en fazla 30) */
+    static normList(v) {
+        const arr = Array.isArray(v) ? v : String(v || '').split(/[,\n]/);
+        const out = [];
+        for (const x of arr) {
+            const raw = String(x || '').replace(/[\r\n\t<>]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^@/, '').slice(0, 50);
+            // Hesap adı (@kullanici) düz küçük harfe; görünen ad Türkçe kurala göre (İ → i, I → ı)
+            const t = /^[A-Za-z0-9_]{1,15}$/.test(raw) ? raw.toLowerCase() : raw.toLocaleLowerCase('tr');
+            if (t && !out.includes(t)) out.push(t);
+            if (out.length >= 30) break;
+        }
+        return out;
+    }
+
+    /** Yayının hesabı: aramanın verdiği @kullanici, yoksa gönderi adresinden (x.com/kullanici/status/…) */
+    static handleOf(c) {
+        if (c && c.handle) return String(c.handle).toLowerCase();
+        const m = /^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})\/status\//i.exec(String((c && c.url) || ''));
+        return m && m[1].toLowerCase() !== 'i' ? m[1].toLowerCase() : '';
+    }
+
+    _lists() {
+        let l = null;
+        try { l = typeof this.lists === 'function' ? this.lists() : null; } catch (e) { l = null; }
+        return { prefer: LiveFollowService.normList(l && l.prefer), block: LiveFollowService.normList(l && l.block) };
+    }
+
+    /** Listedeki bir girdi bu yayının hesabına uyuyor mu (hesap adı ya da görünen ad) */
+    static matches(list, c) {
+        if (!list.length || !c) return false;
+        const h = LiveFollowService.handleOf(c);
+        const name = String(c.author || '').trim().toLocaleLowerCase('tr');
+        return list.some((e) => e === h || (name && e === name));
+    }
+
+    /** Arama sonuçları: engellenenler çıkar, tercih edilenler (kendi sırasıyla) öne alınır */
+    order(list) {
+        const { prefer, block } = this._lists();
+        const ok = (list || []).filter((c) => c && c.url && !LiveFollowService.matches(block, c));
+        if (!prefer.length) return ok;
+        const rank = (c) => {
+            const h = LiveFollowService.handleOf(c);
+            const name = String(c.author || '').trim().toLocaleLowerCase('tr');
+            const i = prefer.findIndex((e) => e === h || (name && e === name));
+            return i < 0 ? prefer.length : i;
+        };
+        return ok.map((c, i) => ({ c, i, r: rank(c) })).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.c);
+    }
+
+    /** Panelde gösterilecek adaylar (son arama); canlılığı bilinenler işaretlenir */
+    _setCandidates(f, list) {
+        const prev = new Map((f.candidates || []).map((x) => [x.k, x]));
+        f.candidates = list.slice(0, this.candidateMax).map((c) => {
+            const k = LiveFollowService.key(c.url);
+            const old = prev.get(k);
+            return { k, c, live: old ? old.live : null };
+        });
+    }
+
+    _markLive(f, k, live) {
+        const x = (f.candidates || []).find((y) => y.k === k);
+        if (x) x.live = live;
+    }
+
     static cleanQuery(q) {
         return String(q || '').replace(/[\r\n\t]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
     }
@@ -68,7 +138,11 @@ class LiveFollowService {
         return {
             active: true, query: f.query, state: f.state, message: f.message, switches: f.switches,
             current: f.current ? { url: f.current.url, author: f.current.author || '', text: f.current.text || '' } : null,
-            backup: f.backup ? { url: f.backup.c.url, author: f.backup.c.author || '', text: f.backup.c.text || '' } : null
+            backup: f.backup ? { url: f.backup.c.url, author: f.backup.c.author || '', text: f.backup.c.text || '' } : null,
+            candidates: (f.candidates || []).map(({ k, c, live }) => ({
+                url: c.url, author: c.author || '', handle: LiveFollowService.handleOf(c), text: c.text || '', live,
+                current: !!(f.current && LiveFollowService.key(f.current.url) === k), tried: f.tried.has(k)
+            }))
         };
     }
 
@@ -249,14 +323,28 @@ class LiveFollowService {
             return null;
         }
         if (this.follow !== f) return null;
+        list = this.order(list);
+        this._setCandidates(f, list);
+        const keep = f.keep;
+        f.keep = null;
         let checked = 0;
-        for (const c of list || []) {
+        for (const c of list) {
             const k = LiveFollowService.key(c.url);
             if (f.tried.has(k)) continue;
             if (checked++ >= this.maxCandidates) break;
-            if (!(await this.isLive(c.url))) continue;
+            let live = false;
+            try { live = await this.isLive(c.url); } catch (e) { live = false; }
             if (this.follow !== f) return null;
+            this._markLive(f, k, live);
+            if (!live) continue;
             return this._open(f, c, k);
+        }
+        // "Sıradakine geç" dendi ama başka açık yayın yok: izlenen yayın sürüyorsa onda kalınır
+        if (keep && f.pb && this.playback.current === f.pb && this._endedPb !== f.pb && keep === f.current) {
+            this._set('watching', 'Başka açık canlı yayın bulunamadı; bu yayında kalındı.');
+            this.logger.info('LIVEFOLLOW', '⏭️ Başka açık canlı yayın yok; izlenen yayında kalındı.');
+            this._scheduleBackup(f);
+            return null;
         }
         this._later(f, 'Şu an açık canlı yayın bulunamadı; her dakika yeniden aranıyor.');
         return null;
@@ -314,9 +402,12 @@ class LiveFollowService {
             // Giriş gerekiyor / tarayıcı meşgul: yedek bu sefer yok; asıl geçişte zaten söylenir
             return null;
         }
+        if (this.follow !== f || f.state !== 'watching') return null;
+        list = this.order(list);
+        this._setCandidates(f, list);
         const cur = f.current ? LiveFollowService.key(f.current.url) : '';
         let checked = 0;
-        for (const c of list || []) {
+        for (const c of list) {
             if (this.follow !== f || f.state !== 'watching') return null;
             const k = LiveFollowService.key(c.url);
             if (k === cur || f.tried.has(k)) continue;
@@ -324,6 +415,7 @@ class LiveFollowService {
             let live = false;
             try { live = await this.isLive(c.url); } catch (e) { live = false; }
             if (this.follow !== f || f.state !== 'watching') return null;
+            this._markLive(f, k, live);
             if (live) {
                 const prev = f.backup;
                 f.backup = { c, k, at: this.now() };
@@ -333,6 +425,59 @@ class LiveFollowService {
         }
         f.backup = null;
         return null;
+    }
+
+    /** İzlenen yayını bırakıp sıradaki açık yayına geçer; başka yoksa izlenen yayında kalınır */
+    skip() {
+        const f = this.follow;
+        if (!f) throw Object.assign(new Error('Canlı yayın takibi açık değil.'), { code: 'BAD_INPUT' });
+        if (this._run) throw Object.assign(new Error('Şu an zaten yayın aranıyor; birazdan yeniden deneyin.'), { code: 'BUSY' });
+        if (f.current) f.tried.add(LiveFollowService.key(f.current.url));
+        f.keep = f.state === 'watching' ? f.current : null;
+        f.since = this.now();
+        if (this._bgTimer) { this.timers.clearTimeout(this._bgTimer); this._bgTimer = null; }
+        this.logger.info('LIVEFOLLOW', '⏭️ Sıradaki canlı yayına geçiliyor…');
+        return this.next();
+    }
+
+    /**
+     * Panelde listelenen adaylardan birini açar (hâlâ canlıysa). Uygunluk hemen denetlenir (hata fırlatır);
+     * canlılık sorusu ve açılış arka planda sürer (dönen söz).
+     */
+    openCandidate(url) {
+        const f = this.follow;
+        if (!f) throw Object.assign(new Error('Canlı yayın takibi açık değil.'), { code: 'BAD_INPUT' });
+        const k = LiveFollowService.key(url);
+        const x = (f.candidates || []).find((y) => y.k === k);
+        if (!x) throw Object.assign(new Error('Bu yayın son arama sonuçlarında yok; listeyi yenileyip yeniden seçin.'), { code: 'BAD_INPUT' });
+        if (f.current && LiveFollowService.key(f.current.url) === k && f.state === 'watching') return f.current;
+        if (this._run) throw Object.assign(new Error('Şu an zaten yayın aranıyor; birazdan yeniden deneyin.'), { code: 'BUSY' });
+        const run = (async () => {
+            if (this._timer) { this.timers.clearTimeout(this._timer); this._timer = null; }
+            if (this._bgTimer) { this.timers.clearTimeout(this._bgTimer); this._bgTimer = null; }
+            const prev = { state: f.state, message: f.message };
+            this._set('opening', `Kontrol ediliyor: ${x.c.author || x.c.url}`);
+            let live = false;
+            try { live = await this.isLive(x.c.url); } catch (e) { live = false; }
+            if (this.follow !== f) return null;
+            this._markLive(f, k, live);
+            if (!live) {
+                const msg = `Seçilen yayın artık canlı değil: ${x.c.author || x.c.url}`;
+                this.logger.info('LIVEFOLLOW', msg);
+                this._set(prev.state, msg);
+                // Kontrol sürerken izlenen yayın da bittiyse (olay o sırada yok sayıldı) sıradakine geçilir
+                if (prev.state === 'watching' && f.pb && this._endedPb === f.pb) { f.since = this.now(); return this._next(); }
+                if (prev.state === 'watching') this._scheduleBackup(f);
+                else if (prev.state !== 'login') this._later(f, msg);
+                return null;
+            }
+            if (f.current) f.tried.add(LiveFollowService.key(f.current.url));
+            f.backup = null;
+            this.logger.info('LIVEFOLLOW', `👆 Listeden seçilen yayın açılıyor: ${x.c.author || x.c.url}`);
+            return this._open(f, x.c, k);
+        })();
+        this._run = run.finally(() => { this._run = null; });
+        return this._run;
     }
 
     _later(f, message, ms = this.retryMs) {

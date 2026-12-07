@@ -289,6 +289,27 @@
             <button class="btn btn--secondary" id="follow-stop" type="button" hidden><span class="btn__label">Bırak</span></button>
           </form>
           <p class="follow__state" id="follow-state" hidden></p>
+          <div class="follow__cands" id="follow-cands-box" hidden>
+            <div class="follow__candhead">
+              <span class="field__label">Bulunan yayınlar</span>
+              <button class="btn btn--secondary" id="follow-skip" type="button">Sıradakine geç</button>
+            </div>
+            <ul class="follow__list" id="follow-cands"></ul>
+          </div>
+          <details class="advanced follow__prefs" id="follow-prefs">
+            <summary>Hesap tercihleri</summary>
+            <form id="follow-lists-form">
+              <label class="field">
+                <span class="field__label">Önce denenecek hesaplar <small>(virgülle · ör. @trthaber, @anadoluajansi)</small></span>
+                <input type="text" id="follow-prefer" class="field__input field__input--boxed" maxlength="1000" autocomplete="off" spellcheck="false">
+              </label>
+              <label class="field">
+                <span class="field__label">Hiç açılmayacak hesaplar <small>(virgülle)</small></span>
+                <input type="text" id="follow-block" class="field__input field__input--boxed" maxlength="1000" autocomplete="off" spellcheck="false">
+              </label>
+              <button class="btn btn--secondary" id="follow-lists-save" type="submit">Kaydet</button>
+            </form>
+          </details>
           <button class="btn btn--ghost" id="follow-login" type="button">X'e giriş yap (bilgisayarda bir kez)</button>
           <p class="muted follow__help follow__alt" id="follow-login-help">X'e Google ile giriyorsanız bu pencere işe yaramaz: bilgisayardaki Chrome'da x.com'u açın, SunGate eklentisine tıklayıp <b>X oturumunu SunGate'e aktar</b>'a basın.</p>
           <button class="btn btn--ghost" id="follow-logout" type="button" hidden>X oturumunu bu bilgisayardan sil</button>

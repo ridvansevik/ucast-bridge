@@ -48,7 +48,10 @@ class ConfigManager {
         ambientRadio: null,      // { name, url }: boşta ekranda çalan internet radyosu (null = sessiz)
         ambientPrayer: true,     // sıradaki namaz vaktine geri sayım (Ramazan'da iftar / sahur)
         ambientMarket: true,     // dolar, euro, gram altın
-        ambientTeam: ''          // takımın son ve sıradaki maçı ('' = gösterilmez)
+        ambientTeam: '',         // takımın son ve sıradaki maçı ('' = gösterilmez)
+        // ── Canlı yayın takibi (X) ── hesap adı (@ olmadan) ya da görünen ad, küçük harf
+        liveFollowPrefer: [],    // bu hesapların yayınları önce denenir (listedeki sırayla)
+        liveFollowBlock: []      // bu hesapların yayınları hiç açılmaz
     };
 
     /** Bilgisayardaki dosyanın gönderim yöntemi (boşsa FFmpeg ayarından türetilir) */
@@ -99,7 +102,7 @@ class ConfigManager {
         const VALID_KEYS = ['serverPort', 'defaultTvIp', 'defaultQuality', 'defaultEncoder', 'defaultMode', 'useFfmpeg', 'normalizeAudio', 'autoUpdateYtdlp', 'recordMaxGb', 'autoNextEpisode', 'youtubeCast',
             'localMode', 'localQuality', 'preferAudio', 'autoSubtitle', 'autoResume', 'autoSkipIntro', 'sponsorBlock', 'youtubeSubtitles', 'tvProfile', 'tmdbKey', 'libraryFolders',
             'osKey', 'osUser', 'osPass', 'subtitleLang', 'subtitleAutoFind', 'epgUrl', 'ambientCity', 'ambientAuto', 'ambientSeconds', 'ambientCityPhotos',
-            'ambientRadio', 'ambientPrayer', 'ambientMarket', 'ambientTeam'];
+            'ambientRadio', 'ambientPrayer', 'ambientMarket', 'ambientTeam', 'liveFollowPrefer', 'liveFollowBlock'];
         
         for (const [key, value] of Object.entries(newConfig)) {
             if (!VALID_KEYS.includes(key)) continue; // Bilinmeyen anahtarları yok say
@@ -166,6 +169,7 @@ class ConfigManager {
                 finalValue = String(value || '').trim();
                 if (finalValue.length > 60 || /[\r\n<>]/.test(finalValue)) throw new Error('Takım adı geçersiz.');
             }
+            if (key === 'liveFollowPrefer' || key === 'liveFollowBlock') finalValue = require('./services/LiveFollowService').LiveFollowService.normList(value);
             if (key === 'tvProfile') finalValue = require('./DeviceProfile').normalize(value);
             if (key === 'subtitleLang' && !['tr', 'en', 'tr,en', 'en,tr'].includes(value)) throw new Error(`Geçersiz altyazı dili: ${value}`);
             if (key === 'libraryFolders') {

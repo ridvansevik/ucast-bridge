@@ -3,6 +3,9 @@
  *   GET  /api/livefollow                 → { follow, x: { loggedIn, loginOpen, busy } }
  *   POST /api/livefollow { query, tvIp? } → takibi başlatır
  *   POST /api/livefollow { off: true }   → takibi bırakır
+ *   POST /api/livefollow { skip: true }  → izlenen yayını bırakıp sıradaki açık yayına geçer
+ *   POST /api/livefollow { open: url }   → son aramadaki adaylardan birini açar
+ *   POST /api/livefollow { prefer?, block? } → tercih edilen / engellenen hesaplar (dizi ya da virgüllü yazı)
  *   POST /api/livefollow/login           → bilgisayarda X giriş penceresini açar (bir kez)
  *   POST /api/livefollow/session { cookies } → Chrome eklentisinden X oturumu (sadece bu bilgisayardan)
  *   POST /api/livefollow/logout          → X oturumunu bu bilgisayardan siler
@@ -11,12 +14,32 @@
 const { RouteModule } = require('../core/RouteModule');
 const { AppError } = require('../core/AppError');
 const { isLoopback } = require('../Security');
+const ConfigManager = require('../ConfigManager');
 
 class LiveFollowRoutes extends RouteModule {
     get follow() { return this.ctx.get('liveFollow'); }
     get x() { return this.ctx.get('xLive'); }
 
-    view() { return { success: true, follow: this.follow.status(), x: this.x.status() }; }
+    view() {
+        return {
+            success: true, follow: this.follow.status(), x: this.x.status(),
+            lists: { prefer: ConfigManager.get('liveFollowPrefer') || [], block: ConfigManager.get('liveFollowBlock') || [] }
+        };
+    }
+
+    /** Servisin kullanıcıya yönelik hatası (takip kapalı, zaten aranıyor) panele düz yazı olarak döner */
+    static userError(e) {
+        if (e && e.code === 'BAD_INPUT') return new AppError('BAD_INPUT', e.message);
+        if (e && e.code === 'BUSY') return new AppError('BUSY', e.message, { status: 409 });
+        return e;
+    }
+
+    /** Arama / açılış uzun sürebilir: cevap beklemez, durum panelde güncellenir */
+    background(fn) {
+        let p;
+        try { p = fn(); } catch (e) { throw LiveFollowRoutes.userError(e); }
+        Promise.resolve(p).catch((e) => this.ctx.logger.warn('LIVEFOLLOW', e.message));
+    }
 
     routes(r) {
         r.get('/api/livefollow', (req, res) => res.json(this.view()));
@@ -24,6 +47,21 @@ class LiveFollowRoutes extends RouteModule {
             const b = req.body || {};
             if (b.off) {
                 this.follow.stop();
+                return res.json(this.view());
+            }
+            if (b.prefer !== undefined || b.block !== undefined) {
+                const upd = {};
+                if (b.prefer !== undefined) upd.liveFollowPrefer = b.prefer;
+                if (b.block !== undefined) upd.liveFollowBlock = b.block;
+                ConfigManager.update(upd);
+                return res.json(this.view());
+            }
+            if (b.skip) {
+                this.background(() => this.follow.skip());
+                return res.json(this.view());
+            }
+            if (typeof b.open === 'string') {
+                this.background(() => this.follow.openCandidate(b.open));
                 return res.json(this.view());
             }
             if (typeof b.query !== 'string') throw new AppError('BAD_INPUT', 'Aranacak bir şey yazın.');
