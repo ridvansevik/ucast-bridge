@@ -52,7 +52,7 @@ class SubSyncService {
                     hint: 'Altyazı bu sürüme ait olmayabilir (farklı kesim, dublaj ya da reklam araları). Başka bir altyazı seçin veya gecikmeyi elle ayarlayın.'
                 });
             }
-            Logger.success('SUBSYNC', `✅ Bulundu: kayma ${offset > 0 ? '+' : ''}${offset} sn${rateText} (güven ${r.confidence.toFixed(1)}, ${Math.round(r.coverage / 60)} dk ses, ${secs} sn).`);
+            Logger.success('SUBSYNC', `✅ Bulundu: kayma ${offset > 0 ? '+' : ''}${offset} sn${rateText} (güven ${r.confidence.toFixed(1)}, ${Math.round(r.coverage / 60)} dk ses${r.vad === 'silero' ? ', Silero VAD' : r.vad === 'energy' ? ', enerji yöntemi' : ''}, ${secs} sn).`);
             const prevDelay = Number(last.subDelay) || 0, prevRate = Number(last.subRate) || 1;
             if (Math.abs(offset - prevDelay) < 0.2 && Math.abs(rate - prevRate) < 1e-4) {
                 return { success: true, changed: false, offset, rate, confidence: r.confidence, playback: playback.view() };

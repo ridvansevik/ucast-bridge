@@ -1970,6 +1970,11 @@
   "Listeden seçilen yayın açılıyor: {0}": "Opening the stream chosen from the list: {0}",
   "Seçilen yayın artık canlı değil: {0}": "The selected stream is no longer live: {0}",
   "Kontrol ediliyor: {0}": "Checking: {0}",
+  ", enerji yöntemi": ", energy method",
+  "ONNX dosyası okunamadı (bilinmeyen tür {0}).": "Could not read the ONNX file (unknown type {0}).",
+  "ONNX dosyasında model bulunamadı.": "No model found in the ONNX file.",
+  "Silero VAD modeli beklenen biçimde değil ({0}).": "The Silero VAD model is not in the expected format ({0}).",
+  "Konuşma algılama zamanında bitmedi.": "Speech detection did not finish in time.",
 };
   if (typeof module === 'object' && module.exports) module.exports = EN;
   else root.SUNGATE_I18N_EN = EN;

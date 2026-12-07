@@ -48,7 +48,7 @@ Some features depend on the device: satellite channels only exist on satellite r
 
 - **Home:** what's playing on the TV now, a box to paste links, and rows for *Continue watching*, *Up next*, *New episodes* (newly aired and this week's episodes of the shows you watch, from TMDB), *Live TV* (with the current programme) and *For you*.
 - **Send a link:** YouTube, Twitch, Vimeo and X links are resolved with `yt-dlp`; direct `.m3u8`/`.mp4` streams are sent as they are; on movie sites a headless browser finds the video. You can start at any minute.
-- **Files on the computer:** movies and series play on the TV with subtitles (`.srt`, `.vtt`, `.ass`, embedded tracks), audio language selection, resume where you left off, skip intro, next episode, subtitle-to-audio sync, subtitles from OpenSubtitles, and seeking with the TV's own remote.
+- **Files on the computer:** movies and series play on the TV with subtitles (`.srt`, `.vtt`, `.ass`, embedded tracks), audio language selection, resume where you left off, skip intro, next episode, subtitle-to-audio sync (speech found by the [Silero VAD v6](https://github.com/snakers4/silero-vad) neural network, run locally in plain JavaScript), subtitles from OpenSubtitles, and seeking with the TV's own remote.
 - **Phone uploads:** photos, videos and music from the phone; several photos become a slideshow.
 - **IPTV:** M3U lists, Xtream Codes accounts (live, movies, series, catch-up), dead-channel check, favourites shared between devices, an EPG/TV guide grid.
 - **Satellite & TV:** fetch the box's channel list, switch channels, scheduled playback and recording of live streams (convert to MP4, cut clips).

@@ -1,8 +1,10 @@
 /**
  * SubSync — altyazıyı filmin sesine kendiliğinden hizalar (ffsubsync / alass yaklaşımı).
  *
- *  1. Filmin birkaç bölümünden ses okunur; 50 ms'lik dilimlerde konuşma bandının (200–3500 Hz)
- *     enerjisine bakılarak "burada konuşuluyor mu?" çıkarılır (enerji tabanlı VAD).
+ *  1. Filmin birkaç bölümünden ses okunur; 50 ms'lik dilimlerde "burada konuşuluyor mu?" çıkarılır.
+ *     Bunu Silero VAD v6 sinir ağı yapar (src/SileroVad.js): müziği, patlamayı, kalabalık uğultusunu
+ *     konuşmadan ayırır. Model dosyası yoksa ya da hata verirse konuşma bandının (200–3500 Hz)
+ *     enerjisine bakan eski yönteme düşülür.
  *  2. Altyazı satırları aynı zaman çizelgesinde "yazı var / yok" dizisine çevrilir.
  *  3. İki dizi FFT ile her olası kaymada karşılaştırılır (çapraz ilinti); en iyi örtüşen kayma seçilir.
  *     Bu, birkaç yaygın kare hızı farkı (23,976 ↔ 25, 24 ↔ 25…) için ayrıca denenir: yanlış
@@ -12,14 +14,17 @@
  */
 const { spawn } = require('child_process');
 const fs = require('fs');
+const os = require('os');
 const SubtitlePrep = require('./SubtitlePrep');
 const MediaHeaders = require('./MediaHeaders');
 const { HlsRelay } = require('./HlsRelay');
+const SileroVad = require('./SileroVad');
 
 const SR = 8000;              // ses örnekleme (konuşma için yeterli, okuması hızlı)
 const FRAME = 0.05;           // 50 ms dilim
 const FRAME_SAMPLES = Math.round(SR * FRAME);
 const MAX_OFFSET = 600;       // en fazla ±10 dk kayma aranır
+const MIN_AUDIO = 60;         // en az 1 dk ses: baştan sona konuşmalı kısa kliplerde hizalanacak desen olmuyor
 const MOD_MEAN_W = 6;          // konuşma puanı: ±0,3 sn yerel ortalamadan sapma…
 const MOD_STD_W = 6;           // …±0,3 sn içindeki dalgalanması
 const TREND_W = 200;           // ±10 sn: bundan yavaş değişimler hizalamaya katılmaz
@@ -133,6 +138,39 @@ function voiceActivity(energy, fraction = 0.45) {
     return out;
 }
 
+const SILERO_THRESHOLD = 0.5;   // modelin önerdiği eşik
+const SILERO_MIN_THRESHOLD = 0.15;
+const GAP_FILL = 4;             // konuşma içindeki ≤200 ms'lik nefes araları doldurulur (altyazı satırı da bölünmez)
+
+/**
+ * Silero olasılıkları (32 ms parçalar) → 50 ms dilimlerde konuşma (1) / yok (0).
+ * Eşik 0,5'tir; film sesinde konuşma kısık kaldığından bununla bulunan konuşma altyazının
+ * kapladığı oranın yarısına bile ulaşmıyorsa eşik o orana göre (en az 0,15) indirilir.
+ * @param {Float32Array} probs @param {number} frames dilim sayısı @param {number} [fraction]
+ */
+function speechFromProbs(probs, frames, fraction = 0.45) {
+    const out = new Uint8Array(frames);
+    if (!probs.length || !frames) return out;
+    const step = FRAME * SileroVad.SR, chunk = SileroVad.CHUNK;
+    const p = new Float32Array(frames);
+    for (let f = 0; f < frames; f++) p[f] = probs[Math.min(probs.length - 1, Math.floor((f * step + step / 2) / chunk))];
+    let thr = SILERO_THRESHOLD;
+    const above = p.reduce((n, v) => n + (v >= thr ? 1 : 0), 0);
+    if (above < frames * fraction * 0.5) {
+        const sorted = Float32Array.from(p).sort();
+        thr = Math.max(SILERO_MIN_THRESHOLD, Math.min(thr, sorted[Math.min(frames - 1, Math.max(0, Math.floor(frames * (1 - fraction))))]));
+    }
+    for (let f = 0; f < frames; f++) out[f] = p[f] >= thr ? 1 : 0;
+    // Kısa araları doldur
+    let last = -1;
+    for (let f = 0; f < frames; f++) {
+        if (!out[f]) continue;
+        if (last >= 0 && f - last - 1 > 0 && f - last - 1 <= GAP_FILL) out.fill(1, last + 1, f);
+        last = f;
+    }
+    return out;
+}
+
 /** Altyazı satırları (ms) → dilim dizisi (1 = yazı var), hız oranı uygulanmış */
 function cueFrames(cues, length, rate = 1) {
     const out = new Uint8Array(length);
@@ -156,7 +194,9 @@ function align(windows, cues, { duration = 0, rates = RATES, maxOffset = MAX_OFF
     const lastCue = cues.reduce((m, c) => Math.max(m, c.end), 0) / 1000;
     const total = Math.max(duration, lastCue * 1.05, ...windows.map(w => w.start + w.speech.length * FRAME)) + 5;
     const L = Math.ceil(total / FRAME);
-    const maxLag = Math.min(Math.round(maxOffset / FRAME), L);
+    // Kısa videoda kayma, videonun yarısını aşamaz: yoksa örtüşmeyen kaymalar güveni şişirir
+    // (baştan sona konuşmalı 40 sn'lik bir klipte bile "kesin" sanılan yanlış bir tepe çıkar).
+    const maxLag = Math.min(Math.round(maxOffset / FRAME), L, Math.round(total / 2 / FRAME));
     // Konuşma dizisi: okunan bölümlerde ±1, okunmayan yerlerde 0 (hesaba katılmaz).
     // İki dizinin de yavaş değişen kısmı (ör. "filmin bu yarısı daha konuşmalı") çıkarılır: yoksa
     // ilinti her kaymada aynı genel eğilimi ölçer, gerçek eşleşmenin keskin tepesi kaybolur.
@@ -172,7 +212,7 @@ function align(windows, cues, { duration = 0, rates = RATES, maxOffset = MAX_OFF
         for (let i = 0; i < n; i++) S[s0 + i] = raw[i] - trend[i];
         known += n;
     }
-    if (known < 20 / FRAME) return null; // 20 sn'den az ses: karar verilemez
+    if (known < MIN_AUDIO / FRAME) return null; // çok kısa ses: karar verilemez
     const guard = Math.round(5 / FRAME); // tepenin ±5 sn'si "aynı tepe" sayılır
     let best = null;
     for (const rate of rates) {
@@ -226,12 +266,14 @@ function sourceInputArgs(src) {
     return { input, pre, map };
 }
 
-function readPcm(src, start, dur, timeoutMs = 120000) {
+/** @param {{ bandpass?: boolean }} [o] bandpass: eski enerji yöntemi için konuşma bandı süzülür */
+function readPcm(src, start, dur, timeoutMs = 120000, { bandpass = true } = {}) {
     return new Promise((resolve, reject) => {
         const { input, pre, map } = sourceInputArgs(src);
         const args = ['-hide_banner', '-v', 'error', '-nostdin', ...pre];
         args.push('-ss', String(Math.max(0, start)), '-t', String(dur), '-i', input, '-vn', '-sn', '-dn', ...map);
-        args.push('-af', 'highpass=f=200,lowpass=f=3500', '-ac', '1', '-ar', String(SR), '-f', 's16le', 'pipe:1');
+        if (bandpass) args.push('-af', 'highpass=f=200,lowpass=f=3500');
+        args.push('-ac', '1', '-ar', String(SR), '-f', 's16le', 'pipe:1');
         const proc = spawn('ffmpeg', args, { windowsHide: true });
         const chunks = []; let err = '';
         const timer = setTimeout(() => { try { proc.kill('SIGKILL'); } catch (e) { } reject(new Error('Ses zamanında okunamadı.')); }, timeoutMs);
@@ -282,7 +324,28 @@ function pickWindows(duration, { count = 4, length = 240 } = {}) {
  * @param {string} subtitleFile
  * @param {{ duration?: number, onProgress?: (done: number, total: number) => void }} [opts]
  */
-async function analyze(src, subtitleFile, { duration = 0, onProgress } = {}) {
+/**
+ * Bölümlerin konuşma dizileri. Silero varsa her bölüm ayrı iş parçacığında (en çok `parallel` tane
+ * aynı anda) işlenir; hata verirse o bölüm için enerji yöntemine düşülür.
+ */
+async function detectSpeech(windows, fraction, { silero = true, parallel = Math.max(1, Math.floor(os.cpus().length / 2)), probabilities = SileroVad.probabilitiesAsync } = {}) {
+    const out = new Array(windows.length);
+    let method = silero ? 'silero' : 'energy', next = 0;
+    const one = async (i) => {
+        const w = windows[i], frames = Math.floor(w.pcm.length / FRAME_SAMPLES);
+        if (silero) {
+            try { out[i] = { start: w.start, speech: speechFromProbs(await probabilities(w.pcm), frames, fraction) }; return; }
+            catch (e) { method = 'energy'; }
+        }
+        out[i] = { start: w.start, speech: voiceActivity(frameEnergy(w.pcm), fraction) };
+    };
+    await Promise.all(Array.from({ length: Math.min(parallel, windows.length) }, async () => {
+        while (next < windows.length) await one(next++);
+    }));
+    return { speech: out, method };
+}
+
+async function analyze(src, subtitleFile, { duration = 0, onProgress, silero = SileroVad.available() } = {}) {
     const cues = readCues(subtitleFile);
     if (cues.length < 10) throw Object.assign(new Error('Altyazıda hizalamaya yetecek satır yok.'), { code: 'SUBSYNC_FEW_CUES' });
     // Uzun filmde daha çok bölüm: hem güven artar hem kare hızı farkı (zamanla büyüyen kayma) daha iyi görülür
@@ -292,7 +355,7 @@ async function analyze(src, subtitleFile, { duration = 0, onProgress } = {}) {
     // İkişer ikişer okunur: uzak yayında bağlantı sayısı makul kalsın
     for (let i = 0; i < plan.length; i += 2) {
         const part = await Promise.all(plan.slice(i, i + 2).map(async (w) => {
-            const pcm = await readPcm(src, w.start, w.dur);
+            const pcm = await readPcm(src, w.start, w.dur, undefined, { bandpass: !silero });
             onProgress && onProgress(++done, plan.length);
             return { start: w.start, pcm };
         }));
@@ -303,7 +366,7 @@ async function analyze(src, subtitleFile, { duration = 0, onProgress } = {}) {
     const totalMs = windows.reduce((s, w) => s + w.pcm.length / SR * 1000, 0);
     const subMs = windows.reduce((s, w) => s + covered(w.start * 1000, (w.start + w.pcm.length / SR) * 1000), 0);
     const fraction = Math.min(0.7, Math.max(0.2, totalMs ? subMs / totalMs : 0.45));
-    const speech = windows.map(w => ({ start: w.start, speech: voiceActivity(frameEnergy(w.pcm), fraction) }));
+    const { speech, method } = await detectSpeech(windows, fraction, { silero });
     const r = align(speech, cues, { duration });
     if (!r) throw Object.assign(new Error('Hizalama için yeterli ses okunamadı.'), { code: 'SUBSYNC_NO_AUDIO' });
     // Ses ayrı listedeyse ve görüntüyle arasındaki başlangıç farkı dönüştürmede kaydırıldıysa (audioOffset)
@@ -311,6 +374,7 @@ async function analyze(src, subtitleFile, { duration = 0, onProgress } = {}) {
     const aOff = src.audio ? Number(src.audioOffset) || 0 : 0;
     if (aOff) r.offset = Math.round((r.offset + aOff) * 1000) / 1000;
     r.cues = cues.length;
+    r.vad = method;
     return r;
 }
 
@@ -339,4 +403,4 @@ function rescaleFile(file, rate) {
     fs.writeFileSync(file, SubtitlePrep.toSrt(cues), 'utf8');
 }
 
-module.exports = { analyze, sourceInputArgs, align, voiceActivity, frameEnergy, cueFrames, crossCorrelate, fft, readCues, pickWindows, rescaleFile, RATES, FRAME, MIN_CONFIDENCE };
+module.exports = { analyze, sourceInputArgs, align, voiceActivity, speechFromProbs, detectSpeech, frameEnergy, cueFrames, crossCorrelate, fft, readCues, pickWindows, rescaleFile, RATES, FRAME, MIN_CONFIDENCE };
