@@ -104,3 +104,89 @@ test('çalan video listede yoksa listenin tamamı eklenir (çalan hariç)', asyn
     assert.strictEqual(await yt.onStarted(start(`${W(A)}&list=PLabc`)), 2);
     assert.deepStrictEqual(queue.list().items.map(x => x.videoUrl), [W(B), W(C)]);
 });
+
+test('yalnız liste linki (playlist?list=…): ilk video çalar, ikinciden itibaren sıraya; yt-dlp yalnız ilkini çözer', async () => {
+    const { MediaExtractor } = requireExtractor();
+    const PL = 'https://www.youtube.com/playlist?list=PLsadece';
+    assert.strictEqual(MediaExtractor.isPlaylistOnly(PL), true);
+    assert.strictEqual(MediaExtractor.isPlaylistOnly(`${W(A)}&list=PLsadece`), false);
+    assert.strictEqual(MediaExtractor.isPlaylistOnly(W(A)), false);
+
+    const { queue, yt, fetched, start } = setup();
+    assert.strictEqual(await yt.onStarted(start(PL)), 2);
+    assert.deepStrictEqual(fetched, [PL]);
+    assert.deepStrictEqual(queue.list().items.map(x => x.videoUrl), [W(B), W(C)]);
+});
+
+test('Mix bitmez: listeden son şarkı sıradan açılınca Mix o şarkıdan devam eder, çalınanlar tekrar etmez', async () => {
+    const { queue, yt, fetched, start } = setup({ entries: [{ id: A, title: 'A' }, { id: B, title: 'B' }] });
+    await yt.onStarted(start(`${W(A)}&list=RDmix`));
+    assert.deepStrictEqual(queue.list().items.map(x => x.videoUrl), [W(B)]);
+
+    // B sıradan açılıyor (henüz sıradan çıkmamış olsa da) → Mix B'den okunur; A ve B tekrar edilmez
+    yt.fetchList = async (u) => { fetched.push(u); return [{ id: B, title: 'B' }, { id: A, title: 'A' }, { id: C, title: 'C' }, { id: D, title: 'D' }]; };
+    assert.strictEqual(await yt.onStarted(start(W(B)), { fromQueue: true }), 2);
+    assert.strictEqual(fetched.pop(), `${W(B)}&list=RDmix`);
+    assert.deepStrictEqual(queue.list().items.map(x => [x.videoUrl, x.from]), [[W(C), 'RDmix'], [W(D), 'RDmix']]);
+
+    // Sırada liste şarkısı varken devam okunmaz
+    const n = fetched.length;
+    assert.strictEqual(await yt.onStarted(start(W(C)), { fromQueue: true }), null);
+    assert.strictEqual(fetched.length, n);
+});
+
+test('normal oynatma listesi (PL…) sonunda durur; elle başka şey açıldıysa Mix devam etmez', async () => {
+    const pl = setup({ entries: [{ id: A, title: 'A' }, { id: B, title: 'B' }] });
+    await pl.yt.onStarted(pl.start(`${W(A)}&list=PLnormal`));
+    assert.strictEqual(await pl.yt.onStarted(pl.start(W(B)), { fromQueue: true }), null);
+    assert.strictEqual(pl.fetched.length, 1);
+
+    const mix = setup({ entries: [{ id: A, title: 'A' }, { id: B, title: 'B' }] });
+    await mix.yt.onStarted(mix.start(`${W(A)}&list=RDmix`));
+    await mix.yt.onStarted(mix.start('C:\Filmler\film.mkv'));
+    assert.strictEqual(mix.yt.active, null);
+    assert.strictEqual(await mix.yt.onStarted(mix.start(W(B)), { fromQueue: true }), null);
+});
+
+test('sıradaki liste şarkısı bitime 60 sn kala bir kez önceden hazırlanır', async () => {
+    const { yt, start, playback } = setup();
+    const warmed = [];
+    yt.warm = (u) => { warmed.push(u); };
+    const pb = start(`${W(A)}&list=RDmix`, { duration: 200, pos: 100 });
+    await yt.onStarted(pb);
+    assert.strictEqual(yt.tick(), false);            // daha erken
+    pb.pos = 145;
+    assert.strictEqual(yt.tick(), true);
+    assert.strictEqual(yt.tick(), false);            // aynı şarkı için bir kez
+    await new Promise(r => setImmediate(r));
+    assert.deepStrictEqual(warmed, [W(B)]);
+    // Sıradaki elle eklenmiş bir videoysa hazırlanmaz
+    const s2 = setup();
+    s2.yt.warm = () => assert.fail('hazırlanmamalı');
+    s2.queue.add({ videoUrl: W(D), title: 'D' });
+    s2.start(W(A), { pos: 190 });
+    assert.strictEqual(s2.yt.tick(), false);
+    assert.ok(playback);
+});
+
+test('önceden hazırlanan akış resolve() ile bir kez, yt-dlp beklenmeden kullanılır', async () => {
+    const { MediaExtractor } = requireExtractor();
+    const x = new MediaExtractor('C:\yok\yt-dlp.exe');
+    let calls = 0;
+    x._resolve = async (u, o) => { calls++; return { video: `v-${calls}`, h: o.maxHeight }; };
+    const p = x.prefetch(W(A), { maxHeight: 1080 });
+    assert.strictEqual(x.prefetch(W(A), { maxHeight: 1080 }), p);   // aynı iş tekrar başlamaz
+    await p;
+    assert.deepStrictEqual(await x.resolve(W(A), { maxHeight: 1080 }), { video: 'v-1', h: 1080 });
+    assert.strictEqual(calls, 1);
+    // Bir kez kullanılır; farklı kalite önbellekten gelmez
+    assert.strictEqual((await x.resolve(W(A), { maxHeight: 1080 })).video, 'v-2');
+    x.prefetch(W(B), { maxHeight: 720 });
+    assert.strictEqual((await x.resolve(W(B), { maxHeight: 480 })).video, 'v-4');
+    MediaExtractor._prefetch.clear();
+});
+
+function requireExtractor() {
+    const M = require('../src/MediaExtractor');
+    return { MediaExtractor: M.MediaExtractor || M };
+}

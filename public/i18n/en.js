@@ -1997,6 +1997,8 @@
     "Oynatma listesindeki {0} video sıraya eklendi; şarkı / video bitince sıradaki açılacak.": "Added {0} videos from the playlist to the queue; the next one plays when this song / video ends.",
     "Oynatma listesinden kalan {0} video sıradan çıkarıldı (başka bir şey açıldı).": "Removed the {0} remaining playlist videos from the queue (something else was opened).",
     "YouTube oynatma listesi okunamadı (yalnız bu video çalacak): {0}": "Could not read the YouTube playlist (only this video will play): {0}",
+    "Mix'te çalınmamış şarkı kalmadı.": "No unplayed songs left in the Mix.",
+    "Mix devam ediyor: {0} yeni şarkı.": "The Mix continues: {0} new songs.",
 };
   if (typeof module === 'object' && module.exports) module.exports = EN;
   else root.SUNGATE_I18N_EN = EN;

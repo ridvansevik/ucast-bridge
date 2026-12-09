@@ -12,6 +12,7 @@ const { execFile } = require('child_process');
 const { promisify } = require('util');
 const execFileAsync = promisify(execFile);
 const Logger = require('./Logger');
+const { youtubeId, youtubeListId } = require('./YouTubeUrl');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -138,6 +139,13 @@ class MediaExtractor {
             .map(e => ({ id: e.id, title: String(e.title || '').trim() }));
     }
 
+    /** Video kimliği olmayan YouTube oynatma listesi linki mi (youtube.com/playlist?list=…) */
+    static isPlaylistOnly(url) {
+        return !!youtubeListId(url) && !youtubeId(url);
+    }
+
+    static PREFETCH_TTL_MS = 15 * 60 * 1000;
+    static _prefetch = new Map();
     static _searchCache = new Map();
     static _infoCache = new Map();
 
@@ -152,10 +160,12 @@ class MediaExtractor {
         const hit = cache.get(url);
         if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.promise;
         const promise = execFileAsync(this.ytDlpPath,
-            ['-J', '--skip-download', '--no-playlist', '--no-warnings', ...this.cookieArgs(), url],
+            // Yalnız liste linkinde listenin tamamı değil, çalan ilk videonun bilgisi
+            ['-J', '--skip-download', '--no-playlist', ...(MediaExtractor.isPlaylistOnly(url) ? ['--playlist-items', '1'] : []), '--no-warnings', ...this.cookieArgs(), url],
             { encoding: 'utf-8', timeout: 45000, windowsHide: true, maxBuffer: 64 * 1024 * 1024 })
             .then(({ stdout }) => {
-                const j = JSON.parse(stdout);
+                let j = JSON.parse(stdout);
+                if (j && j._type === 'playlist') j = (Array.isArray(j.entries) && j.entries[0]) || {};
                 return { title: j.title || '', subtitles: j.subtitles || {}, automatic_captions: j.automatic_captions || {}, chapters: j.chapters || [] };
             });
         cache.set(url, { at: Date.now(), promise });
@@ -224,6 +234,36 @@ class MediaExtractor {
      * @param {{ referer?: string, timeoutMs?: number, maxHeight?: number }} [opts]
      */
     async resolve(url, { referer = '', timeoutMs = 60000, maxHeight = 720 } = {}) {
+        // Önceden hazırlandıysa (sıradaki şarkı: prefetch) bekletmeden o kullanılır (bir kez)
+        const key = MediaExtractor.prefetchKey(url, referer, maxHeight);
+        const pre = MediaExtractor._prefetch.get(key);
+        if (pre && Date.now() - pre.at < MediaExtractor.PREFETCH_TTL_MS) {
+            MediaExtractor._prefetch.delete(key);
+            const got = await pre.job.catch(() => null);
+            if (got) { Logger.info('EXTRACTOR', `⚡ Önceden hazırlanmıştı: ${url}`); return got; }
+        }
+        return this._resolve(url, { referer, timeoutMs, maxHeight });
+    }
+
+    static prefetchKey(url, referer, maxHeight) { return `${url}|${referer || ''}|${Number(maxHeight) || 720}`; }
+
+    /**
+     * Sıradaki videonun akış adreslerini arka planda çözer; az sonra resolve() aynı adresle çağrılınca
+     * yt-dlp beklenmez. Adresler birkaç saat geçerli; 15 dk içinde kullanılmazsa atılır.
+     */
+    prefetch(url, { referer = '', maxHeight = 720 } = {}) {
+        const key = MediaExtractor.prefetchKey(url, referer, maxHeight);
+        const now = Date.now();
+        for (const [k, v] of MediaExtractor._prefetch) if (now - v.at >= MediaExtractor.PREFETCH_TTL_MS) MediaExtractor._prefetch.delete(k);
+        const had = MediaExtractor._prefetch.get(key);
+        if (had) return had.job;
+        const job = this._resolve(url, { referer, maxHeight });
+        job.catch(() => MediaExtractor._prefetch.delete(key));
+        MediaExtractor._prefetch.set(key, { at: now, job });
+        return job;
+    }
+
+    async _resolve(url, { referer = '', timeoutMs = 60000, maxHeight = 720 } = {}) {
         // YouTube arama sayfası (…/results?search_query=…) → ilk sonuç (ör. telefondan "fragmanı aç")
         const sq = /^https?:\/\/(?:www\.|m\.)?youtube\.com\/results\?(?:[^#]*&)?search_query=([^&#]+)/i.exec(String(url));
         if (sq) {
@@ -243,6 +283,9 @@ class MediaExtractor {
         // Adresle birlikte başlık, süre ve görüntü biçimi de istenir (ek çağrı gerekmez)
         const args = ['-f', format, '--print', 'SGT:%(title)s', '--print', 'SGD:%(duration)s', '--print', 'SGV:%(vcodec)s|%(height)s|%(fps)s',
             '--print', 'SGL:%(is_live)s', '--print', 'urls', '--no-playlist', '--no-warnings', ...this.cookieArgs()];
+        // Yalnız oynatma listesi linki (playlist?list=…, video yok): --no-playlist burada işlemez, bütün liste
+        // çözülürdü. İlk video açılır; kalanı sırayı YouTubePlaylistService doldurur.
+        if (MediaExtractor.isPlaylistOnly(url)) args.push('--playlist-items', '1');
         // Gömülü oynatıcılar ana siteden açılmış gibi istenmeyi bekler
         if (referer && /^https?:\/\//i.test(referer)) args.push('--referer', referer);
         args.push(url);

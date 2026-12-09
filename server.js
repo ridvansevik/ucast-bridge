@@ -940,8 +940,11 @@ queueService.start(5000);
 const { YouTubePlaylistService } = require('./src/services/YouTubePlaylistService');
 const ytPlaylist = new YouTubePlaylistService({
     playback: playbackService, queue: queueService, logger: Logger,
-    fetchList: (u) => mediaExtractor.playlist(u, { limit: 50 })
+    fetchList: (u) => mediaExtractor.playlist(u, { limit: 50 }),
+    // Sıradaki şarkı bitime 1 dk kala yt-dlp ile önceden çözülür (sıra açarken aynı kalite kullanılır)
+    warm: (u) => mediaExtractor.prefetch(u, { maxHeight: qualityParams((playbackService.lastCast || {}).quality || ConfigManager.get('defaultQuality')).targetHeight })
 });
+ytPlaylist.start(5000);
 playbackService.on('started', (pb) => {
     const fromQueue = queueService.busy; // sıradan açıldıysa (playNext gönderirken 'started' yayılır)
     setImmediate(() => ytPlaylist.onStarted(pb, { fromQueue }).catch(e => Logger.warn('QUEUE', e.message)));
