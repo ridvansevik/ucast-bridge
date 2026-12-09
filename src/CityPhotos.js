@@ -2,7 +2,8 @@
  * CityPhotos — boşta ekran için şehrin fotoğrafları (Wikimedia Commons, anahtarsız, özgür lisanslı).
  *
  * Commons'ta iki grup arama yapılır (bkz. searches): şehrin kendisi (adı, manzarası, panoraması, sahili)
- * ve köy / kırsal manzara (şehrin köyleri ve Türkiye'nin kırsalı). Yatay, büyük, JPEG fotoğraflar
+ * ve köy / kırsal manzara (şehrin köyleri ve Türkiye'nin kırsalı). Ayarlarda yakındaki yerler (ilçe, köy)
+ * yazılıysa her birinin Commons kategorisi ve adıyla aramalar da eklenir (bkz. placePhotos). Yatay, büyük, JPEG fotoğraflar
  * arasından manzara / sahil / kale / köy / tarla gibi adlar ve Commons'un "kaliteli / seçkin" işaretli
  * olanları öne alınır; harita, bayrak, otel içi, yemek gibi manzara olmayanlar elenir. Seçilenlerin 1920 px
  * genişliğindeki hali indirilip veri/gecici/ambient/sehir/<şehir>/ içinde saklanır; liste haftada bir
@@ -17,8 +18,16 @@ const path = require('path');
 const API = 'https://commons.wikimedia.org/w/api.php';
 const UA = 'SunGateCast/1.0 (ambient screen)';
 const WEEK = 7 * 24 * 3600 * 1000;
-// liste.json biçimi: 2 = şehir + köy / kırsal grupları (eski, tek aramalı liste hemen yenilenir)
+// liste.json biçimi: 2 = şehir + köy / kırsal grupları (eski, tek aramalı liste hemen yenilenir);
+// listede hangi yakın yerlerin arandığı da yazar (places): yerler değişince liste yenilenir
 const LIST_VERSION = 2;
+// Commons art arda gelen isteklerde "çok fazla istek" der: aramalar arasında kısa bekleme
+const GAP_MS = 600;
+// Fotoğraf bilgileri: adres (1920 px), boyut, tür, fotoğrafçı, lisans, açıklama, kalite işareti
+const IMAGE_PROPS = {
+    prop: 'imageinfo', iiprop: 'url|size|mime|extmetadata', iiurlwidth: '1920',
+    iiextmetadatafilter: 'Artist|LicenseShortName|ImageDescription|Assessments'
+};
 
 /** Kelime listesi → düzenli ifade. \b Türkçe harfleri (ç, ş, ö…) harf saymaz: sınır Unicode harfe göre */
 function words(list) {
@@ -41,6 +50,36 @@ function searches(city) {
         { group: 'sehir', max: 30, queries: [city, `${city} manzara`, `${city} panorama`, `${city} sahil`] },
         { group: 'kirsal', max: 15, queries: [`${city} köy`, `${city} village`, 'köy manzarası', 'Turkey village', 'Anatolia landscape', 'Türkiye kırsal'] }
     ];
+}
+
+/**
+ * Yakındaki yerler (ilçe, köy): "Yenice, Çan; Torhasan" → ['Yenice', 'Çan', 'Torhasan'].
+ * Virgül / noktalı virgül / satır ile ayrılır; aynısı bir kez, en fazla 8 yer.
+ */
+function placeList(text) {
+    const seen = new Set(), out = [];
+    for (const p of String(text || '').split(/[,;\n]+/)) {
+        const name = p.trim().replace(/\s+/g, ' ');
+        if (name.length < 2 || name.length > 40 || seen.has(fold(name))) continue;
+        seen.add(fold(name)); out.push(name);
+    }
+    return out.slice(0, 8);
+}
+
+/** Yerin adı tam kelime olarak geçmeli: "Çan" → "can" (ama "Çanakkale"de, "canning"de değil) */
+function placePattern(place) {
+    const w = fold(place).split(/[^a-z0-9]+/).filter(Boolean);
+    return w.length ? new RegExp(`(?<![a-z0-9])${w.join('[^a-z0-9]+')}(?![a-z0-9])`) : null;
+}
+
+/** Bir yerin Commons aramaları: adı şehirle birlikte ve başlıkta (sonuçta adı ve şehir / Türkiye geçmeli) */
+function placeQueries(place, city) {
+    return [`"${place}" ${city}`, `intitle:"${place}"`];
+}
+
+/** Bir yerin Commons kategorileri: önce "Yer, Şehir" (Commons'un ilçe / köy adlandırması), sonra yalnız adı */
+function placeCategories(place, city) {
+    return [`Category:${place}, ${city}`, `Category:${place}`];
 }
 
 /** HTML'i düz yazıya çevirir (Commons yazar alanı bağlantı içerir) */
@@ -132,7 +171,7 @@ class CityPhotos {
      * @param {{ dir: string, fetchJson?: Function, fetchBuffer?: Function, now?: () => number, logger?: object }} deps
      */
     constructor(deps) {
-        Object.assign(this, { fetchJson: defaultFetchJson, fetchBuffer: defaultFetchBuffer, now: Date.now, logger: console }, deps);
+        Object.assign(this, { fetchJson: defaultFetchJson, fetchBuffer: defaultFetchBuffer, now: Date.now, logger: console, gap: GAP_MS }, deps);
         this.running = new Map(); // şehir → süren yenileme
     }
 
@@ -148,24 +187,27 @@ class CityPhotos {
         } catch (e) { return []; }
     }
 
-    /** Liste bir haftadan eskiyse / yoksa yenilenmeli mi */
-    stale(city) {
+    /** Liste bir haftadan eskiyse / yoksa / yakındaki yerler değiştiyse yenilenmeli mi */
+    stale(city, places = []) {
         try {
             const meta = JSON.parse(fs.readFileSync(path.join(this.folder(city), 'liste.json'), 'utf8'));
-            return meta.city !== city || meta.version !== LIST_VERSION || this.now() - meta.at > WEEK;
+            return meta.city !== city || meta.version !== LIST_VERSION || this.now() - meta.at > WEEK
+                || (meta.places || []).join('|') !== placeList(places).join('|');
         } catch (e) { return true; }
     }
 
     /**
-     * Şehrin fotoğrafları. Saklananlar varsa hemen döner (eskiyse arka planda yenilenir); hiç yoksa
-     * en fazla `waitMs` kadar indirilmesi beklenir, kalanı arka planda iner.
+     * Şehrin (ve açıksa yakındaki yerlerin) fotoğrafları. Saklananlar varsa hemen döner (eskiyse arka planda
+     * yenilenir); hiç yoksa en fazla `waitMs` kadar indirilmesi beklenir, kalanı arka planda iner.
+     * @param {{ waitMs?: number, places?: string|string[] }} [o]  places: ilçe / köy adları ("Yenice, Çan")
      */
-    async get(city, { waitMs = 25000 } = {}) {
+    async get(city, { waitMs = 25000, places = [] } = {}) {
         city = String(city || '').trim();
         if (!city) return [];
+        const list = placeList(Array.isArray(places) ? places.join(',') : places);
         const have = this.cached(city);
-        if (have.length && !this.stale(city)) return have;
-        const job = this.refresh(city);
+        if (have.length && !this.stale(city, list)) return have;
+        const job = this.refresh(city, list);
         if (have.length) return have;
         let timer;
         await Promise.race([job, new Promise(r => { timer = setTimeout(r, waitMs); })]);
@@ -174,29 +216,93 @@ class CityPhotos {
     }
 
     /** Commons'ta arar, seçilenleri indirir. Aynı şehir için aynı anda tek iş. */
-    refresh(city) {
+    refresh(city, places = []) {
         if (this.running.has(city)) return this.running.get(city);
-        const job = this._refresh(city)
+        const job = this._refresh(city, places)
             .catch(e => { this.logger.warn('AMBIENT', `Şehir fotoğrafları alınamadı (${city}): ${e.message}`); })
             .finally(() => this.running.delete(city));
         this.running.set(city, job);
         return job;
     }
 
+    /** Commons'a bir istek (art arda gelenler arasında kısa bekleme) */
+    async api(params) {
+        if (this.gap && this._last) {
+            const wait = this._last + this.gap - Date.now();
+            if (wait > 0) await new Promise(r => setTimeout(r, wait));
+        }
+        const url = `${API}?${new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', ...params })}`;
+        // "Çok fazla istek" (429): biraz bekleyip yeniden dene (5, 10, 20 sn)
+        for (let attempt = 0; ; attempt++) {
+            this._last = Date.now();
+            try { return await this.fetchJson(url); } catch (e) {
+                if (!/\b429\b/.test(e.message) || attempt >= 3) throw e;
+                await new Promise(r => setTimeout(r, (this.retryMs ?? 5000) * 2 ** attempt));
+            }
+        }
+    }
+
     /** Bir Commons araması: sonuç sayfaları (bulunamazsa / hata olursa boş) */
     async search(q) {
-        const params = {
-            action: 'query', format: 'json', formatversion: '2', generator: 'search', gsrsearch: `${q} filetype:bitmap`,
-            gsrnamespace: '6', gsrlimit: '100', prop: 'imageinfo', iiprop: 'url|size|mime|extmetadata', iiurlwidth: '1920',
-            iiextmetadatafilter: 'Artist|LicenseShortName|ImageDescription|Assessments'
-        };
-        const res = await this.fetchJson(`${API}?${new URLSearchParams(params)}`);
+        const res = await this.api({
+            generator: 'search', gsrsearch: `${q} filetype:bitmap`, gsrnamespace: '6', gsrlimit: '100', ...IMAGE_PROPS
+        });
         return (res && res.query && res.query.pages) || [];
     }
 
-    /** İki grubun seçilenleri, şehir ve kırsal fotoğraflar sırayla karışık; aynı fotoğraf bir kez */
-    async choose(city) {
-        const seen = new Set(), groups = [];
+    /** Bir Commons kategorisindeki fotoğraflar (sayfalar, search ile aynı biçimde) */
+    async categoryFiles(cat) {
+        const res = await this.api({ generator: 'categorymembers', gcmtitle: cat, gcmtype: 'file', gcmlimit: '100', ...IMAGE_PROPS });
+        return (res && res.query && res.query.pages) || [];
+    }
+
+    /** Kategorinin alt kategorileri (köyler, mahalleler…) ve üst kategorileri (hangi şehre ait olduğu için) */
+    async categoryInfo(cat) {
+        const res = await this.api({ list: 'categorymembers', cmtitle: cat, cmtype: 'subcat', cmlimit: '30', titles: cat, prop: 'categories', cllimit: '50' });
+        const q = (res && res.query) || {};
+        const page = (q.pages || [])[0] || {};
+        return {
+            exists: !!page.title && !page.missing,
+            subcats: (q.categorymembers || []).map(m => m.title),
+            parents: (page.categories || []).map(c => c.title)
+        };
+    }
+
+    /**
+     * Yakındaki bir yerin (ilçe, köy) fotoğrafları: adıyla aramalar ve Commons'taki kategorisi (alt
+     * kategorileriyle: ilçenin köyleri, barajı…). Aramada yerin adı tam kelime olarak ve şehir / Türkiye
+     * geçmeli ("Çan" → "watering can" değil); yalnız adıyla bulunan kategori şehre ait olmalı.
+     * @returns {Promise<{ found: Array, searched: number, failed: number }>}
+     */
+    async placePhotos(place, city) {
+        const name = placePattern(place), cityRe = cityPattern(city);
+        // Şehir de geçmeli: "Yenice" Türkiye'de pek çok yerde var (Tarsus, Çorlu…)
+        const about = { test: (t) => !!(name && name.test(t)) && !!(cityRe && cityRe.test(t)) };
+        const found = [];
+        let searched = 0, failed = 0;
+        for (const q of placeQueries(place, city)) {
+            searched++;
+            try {
+                // Aramada yerin adı fotoğrafın ADINDA olmalı (açıklamasında "Çan'da bulundu" geçen müze eseri değil)
+                found.push(...pick(await this.search(q), 100, { rural: true, about }).filter(c => name.test(fold(c.title))));
+            } catch (e) { failed++; }
+        }
+        for (const [n, cat] of placeCategories(place, city).entries()) {
+            try {
+                const info = await this.categoryInfo(cat);
+                if (!info.exists) continue;
+                if (n > 0 && !(cityRe && info.parents.some(p => cityRe.test(fold(p))))) continue; // başka bir "Yenice"
+                for (const c of [cat, ...info.subcats.slice(0, 8)]) found.push(...pick(await this.categoryFiles(c), 100, { rural: true }));
+                break;
+            } catch (e) { /* kategori alınamadı: aramalar yeter */ }
+        }
+        return { found, searched, failed };
+    }
+
+    /** Grupların seçilenleri, sırayla karışık; aynı fotoğraf bir kez */
+    async choose(city, places = []) {
+        const seen = new Set(), seenTitles = new Set();
+        const byGroup = {};
         let failed = 0, total = 0;
         for (const g of searches(city)) {
             const rural = g.group === 'kirsal';
@@ -213,26 +319,48 @@ class CityPhotos {
                 }
             }
             const list = [...byKey.entries()].sort((a, b) => b[1].score - a[1].score)
-                .filter(([k]) => !seen.has(k)).slice(0, g.max);
-            list.forEach(([k]) => seen.add(k));
-            groups.push(list.map(([, c]) => ({ ...c, group: g.group })));
+                .filter(([k, c]) => !seen.has(k) && !seenTitles.has(c.title)).slice(0, g.max);
+            list.forEach(([k, c]) => { seen.add(k); seenTitles.add(c.title); });
+            byGroup[g.group] = list.map(([, c]) => ({ ...c, group: g.group }));
+            if (g.group === 'sehir') {
+                // Yakındaki yerler: her yerden sırayla birer fotoğraf (biri ötekileri bastırmasın). Az fotoğraflı
+                // yerler için aynı yerin serisinden de birkaç fotoğraf olabilir (baraj gölünün farklı açıları).
+                const perPlace = [];
+                for (const place of placeList(places.join(','))) {
+                    const r = await this.placePhotos(place, city);
+                    total += r.searched; failed += r.failed;
+                    const series = new Map(), mine = [];
+                    for (const c of r.found.sort((a, b) => b.score - a.score)) {
+                        const key = sameKey(c.title) || c.title;
+                        if (seenTitles.has(c.title) || (series.get(key) || 0) >= 4) continue;
+                        series.set(key, (series.get(key) || 0) + 1);
+                        seenTitles.add(c.title); seen.add(key);
+                        mine.push({ ...c, group: 'yakin' });
+                    }
+                    perPlace.push(mine.slice(0, 10));
+                }
+                const near = [];
+                while (perPlace.some(l => l.length) && near.length < 24) for (const l of perPlace) if (l.length) near.push(l.shift());
+                byGroup.yakin = near.slice(0, 24);
+            }
         }
         if (failed === total) throw new Error('Wikimedia Commons\'a ulaşılamadı');
-        // Sırayla karışık: 2 şehir, 1 kırsal… (indirme yarıda kalsa da ikisinden de olsun)
-        const [a, b] = groups, out = [];
-        while (a.length || b.length) { out.push(...a.splice(0, 2), ...b.splice(0, 1)); }
+        // Sırayla karışık: 2 şehir, 1 yakındaki yer, 1 kırsal… (indirme yarıda kalsa da hepsinden olsun)
+        const a = byGroup.sehir || [], n = byGroup.yakin || [], b = byGroup.kirsal || [], out = [];
+        while (a.length || n.length || b.length) { out.push(...a.splice(0, 2), ...n.splice(0, 1), ...b.splice(0, 1)); }
         return out;
     }
 
-    async _refresh(city) {
-        const chosen = await this.choose(city);
+    async _refresh(city, places = []) {
+        places = placeList(places.join(','));
+        const chosen = await this.choose(city, places);
         if (!chosen.length) { this.logger.info('AMBIENT', `"${city}" için uygun fotoğraf bulunamadı.`); return; }
         const dir = this.folder(city);
         fs.mkdirSync(dir, { recursive: true });
         const items = [];
         const save = () => {
             const tmp = path.join(dir, 'liste.json.tmp');
-            fs.writeFileSync(tmp, JSON.stringify({ version: LIST_VERSION, city, at: this.now(), items }, null, 1));
+            fs.writeFileSync(tmp, JSON.stringify({ version: LIST_VERSION, city, places, at: this.now(), items }, null, 1));
             fs.renameSync(tmp, path.join(dir, 'liste.json'));
         };
         for (let n = 0; n < chosen.length; n++) {
@@ -249,8 +377,8 @@ class CityPhotos {
         // Artık listede olmayan eski dosyalar
         const keep = new Set(items.map(x => x.file));
         for (const f of fs.readdirSync(dir)) if (/^foto_\d+\.jpg$/.test(f) && !keep.has(f)) { try { fs.unlinkSync(path.join(dir, f)); } catch (e) { /* kullanımda */ } }
-        const rural = items.filter(x => x.group === 'kirsal').length;
-        this.logger.success('AMBIENT', `🏙️ "${city}" için ${items.length} fotoğraf alındı (${items.length - rural} şehir, ${rural} köy / kırsal; Wikimedia Commons).`);
+        const rural = items.filter(x => x.group === 'kirsal').length, near = items.filter(x => x.group === 'yakin').length;
+        this.logger.success('AMBIENT', `🏙️ "${city}" için ${items.length} fotoğraf alındı (${items.length - rural - near} şehir, ${near} yakındaki yerlerden, ${rural} köy / kırsal; Wikimedia Commons).`);
     }
 }
 
@@ -264,4 +392,4 @@ function defaultFetchBuffer(url) {
         .then(b => Buffer.from(b));
 }
 
-module.exports = { CityPhotos, pick, plain, niceTitle, slug, searches, fold, sameKey, cityPattern, turkeyPattern };
+module.exports = { CityPhotos, pick, plain, niceTitle, slug, searches, fold, sameKey, cityPattern, turkeyPattern, placeList, placePattern, placeQueries, placeCategories };

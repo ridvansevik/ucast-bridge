@@ -4534,6 +4534,7 @@
       if (!$('#ambient-seconds').value) $('#ambient-seconds').value = '40';
       $('#ambient-auto').checked = this.data.ambientAuto === true;
       $('#ambient-city-photos').checked = this.data.ambientCityPhotos !== false;
+      $('#ambient-places').value = this.data.ambientPlaces || '';
       $('#ambient-prayer').checked = this.data.ambientPrayer !== false;
       $('#ambient-market').checked = this.data.ambientMarket !== false;
       $('#ambient-team').value = this.data.ambientTeam || '';
@@ -4651,6 +4652,7 @@
         ambientSeconds: Number($('#ambient-seconds').value) || 40,
         ambientAuto: $('#ambient-auto').checked,
         ambientCityPhotos: $('#ambient-city-photos').checked,
+        ambientPlaces: $('#ambient-places').value.trim(),
         ambientPrayer: $('#ambient-prayer').checked,
         ambientMarket: $('#ambient-market').checked,
         ambientTeam: $('#ambient-team').value.trim(),

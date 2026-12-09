@@ -45,6 +45,7 @@ class ConfigManager {
         ambientCity: '',         // hava durumu için şehir ('' = hava durumu gösterilmez)
         ambientAuto: false,      // bilgisayardaki film bitince boşta ekran kendiliğinden açılsın
         ambientCityPhotos: true, // şehrin fotoğrafları internetten (Wikimedia Commons) getirilsin
+        ambientPlaces: '',       // şehrin yanında fotoğrafları da aranacak ilçe / köyler, virgülle ("Yenice, Çan")
         ambientSeconds: 40,      // her fotoğraf kaç saniye kalsın
         ambientPrayer: true,     // sıradaki namaz vaktine geri sayım (Ramazan'da iftar / sahur)
         ambientMarket: true,     // dolar, euro, gram altın
@@ -101,7 +102,7 @@ class ConfigManager {
         const pending = {};
         const VALID_KEYS = ['serverPort', 'defaultTvIp', 'defaultQuality', 'defaultEncoder', 'defaultMode', 'useFfmpeg', 'normalizeAudio', 'liveFruc', 'autoUpdateYtdlp', 'recordMaxGb', 'autoNextEpisode', 'youtubeCast',
             'localMode', 'localQuality', 'preferAudio', 'autoSubtitle', 'autoResume', 'autoSkipIntro', 'sponsorBlock', 'youtubeSubtitles', 'tvProfile', 'tmdbKey', 'libraryFolders',
-            'osKey', 'osUser', 'osPass', 'subtitleLang', 'subtitleAutoFind', 'epgUrl', 'ambientCity', 'ambientAuto', 'ambientSeconds', 'ambientCityPhotos',
+            'osKey', 'osUser', 'osPass', 'subtitleLang', 'subtitleAutoFind', 'epgUrl', 'ambientCity', 'ambientAuto', 'ambientSeconds', 'ambientCityPhotos', 'ambientPlaces',
             'ambientPrayer', 'ambientMarket', 'ambientTeam', 'liveFollowPrefer', 'liveFollowBlock'];
         
         for (const [key, value] of Object.entries(newConfig)) {
@@ -151,6 +152,10 @@ class ConfigManager {
             if (key === 'ambientCity') {
                 finalValue = String(value || '').trim();
                 if (finalValue.length > 80 || /[\r\n<>]/.test(finalValue)) throw new Error('Şehir adı geçersiz.');
+            }
+            if (key === 'ambientPlaces') {
+                finalValue = String(value || '').trim();
+                if (finalValue.length > 300 || /[<>]/.test(finalValue)) throw new Error('Yakındaki yerler listesi geçersiz.');
             }
             if (key === 'ambientSeconds') {
                 finalValue = Math.round(Number(value));

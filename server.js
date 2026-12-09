@@ -508,7 +508,9 @@ app.post('/api/settings', (req, res) => {
         else if (newSettings.osPass === '' || newSettings.osPass === undefined) delete newSettings.osPass;
         const updated = ConfigManager.update(newSettings);
         // Boşta ekranın şehri değiştiyse fotoğrafları şimdiden insin (ilk açılış beklemesin)
-        if (newSettings.ambientCity !== undefined && updated.ambientCity && updated.ambientCityPhotos !== false) cityPhotos.get(updated.ambientCity, { waitMs: 0 }).catch(() => { });
+        if ((newSettings.ambientCity !== undefined || newSettings.ambientPlaces !== undefined) && updated.ambientCity && updated.ambientCityPhotos !== false) {
+            cityPhotos.get(updated.ambientCity, { waitMs: 0, places: updated.ambientPlaces || '' }).catch(() => { });
+        }
         // Ayarlardan TV adresi değiştiyse hemen geçerli olsun (eklentiden gelen IP'siz gönderimler de)
         if (newSettings && typeof newSettings.defaultTvIp === 'string' && updated.defaultTvIp) tvService.lastIp = updated.defaultTvIp;
         res.json({ success: true, settings: publicSettings(updated) });

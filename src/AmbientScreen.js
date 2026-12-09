@@ -354,7 +354,7 @@ class AmbientScreen {
         const city = String(this.config.get('ambientCity') || '').trim();
         let web = [];
         if (city && this.cityPhotos && this.config.get('ambientCityPhotos') !== false) {
-            try { web = await this.cityPhotos.get(city); } catch (e) { web = []; }
+            try { web = await this.cityPhotos.get(city, { places: this.config.get('ambientPlaces') || '' }); } catch (e) { web = []; }
         }
         return own.concat(web).slice(0, 60);
     }

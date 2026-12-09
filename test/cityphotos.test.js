@@ -6,7 +6,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { CityPhotos, pick, plain, niceTitle, slug, searches, fold, sameKey, cityPattern, turkeyPattern } = require('../src/CityPhotos');
+const { CityPhotos, pick, plain, niceTitle, slug, searches, fold, sameKey, cityPattern, turkeyPattern, placeList, placePattern } = require('../src/CityPhotos');
 
 const page = (title, o = {}) => ({
     title: `File:${title}`, index: o.index || 1,
@@ -57,6 +57,7 @@ function setup(t, pages) {
         fetchJson: async (u) => { urls.push(u); return { query: { pages } }; },
         fetchBuffer: async (u) => { downloads.push(u); return Buffer.alloc(30000, 1); },
         now: () => now,
+        gap: 0,
         logger: { info() { }, warn() { }, success() { } }
     });
     return { dir, cp, urls, downloads, advance: (ms) => { now += ms; } };
@@ -157,4 +158,83 @@ test('eski biçimdeki liste (tek arama, sürümsüz) hemen yenilenir; eskiler be
     await cp.running.get('Çanakkale');
     assert.ok(urls.length > 0);
     assert.strictEqual(cp.stale('Çanakkale'), false);
+});
+
+test('yakındaki yerler: virgülle ayrılır, aynısı bir kez; adı tam kelime olarak aranır', () => {
+    assert.deepStrictEqual(placeList(' Yenice,  Çan ;Torhasan,yenice,, x '), ['Yenice', 'Çan', 'Torhasan']);
+    assert.deepStrictEqual(placeList(''), []);
+    const can = placePattern('Çan');
+    assert.ok(can.test(fold('17400 Sameteli-Çan-Çanakkale')));
+    assert.ok(!can.test(fold('Çanakkale Kordon')), '"Çanakkale" içindeki "Çan" sayılmaz');
+    assert.ok(placePattern('Kaz Dağı').test(fold('Kaz Dağı manzarası')));
+});
+
+test('yakındaki yerler: kendi kategorisi ve alt kategorileri, adıyla aramalar; başka ilin aynı adlı yeri elenir', async (t) => {
+    const { cp, downloads } = setup(t, []);
+    const asked = [];
+    const series = Array.from({ length: 7 }, (_, n) => page(`17400 Sameteli-Çan-Çanakkale, Turkey - panoramio (${n + 1}).jpg`, { w: 2560, h: 1920 }));
+    cp.fetchJson = async (u) => {
+        const q = Object.fromEntries(new URL(u).searchParams);
+        asked.push(q);
+        if (q.list === 'categorymembers') {
+            const cats = {
+                'Category:Çan': { parents: ['Category:Districts of Çanakkale Province'], subcats: ['Category:Sameteli'] },
+                // Yalnız adıyla bulunan "Yenice" kategorisi başka ilin: kullanılmaz
+                'Category:Yenice': { parents: ['Category:Districts of Karabük Province'], subcats: [] }
+            };
+            const c = cats[q.cmtitle];
+            if (!c) return { query: { pages: [{ title: q.titles, missing: true }], categorymembers: [] } };
+            return { query: { pages: [{ title: q.titles, categories: c.parents.map(title => ({ title })) }], categorymembers: c.subcats.map(title => ({ title })) } };
+        }
+        if (q.generator === 'categorymembers') {
+            const files = {
+                'Category:Çan': [page('Keçiağılı Mahallesi.JPG', { w: 3648, h: 2736 }), page('Çanakkale location Çan.svg', { mime: 'image/svg+xml' })],
+                'Category:Sameteli': series,
+                'Category:Yenice': [page('Karabük Yenice çarşı.jpg')]
+            };
+            return { query: { pages: files[q.gcmtitle] || [] } };
+        }
+        const text = (q.gsrsearch || '').replace(/ filetype:bitmap$/, '');
+        if (/Yenice/.test(text)) {
+            return { query: { pages: [
+                page('17550 Hıdırlar-Yenice-Çanakkale, Turkey - panoramio.jpg', { w: 2048, h: 1536 }),
+                page('Fatih, 33400 Yenice-Tarsus-Mersin, Turkey - panoramio.jpg'),
+                page('Ankara Yenice Sokak.jpg')
+            ] } };
+        }
+        if (/Çan/.test(text) && !/^Çanakkale/.test(text)) {
+            // Açıklamasında Çan geçen müze eseri: fotoğrafın adında yer yok
+            return { query: { pages: [page('Altıkulaç Sarcophagus.jpg', { desc: 'Found in Çan, Çanakkale', assess: 'quality' })] } };
+        }
+        return { query: { pages: text === 'Çanakkale' ? [page('Çanakkale Kordon.jpg'), page('Çanakkale Saat Kulesi.jpg'), page('Çanakkale Boğaz manzarası.jpg')] : [] } };
+    };
+    const got = await cp.get('Çanakkale', { places: 'Yenice, Çan, Torhasan' });
+    const meta = JSON.parse(fs.readFileSync(path.join(cp.folder('Çanakkale'), 'liste.json'), 'utf8'));
+    const near = meta.items.filter(x => x.group === 'yakin').map(x => x.credit.split('  ·  ')[0]);
+    assert.ok(near.includes('17550 Hıdırlar-Yenice-Çanakkale, Turkey - panoramio'));
+    assert.ok(near.includes('Keçiağılı Mahallesi'), 'ilçenin kategorisinden');
+    assert.ok(!near.some(x => /Tarsus|Ankara|Karabük|Sarcophagus|location/.test(x)), near.join(', '));
+    assert.strictEqual(near.filter(x => /Sameteli/.test(x)).length, 4, 'aynı yerin serisinden en fazla 4');
+    assert.deepStrictEqual(meta.places, ['Yenice', 'Çan', 'Torhasan']);
+    // Sıra: 2 şehir, 1 yakındaki yer…
+    assert.deepStrictEqual(meta.items.slice(0, 3).map(x => x.group), ['sehir', 'sehir', 'yakin']);
+    assert.strictEqual(got.length, downloads.length);
+    // Torhasan: hem "Torhasan, Çanakkale" hem "Torhasan" kategorisi sorulur (yoklar)
+    assert.ok(asked.some(q => q.cmtitle === 'Category:Torhasan, Çanakkale') && asked.some(q => q.cmtitle === 'Category:Torhasan'));
+    // Yerler değişince liste yenilenir; aynıyken yenilenmez
+    assert.strictEqual(cp.stale('Çanakkale', 'Yenice, Çan, Torhasan'), false);
+    assert.strictEqual(cp.stale('Çanakkale', 'Yenice'), true);
+    assert.strictEqual(cp.stale('Çanakkale'), true);
+});
+
+test('Commons "çok fazla istek" (429) derse bekleyip yeniden dener', async (t) => {
+    const { cp } = setup(t, []);
+    cp.retryMs = 1;
+    let calls = 0;
+    cp.fetchJson = async () => { if (++calls < 3) throw new Error('HTTP 429'); return { query: { pages: [page('Çanakkale Kordon.jpg')] } }; };
+    const pages = await cp.search('Çanakkale');
+    assert.strictEqual(pages.length, 1);
+    assert.strictEqual(calls, 3);
+    cp.fetchJson = async () => { throw new Error('HTTP 500'); };
+    await assert.rejects(cp.search('Çanakkale'), /500/);
 });
