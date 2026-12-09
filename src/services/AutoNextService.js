@@ -11,6 +11,7 @@
  *   countdown(pb)  arayüz için { inSec, name } (oynatma durumuna eklenir)
  */
 const path = require('path');
+const { EndWatch } = require('./EndWatch');
 
 const isUrl = (u) => /^[a-z][a-z0-9+.-]*:\/\//i.test(u);
 
@@ -49,6 +50,7 @@ class AutoNextService {
         this.handled = null;
         this.warmed = null;
         this._timer = null;
+        this.end = new EndWatch({ now: () => this.now() });
     }
 
     start(intervalMs = 5000) {
@@ -98,8 +100,9 @@ class AutoNextService {
             }).catch(() => {});
         }
         // Kapanış jeneriği biliniyorsa jenerik başlayınca (yayın platformlarındaki gibi), yoksa bitince
-        const endAt = pb.credits && pb.credits > pb.duration * 0.6 ? pb.credits : pb.duration + 5;
-        if (pos < endAt) return; // henüz bitmedi
+        // (VOD'da konum tahmini süreyi geçmez: sona varınca birkaç sn beklenir, EndWatch)
+        const credits = pb.credits && pb.credits > pb.duration * 0.6;
+        if (!this.end.reached(pb, pos, credits ? pb.credits : pb.duration, credits ? 0 : 5)) return; // henüz bitmedi
         this.handled = pb.startedAt;
         try {
             const next = await this.nextOf(key);

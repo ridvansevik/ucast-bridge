@@ -21,6 +21,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { AppError } = require('../core/AppError');
+const { EndWatch } = require('./EndWatch');
 
 const MAX_ITEMS = 200;
 const isWebUrl = (u) => /^https?:\/\/\S+$/i.test(u);
@@ -63,6 +64,7 @@ class QueueService {
         this.handled = null;      // bu oynatma için karar verildi (iptal / açıldı)
         this.busy = false;
         this._timer = null;
+        this.end = new EndWatch({ now: () => this.now() });
         this.load();
     }
 
@@ -225,8 +227,9 @@ class QueueService {
         }
         if (!pb.isPlaying || !pb.seekable || !pb.duration) return;
         const pos = this.playback.position(pb);
-        const endAt = pb.credits && pb.credits > pb.duration * 0.6 ? pb.credits : pb.duration + 5;
-        if (pos < endAt) return;
+        // Kapanış jeneriği biliniyorsa jenerikte; yoksa sona varıp birkaç sn geçince (VOD'da konum süreyi geçmez)
+        const credits = pb.credits && pb.credits > pb.duration * 0.6;
+        if (!this.end.reached(pb, pos, credits ? pb.credits : pb.duration, credits ? 0 : 5)) return;
         const wait = this.items[0].from ? this.listCountdownMs : this.countdownMs;
         this.pending = { startedAt: pb.startedAt, dueAt: this.now() + wait };
         this.logger.info('QUEUE', `⏭️ ${wait / 1000} sn sonra sıradaki açılacak: ${this.items[0].title}`);

@@ -92,6 +92,16 @@ test('AutoNextService: ısıtma, bitince 20 sn geri sayım, süre dolunca aynı 
     assert.strictEqual(m.casts.length, 1); // aynı oynatma için bir kez
 });
 
+test('AutoNextService: VOD akışında konum süreyi geçmese de (sona takılır) 5 sn sonra bitti sayılır', async () => {
+    const m = mkAuto();
+    m.setPos(1500); // VOD sınırı: tahmin süre kadar
+    await m.svc.tick();
+    assert.strictEqual(m.svc.countdown(m.pb), null);
+    m.advance(5000);
+    await m.svc.tick();
+    assert.deepStrictEqual(m.svc.countdown(m.pb), { inSec: 20, name: 'B02.mkv' });
+});
+
 test('AutoNextService: jenerikte başlar, iptal, kapalı ayar, uyku, son bölüm, internetten altyazı', async () => {
     let m = mkAuto({ pb: { credits: 1400 } });
     m.setPos(1401);

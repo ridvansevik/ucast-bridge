@@ -190,3 +190,36 @@ function requireExtractor() {
     const M = require('../src/MediaExtractor');
     return { MediaExtractor: M.MediaExtractor || M };
 }
+
+test('EndWatch: süreyi geçince hemen; sona takılan konumda (VOD) bekleme süresi dolunca; geri sarılınca sıfırlanır', () => {
+    const { EndWatch } = require('../src/services/EndWatch');
+    let t = 0;
+    const w = new EndWatch({ now: () => t, graceMs: 5000 });
+    const pb = { startedAt: 1 };
+    assert.strictEqual(w.reached(pb, 205, 200, 5), true);
+    assert.strictEqual(w.reached(pb, 199, 200, 5), false);
+    assert.strictEqual(w.reached(pb, 200, 200, 5), false);   // sona vardı: bekleniyor
+    t = 4000; assert.strictEqual(w.reached(pb, 200, 200, 5), false);
+    t = 5000; assert.strictEqual(w.reached(pb, 200, 200, 5), true);
+    w.reached(pb, 150, 200, 5);                                // geri sarıldı
+    t = 6000; assert.strictEqual(w.reached(pb, 200, 200, 5), false);
+    // Başka yayın: önceki bekleme taşınmaz
+    t = 20000; assert.strictEqual(w.reached({ startedAt: 2 }, 200, 200, 5), false);
+    // Jenerik (pay 0): varınca hemen
+    assert.strictEqual(w.reached(pb, 180, 180, 0), true);
+});
+
+test('sıra: VOD\'da konum şarkının süresinde kalsa da şarkı bitince sıradaki açılır', async () => {
+    const { queue, yt, casts, start, tick } = setup();
+    const pb = start(`${W(A)}&list=RDAAAAAAAAAAA`, { duration: 193, pos: 193 });
+    await yt.onStarted(pb);
+    await queue.tick();                       // sona vardı (konum 193'te takılı)
+    assert.strictEqual(queue.countdown(pb), null);
+    tick(5000);
+    await queue.tick();                       // 5 sn geçti → bitti, kısa geri sayım
+    assert.strictEqual(queue.countdown(pb).inSec, 5);
+    tick(5000);
+    await queue.tick();
+    assert.strictEqual(casts.length, 1);
+    assert.strictEqual(casts[0].videoUrl, W(B));
+});

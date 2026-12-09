@@ -14,6 +14,7 @@ const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const Logger = require('./Logger');
+const { EndWatch } = require('./services/EndWatch');
 
 const VENDOR = path.join(__dirname, '..', 'vendor', 'ytcr', 'node_modules', 'yt-cast-receiver', 'dist', 'index.js');
 const STORE_FILE = require('./Paths').data('ytcast.json');
@@ -49,6 +50,7 @@ class YouTubeCast {
         this.status = { enabled: false, running: false, error: '', senders: [], videoId: null, title: '', available: null };
         this.pairing = { code: '', at: 0 };
         this._watch = null;
+        this.end = new EndWatch({ graceMs: 3000 });
     }
 
     async api(pathname, body) {
@@ -196,7 +198,8 @@ class YouTubeCast {
                 return;
             }
             const dur = pb.duration || p.duration;
-            if (st === PLAYER_STATUSES.PLAYING && dur > 0 && this.opts.positionOf(pb) >= dur + 3) {
+            // VOD'da konum tahmini süreyi geçmez: sona varınca birkaç sn beklenir (EndWatch)
+            if (st === PLAYER_STATUSES.PLAYING && dur > 0 && this.end.reached(pb, this.opts.positionOf(pb), dur, 3)) {
                 Logger.info('YTCAST', '⏭️ Video bitti, YouTube sırasındaki sonrakine geçiliyor.');
                 await p.pause().catch(() => {});
                 await p.next().catch(() => {});
