@@ -63,7 +63,7 @@ function setup(t, pages) {
     return { dir, cp, urls, downloads, advance: (ms) => { now += ms; } };
 }
 
-test('ilk açılışta indirilir ve saklanır; ikinci seferde internete çıkılmaz; bir hafta sonra yenilenir', async (t) => {
+test('ilk açılışta indirilir ve saklanır; ikinci seferde internete çıkılmaz; bir ay sonra liste yenilenir, inmiş fotoğraf yeniden inmez', async (t) => {
     const { dir, cp, urls, downloads, advance } = setup(t, [page('Çanakkale Boğaz manzarası.jpg'), page('Çanakkale Kordon.jpg')]);
     const searchCount = searches('Çanakkale').reduce((n, g) => n + g.queries.length, 0);
     const got = await cp.get('Çanakkale');
@@ -78,10 +78,35 @@ test('ilk açılışta indirilir ve saklanır; ikinci seferde internete çıkıl
     assert.strictEqual(urls.length, searchCount, 'önbellekten');
 
     advance(8 * 24 * 3600 * 1000);
+    await cp.get('Çanakkale');
+    assert.strictEqual(urls.length, searchCount, 'bir hafta sonra hâlâ önbellekten');
+
+    advance(25 * 24 * 3600 * 1000);
     const again = await cp.get('Çanakkale');
     assert.strictEqual(again.length, 2, 'eskiler hemen döner');
     await cp.running.get('Çanakkale');
     assert.strictEqual(urls.length, 2 * searchCount, 'arka planda yenilendi');
+    assert.strictEqual(downloads.length, 2, 'aynı fotoğraflar yeniden indirilmedi');
+    assert.deepStrictEqual((await cp.get('Çanakkale')).map(g => g.file), got.map(g => g.file), 'dosyalar aynı');
+});
+
+test('eski adlı dosyalar (foto_01.jpg) indirilmeden yeni adlarına taşınır; listeden çıkanlar silinir', async (t) => {
+    const { cp, downloads } = setup(t, [page('Çanakkale Kordon.jpg')]);
+    const dir = cp.folder('Çanakkale');
+    fs.mkdirSync(dir, { recursive: true });
+    const url = 'https://upload.example/' + encodeURIComponent('Çanakkale Kordon.jpg');
+    fs.writeFileSync(path.join(dir, 'foto_01.jpg'), Buffer.alloc(30000, 7));
+    fs.writeFileSync(path.join(dir, 'foto_02.jpg'), Buffer.alloc(30000, 8));
+    fs.writeFileSync(path.join(dir, 'liste.json'), JSON.stringify({ version: 1, city: 'Çanakkale', at: 1, items: [
+        { file: 'foto_01.jpg', credit: 'k', source: url }, { file: 'foto_02.jpg', credit: 'x', source: 'https://upload.example/eski.jpg' }
+    ] }));
+    await cp.get('Çanakkale');
+    await cp.running.get('Çanakkale');
+    assert.strictEqual(downloads.length, 0, 'internetten inmedi');
+    const got = cp.cached('Çanakkale');
+    assert.strictEqual(got.length, 1);
+    assert.strictEqual(fs.readFileSync(got[0].file)[0], 7, 'eski dosyanın içeriği');
+    assert.deepStrictEqual(fs.readdirSync(dir).filter(f => f.endsWith('.jpg')), [path.basename(got[0].file)], 'eskiler silindi');
 });
 
 test('internet yoksa boş döner, hata fırlatmaz; şehir boşsa hiç sorulmaz', async (t) => {

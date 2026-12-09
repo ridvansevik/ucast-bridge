@@ -55,6 +55,9 @@ test('kutunun oynattığı biçim: 25 kare/sn, 48 kHz sessiz ses izi', () => {
         assert.strictEqual(a[a.indexOf('-g') + 1], '50', 'her 2 sn anahtar kare (HLS parçası başı)');
         assert.strictEqual(a[a.indexOf('-ar') + 1], '48000');
         assert.ok(!a.includes('stillimage'), 'görüntü artık hareketli');
+        // Fotoğraf yayını ev ağını boşuna yormasın: en fazla 2 Mbit/sn (veryfast, aynı görüntü kalitesi)
+        assert.strictEqual(a[a.indexOf('-preset') + 1], 'veryfast');
+        assert.ok(parseInt(a[a.indexOf('-maxrate') + 1], 10) <= 2000);
     }
     assert.match(audioFilter(), /anullsrc=r=48000/);
 });

@@ -6,18 +6,20 @@
  * yazılıysa her birinin Commons kategorisi ve adıyla aramalar da eklenir (bkz. placePhotos). Yatay, büyük, JPEG fotoğraflar
  * arasından manzara / sahil / kale / köy / tarla gibi adlar ve Commons'un "kaliteli / seçkin" işaretli
  * olanları öne alınır; harita, bayrak, otel içi, yemek gibi manzara olmayanlar elenir. Seçilenlerin 1920 px
- * genişliğindeki hali indirilip veri/gecici/ambient/sehir/<şehir>/ içinde saklanır; liste haftada bir
- * yenilenir.
+ * genişliğindeki hali indirilip veri/gecici/ambient/sehir/<şehir>/ içinde saklanır; liste ayda bir
+ * yenilenir ve yalnız listeye yeni giren fotoğraflar iner (internet boşuna harcanmasın).
  *
  * Fotoğraflar CC BY / CC BY-SA gibi lisanslarla paylaşılır: ekranda fotoğrafçının adı ve lisans
  * gösterilmelidir. Her fotoğrafın bu bilgisi `credit` olarak döner.
  */
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 const API = 'https://commons.wikimedia.org/w/api.php';
 const UA = 'SunGateCast/1.0 (ambient screen)';
-const WEEK = 7 * 24 * 3600 * 1000;
+// Liste ayda bir yenilenir (şehrin fotoğrafları pek değişmez); inmiş fotoğraflar yeniden indirilmez
+const REFRESH_MS = 30 * 24 * 3600 * 1000;
 // liste.json biçimi: 2 = şehir + köy / kırsal grupları (eski, tek aramalı liste hemen yenilenir);
 // listede hangi yakın yerlerin arandığı da yazar (places): yerler değişince liste yenilenir
 const LIST_VERSION = 2;
@@ -191,7 +193,7 @@ class CityPhotos {
     stale(city, places = []) {
         try {
             const meta = JSON.parse(fs.readFileSync(path.join(this.folder(city), 'liste.json'), 'utf8'));
-            return meta.city !== city || meta.version !== LIST_VERSION || this.now() - meta.at > WEEK
+            return meta.city !== city || meta.version !== LIST_VERSION || this.now() - meta.at > REFRESH_MS
                 || (meta.places || []).join('|') !== placeList(places).join('|');
         } catch (e) { return true; }
     }
@@ -358,6 +360,12 @@ class CityPhotos {
         const dir = this.folder(city);
         fs.mkdirSync(dir, { recursive: true });
         const items = [];
+        // Önceki listenin dosyaları (adresine göre): listede kalan fotoğraf yeniden indirilmez
+        const before = new Map();
+        try {
+            for (const x of JSON.parse(fs.readFileSync(path.join(dir, 'liste.json'), 'utf8')).items || []) if (x.source) before.set(x.source, x.file);
+        } catch (e) { /* ilk liste */ }
+        let downloaded = 0;
         const save = () => {
             const tmp = path.join(dir, 'liste.json.tmp');
             fs.writeFileSync(tmp, JSON.stringify({ version: LIST_VERSION, city, places, at: this.now(), items }, null, 1));
@@ -365,20 +373,28 @@ class CityPhotos {
         };
         for (let n = 0; n < chosen.length; n++) {
             const c = chosen[n];
-            const file = `foto_${String(n + 1).padStart(2, '0')}.jpg`;
+            // Dosya adı fotoğrafın adresinden: aynı fotoğraf hep aynı dosya
+            const file = `foto_${crypto.createHash('sha1').update(c.url).digest('hex').slice(0, 16)}.jpg`;
+            const target = path.join(dir, file), old = before.get(c.url) && path.join(dir, before.get(c.url));
             try {
-                const buf = await this.fetchBuffer(c.url);
-                if (!buf || buf.length < 20000) continue; // bozuk / çok küçük
-                fs.writeFileSync(path.join(dir, file), buf);
+                if (!fs.existsSync(target)) {
+                    if (old && fs.existsSync(old)) fs.copyFileSync(old, target); // eski adlı dosya (foto_01.jpg…)
+                    else {
+                        const buf = await this.fetchBuffer(c.url);
+                        if (!buf || buf.length < 20000) continue; // bozuk / çok küçük
+                        fs.writeFileSync(target, buf);
+                        downloaded++;
+                    }
+                }
                 items.push({ file, credit: c.credit, source: c.url, group: c.group });
                 save(); // inenler hemen kullanılabilsin
             } catch (e) { /* bu fotoğraf atlanır */ }
         }
         // Artık listede olmayan eski dosyalar
         const keep = new Set(items.map(x => x.file));
-        for (const f of fs.readdirSync(dir)) if (/^foto_\d+\.jpg$/.test(f) && !keep.has(f)) { try { fs.unlinkSync(path.join(dir, f)); } catch (e) { /* kullanımda */ } }
+        for (const f of fs.readdirSync(dir)) if (/^foto_[0-9a-f]+\.jpg$/.test(f) && !keep.has(f)) { try { fs.unlinkSync(path.join(dir, f)); } catch (e) { /* kullanımda */ } }
         const rural = items.filter(x => x.group === 'kirsal').length, near = items.filter(x => x.group === 'yakin').length;
-        this.logger.success('AMBIENT', `🏙️ "${city}" için ${items.length} fotoğraf alındı (${items.length - rural - near} şehir, ${near} yakındaki yerlerden, ${rural} köy / kırsal; Wikimedia Commons).`);
+        this.logger.success('AMBIENT', `🏙️ "${city}" için ${items.length} fotoğraf alındı (${items.length - rural - near} şehir, ${near} yakındaki yerlerden, ${rural} köy / kırsal; Wikimedia Commons; ${downloaded} yeni indirildi).`);
     }
 }
 

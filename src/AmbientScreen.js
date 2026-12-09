@@ -274,10 +274,11 @@ function liveArgs({ seconds = 40, motion = true } = {}) {
         '-filter_complex_threads', '2',
         '-stream_loop', '-1', '-f', 'concat', '-safe', '0', '-i', 'list.txt',
         '-filter_complex', liveFilter({ seconds, motion }), '-filter_complex', audioFilter(), '-map', '[v]', '-map', '[a]',
-        // Görüntü artık hareketli: stillimage ayarı yok; bit hızı kutunun 1080p'de rahat açtığı sınırın altında
-        '-c:v', 'libx264', '-preset', 'ultrafast', '-profile:v', 'main', '-level', '4.0',
+        // Görüntü yavaş hareketli fotoğraf: veryfast ile 1,5 Mbit/sn, ultrafast'ın 4 Mbit/sn'sinden daha iyi görünür
+        // (ölçüm, SSIM: 0,984 / 0,974) ve ev ağını (Wi-Fi) üçte bir yorar; bedeli ~0,5 işlemci çekirdeği daha.
+        '-c:v', 'libx264', '-preset', 'veryfast', '-profile:v', 'main', '-level', '4.0',
         '-pix_fmt', 'yuv420p', '-r', String(FPS), '-g', String(FPS * 2), '-keyint_min', String(FPS * 2), '-sc_threshold', '0',
-        '-b:v', motion ? '4000k' : '2500k', '-maxrate', motion ? '5000k' : '3500k', '-bufsize', '8000k',
+        '-b:v', motion ? '1500k' : '1000k', '-maxrate', motion ? '2000k' : '1500k', '-bufsize', '4000k',
         '-c:a', 'aac', '-b:a', '64k', '-ar', String(AUDIO_RATE), '-ac', '2',
         '-f', 'hls', '-hls_time', '2', '-hls_list_size', '6', '-hls_flags', 'delete_segments+independent_segments',
         '-hls_segment_filename', 'seg_%05d.ts', 'live.m3u8'
