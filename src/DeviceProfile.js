@@ -43,13 +43,17 @@ const TEST_IDS = TESTS.map(t => t.id);
 /** Test videosunun FFmpeg argümanları (dir: çıktı klasörü, içine index.m3u8 + parçalar yazılır) */
 function ffmpegArgs(test, dir, { index = 1, total = TESTS.length } = {}) {
     const v = test.video;
-    const label = `SUNGATE TEST ${index}/${total}  ${test.label}`.replace(/[':\\%]/g, ' ');
+    const clean = (t) => t.replace(/,/g, ' /').replace(/[':\\%]/g, ' ');
+    const head = clean(`SUNGATE TEST ${index}/${total}`), label = clean(test.label);
     const args = ['-y', '-hide_banner', '-loglevel', 'error',
         '-f', 'lavfi', '-i', `testsrc2=s=${v.size || '1920x1080'}:r=${v.fps}:d=${DURATION_SEC}`,
         '-f', 'lavfi', '-i', `sine=frequency=660:beep_factor=4:d=${DURATION_SEC}`,
         // Büyük yazı: TV'de hangi testin açıldığı uzaktan okunur
         // Bit hızı testi: gürültü sıkıştırılamaz, kodlayıcı gerçekten istenen veriyi üretir
-        '-vf', `${v.rateKbps ? 'noise=alls=24:allf=t,' : ''}drawbox=y=ih/2-90:w=iw:h=180:color=black@0.75:t=fill,drawtext=text='${label}':fontcolor=white:fontsize=64:x=(w-text_w)/2:y=(h-text_h)/2`,
+        '-vf', `${v.rateKbps ? 'noise=alls=24:allf=t,' : ''}drawbox=y=ih*3/8:w=iw:h=ih/4:color=black@0.75:t=fill,` +
+            // İki satır, yazı boyu görüntü yüksekliğine göre: 720p testlerde de ekrana sığar (TV kenarı kesse bile)
+            `drawtext=text='${head}':fontcolor=white:fontsize=h/16:x=(w-text_w)/2:y=h/2-text_h-h/60,` +
+            `drawtext=text='${label}':fontcolor=white:fontsize=h/20:x=(w-text_w)/2:y=h/2+h/60`,
         '-c:v', v.codec, '-preset', v.codec === 'libx264' ? 'veryfast' : 'ultrafast', '-pix_fmt', v.pixFmt, '-profile:v', v.profile];
     if (v.level) args.push('-level:v', v.level);
     if (v.codec === 'libx265') args.push('-x265-params', 'log-level=error');
