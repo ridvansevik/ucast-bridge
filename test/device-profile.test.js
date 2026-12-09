@@ -34,10 +34,10 @@ test('profil: sadece bilinen testler, true/false; boşsa null; bozuksa hata', ()
 });
 
 test('izinler: kontrol testi başarısızsa hiçbiri; 10 bit için 8 bit de gerekli', () => {
-    assert.deepStrictEqual(DeviceProfile.caps(null), { hevc: false, hevc10: false, fps60: false, smooth: false });
-    assert.deepStrictEqual(DeviceProfile.caps({ results: { base: true, hevc: true, hevc10: true, h264_60: true } }), ALL);
-    assert.deepStrictEqual(DeviceProfile.caps({ results: { base: false, hevc: true, h264_60: true } }), { hevc: false, hevc10: false, fps60: false, smooth: false });
-    assert.deepStrictEqual(DeviceProfile.caps({ results: { base: true, hevc: false, hevc10: true } }), { hevc: false, hevc10: false, fps60: false, smooth: false });
+    assert.deepStrictEqual(DeviceProfile.caps(null), { hevc: false, hevc10: false, fps60: false, smooth: false, rate720: false, rate1080: false });
+    assert.deepStrictEqual(DeviceProfile.caps({ results: { base: true, hevc: true, hevc10: true, h264_60: true, rate720: true, rate1080: true } }), { ...ALL, rate720: true, rate1080: true });
+    assert.deepStrictEqual(DeviceProfile.caps({ results: { base: false, hevc: true, h264_60: true } }), { hevc: false, hevc10: false, fps60: false, smooth: false, rate720: false, rate1080: false });
+    assert.deepStrictEqual(DeviceProfile.caps({ results: { base: true, hevc: false, hevc10: true } }), { hevc: false, hevc10: false, fps60: false, smooth: false, rate720: false, rate1080: false });
 });
 
 test('H.265 dosya: test yoksa dönüştürülür (nedeni testi önerir); açılıyorsa kopyalanır, doğrudan gönderilmez', () => {
@@ -139,13 +139,13 @@ test('cevaplar kaydedilir (cihaz adıyla), silinince varsayılana dönülür', (
     const s = setup();
     try {
         const r = s.svc.save({ base: true, hevc: true, hevc10: false, h264_60: true });
-        assert.deepStrictEqual(r.caps, { hevc: true, hevc10: false, fps60: true, smooth: true });
+        assert.deepStrictEqual(r.caps, { hevc: true, hevc10: false, fps60: true, smooth: true, rate720: false, rate1080: false });
         assert.deepStrictEqual(s.cfg().tvProfile, { device: 'VIP Star Plus HD', testedAt: 1234, results: { base: true, h264_60: true, hevc: true, hevc10: false } });
         assert.deepStrictEqual(s.svc.caps(), r.caps);
         assert.throws(() => s.svc.save({}), /sonucu yok/);
         s.svc.reset();
         assert.strictEqual(s.svc.status().profile, null);
-        assert.deepStrictEqual(s.svc.caps(), { hevc: false, hevc10: false, fps60: false, smooth: false });
+        assert.deepStrictEqual(s.svc.caps(), { hevc: false, hevc10: false, fps60: false, smooth: false, rate720: false, rate1080: false });
     } finally { s.cleanup(); }
 });
 
@@ -198,10 +198,34 @@ test('maç: 720p 50 kare testi; geçerse canlı yayın 720p\'de akıcı gider, 1
     const eski = DeviceProfile.caps({ results: { base: true, h264_60: false, hevc: false, hevc10: false } });
     assert.strictEqual(eski.smooth, false);
     const c50 = DeviceProfile.caps({ results: { base: true, h264_50: true, h264_60: false } });
-    assert.deepStrictEqual(c50, { hevc: false, hevc10: false, fps60: false, smooth: true });
+    assert.deepStrictEqual(c50, { hevc: false, hevc10: false, fps60: false, smooth: true, rate720: false, rate1080: false });
     assert.strictEqual(DeviceProfile.smoothLive(c50, 720), true);
     assert.strictEqual(DeviceProfile.smoothLive(c50, 1080), false);
     assert.strictEqual(DeviceProfile.smoothLive(ALL, 1080), true);
     assert.strictEqual(DeviceProfile.smoothLive({}, 720), false);
     assert.strictEqual(DeviceProfile.smoothLive(null, 720), false);
+});
+
+test('bit hızı testi: sabit bit hızlı gürültülü video; geçerse kalite tavanı yükselir, yapılmadıysa eski değerler', () => {
+    for (const [id, kbps, fps] of [['rate720', 5000, 50], ['rate1080', 7000, 25]]) {
+        const t = DeviceProfile.TESTS.find(x => x.id === id);
+        const a = DeviceProfile.ffmpegArgs(t, 'C:/tmp/x');
+        for (const k of ['-b:v', '-minrate', '-maxrate', '-bufsize']) assert.strictEqual(a[a.indexOf(k) + 1], `${kbps}k`);
+        assert.ok(a.includes('nal-hrd=cbr'));
+        assert.ok(a[a.indexOf('-vf') + 1].startsWith('noise='));
+        assert.ok(a.some(x => x.includes(`r=${fps}`)));
+        assert.strictEqual(a[a.indexOf('-level:v') + 1], '4.0');
+    }
+    // Diğer testler bit hızı zorlamaz
+    assert.strictEqual(DeviceProfile.ffmpegArgs(DeviceProfile.TESTS[0], 'C:/tmp/x').includes('-minrate'), false);
+    const q = DeviceProfile.qualityParams;
+    assert.deepStrictEqual(q('720p'), { targetHeight: 720, maxrate: '2000k', bufsize: '4000k' });
+    assert.deepStrictEqual(q('1080p', {}), { targetHeight: 1080, maxrate: '4000k', bufsize: '8000k' });
+    assert.deepStrictEqual(q('480p', { rate720: true, rate1080: true }), { targetHeight: 480, maxrate: '1000k', bufsize: '2000k' });
+    const c = DeviceProfile.caps({ results: { base: true, rate720: true, rate1080: false } });
+    assert.deepStrictEqual(q('720p', c), { targetHeight: 720, maxrate: '4000k', bufsize: '8000k' });
+    assert.deepStrictEqual(q('1080p', c), { targetHeight: 1080, maxrate: '4000k', bufsize: '8000k' });
+    assert.deepStrictEqual(q('1080p', { rate1080: true }), { targetHeight: 1080, maxrate: '6000k', bufsize: '12000k' });
+    // Kontrol testi açılmadıysa hiçbir şey geçmiş sayılmaz
+    assert.strictEqual(DeviceProfile.caps({ results: { base: false, rate720: true } }).rate720, false);
 });

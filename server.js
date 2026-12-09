@@ -109,9 +109,8 @@ function contextOf(req) {
 
 /** Kalite adı → hedef yükseklik ve bit hızı sınırları */
 function qualityParams(q) {
-    if (q === '1080p') return { targetHeight: 1080, maxrate: '4000k', bufsize: '8000k' };
-    if (q === '480p') return { targetHeight: 480, maxrate: '1000k', bufsize: '2000k' };
-    return { targetHeight: 720, maxrate: '2000k', bufsize: '4000k' };
+    // Cihaz testindeki bit hızı adımı geçtiyse tavan yükselir (src/DeviceProfile.js)
+    return require('./src/DeviceProfile').qualityParams(q, deviceCaps());
 }
 
 // ─── Express Kurulumu ───

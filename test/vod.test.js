@@ -56,6 +56,10 @@ test('FFmpeg parça çıkışı: gerçek saniyeye kaydırma, parça sınırları
         const t = e._buildArgs({ video: 'http://x/film.mp4', startTime: 60, encoder: 'libx264', normalizeAudio: false, vod: true },
             { pattern: 'p_%05d.ts', list: 'l.csv', startNumber: 10, offset: 60, times: [6], readRate: 3 });
         assert.equal(t.includes('zerolatency'), false);    // film: kaliteyi bozan canlı ayarı yok
+        // Canlı yayında da yok: aynı bit hızında B-kareli kodlama belirgin daha net (VMAF ölçümü)
+        const live = e._buildArgs({ video: 'http://x/canli.m3u8', encoder: 'libx264', normalizeAudio: false, isLive: true });
+        assert.equal(live.includes('zerolatency'), false);
+        assert.equal(live.includes('-tune'), false);
     } finally { TranscodeEngine._readRate = saved; }
 });
 

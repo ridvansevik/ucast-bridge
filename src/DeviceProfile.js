@@ -23,6 +23,13 @@ const TESTS = [
     // 720p50 kod çözücüye 1080p25'ten bile hafif gelir; 1080p 60 kareyi açamayan kutu bunu açabilir.
     { id: 'h264_50', label: 'H.264 720p 50 kare', detail: 'akıcı maç / spor yayını (canlı yayınlar 50 kare gider)',
         video: { codec: 'libx264', fps: 50, size: '1280x720', pixFmt: 'yuv420p', profile: 'main', level: '4.0' } },
+    // Bit hızı: aynı biçimde daha çok veri daha net görüntü demek (5 videoda VMAF ölçümü: 720p'de 2 → 4 Mbps
+    // +6–16 puan). Kutunun kod çözücüsü ve ev ağı bunu kaldırıyor mu, sabit bit hızlı (CBR) gürültülü görüntüyle
+    // denenir; test gönderilecek tavanın üstünde (5 / 7 Mbps) yapılır ki sahne tepeleri de sığsın.
+    { id: 'rate720', label: 'H.264 720p 50 kare, 5 Mbps', detail: "daha net canlı yayın ve video (720p'de 4 Mbps'e kadar gider)",
+        video: { codec: 'libx264', fps: 50, size: '1280x720', pixFmt: 'yuv420p', profile: 'main', level: '4.0', rateKbps: 5000 } },
+    { id: 'rate1080', label: 'H.264 1080p, 7 Mbps', detail: "daha net film (1080p'de 6 Mbps'e kadar gider)",
+        video: { codec: 'libx264', fps: 25, pixFmt: 'yuv420p', profile: 'main', level: '4.0', rateKbps: 7000 } },
     { id: 'h264_60', label: 'H.264 1080p 60 kare', detail: 'akıcı videolar (YouTube 60 kare, oyun, spor)',
         video: { codec: 'libx264', fps: 60, pixFmt: 'yuv420p', profile: 'high', level: '4.2' } },
     { id: 'hevc', label: 'H.265 (HEVC) 1080p', detail: 'yeni film dosyalarının çoğu',
@@ -41,10 +48,15 @@ function ffmpegArgs(test, dir, { index = 1, total = TESTS.length } = {}) {
         '-f', 'lavfi', '-i', `testsrc2=s=${v.size || '1920x1080'}:r=${v.fps}:d=${DURATION_SEC}`,
         '-f', 'lavfi', '-i', `sine=frequency=660:beep_factor=4:d=${DURATION_SEC}`,
         // Büyük yazı: TV'de hangi testin açıldığı uzaktan okunur
-        '-vf', `drawbox=y=ih/2-90:w=iw:h=180:color=black@0.75:t=fill,drawtext=text='${label}':fontcolor=white:fontsize=64:x=(w-text_w)/2:y=(h-text_h)/2`,
+        // Bit hızı testi: gürültü sıkıştırılamaz, kodlayıcı gerçekten istenen veriyi üretir
+        '-vf', `${v.rateKbps ? 'noise=alls=24:allf=t,' : ''}drawbox=y=ih/2-90:w=iw:h=180:color=black@0.75:t=fill,drawtext=text='${label}':fontcolor=white:fontsize=64:x=(w-text_w)/2:y=(h-text_h)/2`,
         '-c:v', v.codec, '-preset', v.codec === 'libx264' ? 'veryfast' : 'ultrafast', '-pix_fmt', v.pixFmt, '-profile:v', v.profile];
     if (v.level) args.push('-level:v', v.level);
     if (v.codec === 'libx265') args.push('-x265-params', 'log-level=error');
+    if (v.rateKbps) {
+        const r = `${v.rateKbps}k`;
+        args.push('-b:v', r, '-minrate', r, '-maxrate', r, '-bufsize', r, '-x264-params', 'nal-hrd=cbr');
+    }
     args.push('-g', String(v.fps * 2), '-c:a', 'aac', '-b:a', '128k', '-ac', '2',
         '-f', 'hls', '-hls_time', '2', '-hls_playlist_type', 'vod',
         '-hls_segment_filename', `${dir}/seg%03d.ts`, `${dir}/index.m3u8`);
@@ -79,7 +91,21 @@ function normalize(p) {
 function caps(profile) {
     const r = (profile && profile.results) || {};
     const ok = (id) => r.base !== false && r[id] === true;
-    return { hevc: ok('hevc'), hevc10: ok('hevc') && ok('hevc10'), fps60: ok('h264_60'), smooth: ok('h264_50') || ok('h264_60') };
+    return { hevc: ok('hevc'), hevc10: ok('hevc') && ok('hevc10'), fps60: ok('h264_60'), smooth: ok('h264_50') || ok('h264_60'),
+        rate720: ok('rate720'), rate1080: ok('rate1080') };
+}
+
+/**
+ * Kalite seçiminin çözünürlüğü ve bit hızı tavanı. Bit hızı testi geçtiyse tavan yükselir (720p 2 → 4 Mbps,
+ * 1080p 4 → 6 Mbps); geçmediyse ya da yapılmadıysa eski, her kutuda çalışan değerler kalır.
+ * @param {string} q '1080p' | '720p' | '480p'  @param {object} [c] caps() sonucu
+ * @returns {{ targetHeight: number, maxrate: string, bufsize: string }}
+ */
+function qualityParams(q, c) {
+    const rate = (kbps) => ({ maxrate: `${kbps}k`, bufsize: `${kbps * 2}k` });
+    if (q === '1080p') return { targetHeight: 1080, ...rate(c && c.rate1080 ? 6000 : 4000) };
+    if (q === '480p') return { targetHeight: 480, ...rate(1000) };
+    return { targetHeight: 720, ...rate(c && c.rate720 ? 4000 : 2000) };
 }
 
 /**
@@ -91,4 +117,4 @@ function smoothLive(c, height) {
     return Number(height) > 720 ? !!c.fps60 : !!(c.smooth || c.fps60);
 }
 
-module.exports = { TESTS, TEST_IDS, DURATION_SEC, ffmpegArgs, normalize, caps, smoothLive };
+module.exports = { TESTS, TEST_IDS, DURATION_SEC, ffmpegArgs, normalize, caps, smoothLive, qualityParams };

@@ -794,7 +794,6 @@ class TranscodeEngine {
         // Donanım Hızlandırma Seçimi (Varsayılan: CPU)
         let vcodec = 'libx264';
         let hwPreset = preset;
-        let useTune = true;
         const encoder = TranscodeEngine.resolveEncoder(data.encoder);
         // Film / dosya + NVIDIA: yeni nesil kalite ayarları (canlı yayın eski, gecikmesiz ayarla kalır)
         const nvHq = encoder === 'nvenc' && (data.vod || data.isFile) && TranscodeEngine._nvencHq === true;
@@ -802,11 +801,9 @@ class TranscodeEngine {
         if (encoder === 'nvenc') {
             vcodec = 'h264_nvenc';
             hwPreset = nvHq ? 'p5' : 'fast';
-            useTune = false;
         } else if (encoder === 'qsv') {
             vcodec = 'h264_qsv';
             hwPreset = 'veryfast';
-            useTune = false;
         }
 
         const safeTitle = (data.title || 'SunGate Video').replace(/["\\]/g, '');
@@ -822,9 +819,9 @@ class TranscodeEngine {
             // Film / dosya: kalite hedefi crf 21 (varsayılan 23). Bit hızı yine TV'nin tavanını (maxrate) aşamaz;
             // tavanın altında kalan sahnelerde görüntü daha net olur. Canlı yayına dokunulmaz.
             if (vcodec === 'libx264' && (data.vod || data.isFile)) args.push('-crf', '21');
-            // zerolatency canlı yayın içindir: B-kareleri kapatır, aynı bit hızında görüntüyü belirgin
-            // biçimde bozar. Kayıtlı dosyada gecikme önemli değil → kapalı.
-            if (useTune && !data.isFile && !data.vod) args.push('-tune', 'zerolatency');
+            // -tune zerolatency kullanılmaz, canlı yayında da: B-kareleri ve ileri bakışı kapatıp aynı bit
+            // hızında görüntüyü belirgin bozuyordu (5 videoda VMAF ölçümü, 720p 2 Mbps: maçta 59,6 → 66,4, dizide
+            // 64,4 → 67,5). Bedeli ilk görüntüde ~0,4 sn gecikme. Kutu B-kareli H.264'ü zaten filmlerde açıyor.
             // Seviye 4.0: Sungate VIP Star HD Plus (Sunplus) kod çözücüsünün rahat açtığı üst sınır
             // (1080p30 / 720p60). Belirtilmezse kodlayıcı daha yüksek seviye ve fazla referans kare
             // seçebiliyor; kutu bu durumda bozuk kare veya siyah ekran gösteriyordu.
