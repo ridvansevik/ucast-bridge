@@ -4377,60 +4377,6 @@
         Settings.open();
         setTimeout(() => { const c = $('#ambient-city'); c.scrollIntoView({ block: 'center' }); }, 60);
       });
-      // Radyo: liste ilk kez kumanda açılınca / seçim kutusuna dokununca gelir
-      const sel = $('#ambient-radio');
-      const load = () => { if (!this.radioLoaded) this.loadRadio(''); };
-      sel.addEventListener('focus', load);
-      sel.addEventListener('pointerdown', load);
-      sel.addEventListener('change', () => this.pickRadio());
-      $('#ambient-radio-search').addEventListener('submit', (e) => { e.preventDefault(); this.loadRadio($('#ambient-radio-q').value.trim(), true); });
-    },
-    radioLoaded: false,
-    stations: [],
-    current: null,
-    /** İstasyon listesi (boş arama: en çok dinlenenler). Seçili istasyon her zaman listede kalır. */
-    async loadRadio(q, open = false) {
-      this.radioLoaded = true;
-      const sel = $('#ambient-radio');
-      const btn = $('#ambient-radio-search button');
-      const restore = q ? busy(btn, '…') : () => { };
-      try {
-        const res = await api(`/api/ambient/radio?q=${encodeURIComponent(q)}`, { label: 'Radyo', timeout: 20000 });
-        this.stations = res.stations || [];
-        this.current = res.current || null;
-        this.renderRadio();
-        if (q && !this.stations.length) toast('info', 'İstasyon bulunamadı', { text: `"${q}" adında bir radyo yok. Başka bir ad deneyin.` });
-        else if (q && open) { sel.focus(); if (sel.showPicker) { try { sel.showPicker(); } catch (e) { /* desteklenmiyor */ } } }
-      } catch (err) {
-        this.radioLoaded = false;
-        toast('error', 'Radyo listesi alınamadı', { text: err.message, hint: err.hint });
-      } finally { restore(); }
-    },
-    renderRadio() {
-      const sel = $('#ambient-radio');
-      const list = this.stations.slice();
-      if (this.current && !list.some(s => s.url === this.current.url)) list.unshift(this.current);
-      sel.replaceChildren(new Option(t('Radyo kapalı'), ''), ...list.map(s => {
-        const o = new Option(s.name, s.url);
-        o.dataset.name = s.name;
-        return o;
-      }));
-      sel.value = this.current ? this.current.url : '';
-    },
-    async pickRadio() {
-      const sel = $('#ambient-radio');
-      const o = sel.selectedOptions[0];
-      const body = sel.value ? { name: o.dataset.name || o.textContent, url: sel.value } : { off: true };
-      sel.disabled = true;
-      try {
-        const res = await api('/api/ambient/radio', { method: 'POST', body, timeout: 90000, label: 'Radyo' });
-        this.current = res.current || null;
-        this.sync(res.ambient);
-        toast('success', this.current ? `Radyo: ${this.current.name}` : 'Radyo kapatıldı',
-          { text: res.ambient && res.ambient.active ? "Boşta ekran yeni sesle yeniden açıldı." : "Boşta ekran açılınca çalar." });
-      } catch (err) {
-        toast('error', 'Radyo seçilemedi', { text: err.message, hint: err.hint });
-      } finally { sel.disabled = false; this.renderRadio(); }
     },
     sync(st) {
       this.state = st || { active: false };
@@ -4440,11 +4386,6 @@
       $('#ambient-start').textContent = on ? 'Yeniden başlat' : "TV'de aç";
       const w = this.state.weather;
       $('#ambient-state').textContent = this.state.starting ? 'Hazırlanıyor…' : on ? (w ? `Açık · ${w.temp}° ${w.sky}` : 'Açık') : '';
-      // Radyoda çalan şarkı (TRT istasyonlarında o saatteki program)
-      const now = $('#ambient-now');
-      const song = on && this.state.radio && this.state.song;
-      now.hidden = !song;
-      now.textContent = song ? t('Şimdi çalıyor: {0}', song) : '';
     },
     async start(btn) {
       const restore = busy(btn, 'Hazırlanıyor…');
@@ -4596,8 +4537,6 @@
       $('#ambient-prayer').checked = this.data.ambientPrayer !== false;
       $('#ambient-market').checked = this.data.ambientMarket !== false;
       $('#ambient-team').value = this.data.ambientTeam || '';
-      AmbientUI.current = this.data.ambientRadio || null;
-      AmbientUI.renderRadio();
       EpgUI.renderStatus();
       setStatus($('#os-check-status'), null);
       setStatus($('#settings-status'), null);

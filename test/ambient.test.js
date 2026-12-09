@@ -34,12 +34,12 @@ test('canlı yayın: gerçek zamanlı, yazılar göreli dosyalardan, saat FFmpeg
     assert.match(f, /realtime/);
     assert.match(f, /\[v\]$/);
     assert.match(audioFilter(), /^anullsrc.*arealtime\[a\]$/);
-    assert.match(audioFilter({ radio: true }), /^\[1:a\].*amix.*arealtime\[a\]$/);
     assert.ok(!f.includes('arealtime'), 'ses ayrı grafikte: realtime ile arealtime birbirini bekletmesin');
-    const ra = liveArgs({ radio: 'http://radyo.example/yayin' });
+    const ra = liveArgs();
     assert.strictEqual(ra.filter(x => x === '-filter_complex').length, 2);
-    assert.strictEqual(ra[ra.indexOf('http://radyo.example/yayin') - 1], '-i');
-    for (const name of ['clock.txt', 'date.txt', 'prayer.txt', 'radio.txt', 'icon.txt', 'temp.txt', 'sky.txt', 'place.txt', 'info.txt', 'f_light.ttf', 'f_symbol.ttf']) assert.ok(f.includes(name), name);
+    assert.strictEqual(ra.filter(x => x === '-i').length, 1, 'tek giriş: fotoğraf listesi (radyo yok)');
+    assert.ok(!f.includes('radio.txt'));
+    for (const name of ['clock.txt', 'date.txt', 'prayer.txt', 'icon.txt', 'temp.txt', 'sky.txt', 'place.txt', 'info.txt', 'f_light.ttf', 'f_symbol.ttf']) assert.ok(f.includes(name), name);
     assert.ok(!/[A-Z]:[\\/]/.test(f), 'filtrede sürücü harfli yol olmamalı');
     const a = liveArgs();
     assert.ok(!a.includes('-re'), '-re resim listesini yavaşlatmıyor; realtime kullanılır');
@@ -48,15 +48,14 @@ test('canlı yayın: gerçek zamanlı, yazılar göreli dosyalardan, saat FFmpeg
     assert.ok(composeArgs('in.jpg', 'out.jpg').includes('out.jpg'));
 });
 
-test('kutunun oynattığı biçim: 25 kare/sn (15 kare kutuda radyoyu 2–3 kat hızlı çaldırıyordu), 48 kHz ses', () => {
+test('kutunun oynattığı biçim: 25 kare/sn, 48 kHz sessiz ses izi', () => {
     assert.strictEqual(FPS, 25);
-    for (const a of [liveArgs(), liveArgs({ radio: 'http://radyo.example/yayin' })]) {
+    for (const a of [liveArgs(), liveArgs({ motion: false })]) {
         assert.strictEqual(a[a.indexOf('-r') + 1], '25');
         assert.strictEqual(a[a.indexOf('-g') + 1], '50', 'her 2 sn anahtar kare (HLS parçası başı)');
         assert.strictEqual(a[a.indexOf('-ar') + 1], '48000');
         assert.ok(!a.includes('stillimage'), 'görüntü artık hareketli');
     }
-    assert.match(audioFilter({ radio: true }), /aresample=48000/);
     assert.match(audioFilter(), /anullsrc=r=48000/);
 });
 
@@ -331,49 +330,27 @@ test('yağmurlu hava ekranda büyük yazılır, rüzgar ve yaklaşan yağış ek
     assert.strictEqual(live('info.txt'), 'Yeni bölüm: Dizi 2. sezon 3. bölüm', 'sonra diğer bilgiler');
 });
 
-test('radyo, namaz vakti, döviz ve maç ekrana yazılır; radyo açılamazsa sessiz açılır', async (t) => {
+test('namaz vakti, döviz ve maç ekrana yazılır; eski ayarda radyo kalmışsa yok sayılır, ekran sessiz', async (t) => {
     const feeds = {
         prayer: async () => 'Akşam ezanına 1 sa 12 dk · 17:56',
-        nowPlaying: async () => 'Sezen Aksu - Gülümse',
         items: async (o) => [o.market ? 'Dolar 50,86 ₺' : '', o.team ? `Takım: ${o.team}` : ''].filter(Boolean)
     };
     const RADIO = 'http://radyo.example/yayin';
-    // Radyolu ilk deneme açılamıyor (istasyon kapalı): FFmpeg hemen kapanır
-    const spawn = (fake) => (cmd, args, opts) => {
-        if (args[args.length - 1] === 'live.m3u8' && args.includes(RADIO)) {
-            const p = new EventEmitter(); p.stderr = new EventEmitter(); p.pid = 99;
-            setImmediate(() => { p.stderr.emit('data', 'Server returned 404 Not Found'); p.emit('close', 1); });
-            return p;
-        }
-        return fake(cmd, args, opts);
-    };
-    const { amb, calls } = setup(t, { feeds, spawn, conf: { ambientRadio: { name: 'Süper FM', url: RADIO }, ambientTeam: 'Galatasaray' } });
+    const { amb, calls } = setup(t, { feeds, conf: { ambientRadio: { name: 'Süper FM', url: RADIO }, ambientTeam: 'Galatasaray' } });
     const live = (n) => readText(path.join(amb.liveDir, n));
     await amb.refreshWeather();
     const st = await amb.start('192.168.1.52');
     assert.strictEqual(st.active, true);
-    assert.strictEqual(st.radio, null, 'radyosuz açıldı');
+    assert.strictEqual(st.radio, undefined);
     const lives = calls.filter(isLive);
-    assert.strictEqual(lives.length, 1, 'ikinci deneme radyosuz');
-    assert.ok(!lives[0].args.includes(RADIO));
-    assert.strictEqual(live('radio.txt'), ' ');
+    assert.strictEqual(lives.length, 1);
+    assert.ok(!lives[0].args.includes(RADIO), 'radyo adresi FFmpeg\'e gitmez');
+    assert.ok(!fs.existsSync(path.join(amb.liveDir, 'radio.txt')));
     assert.strictEqual(live('prayer.txt'), 'Akşam ezanına 1 sa 12 dk · 17:56');
     // Bilgi satırı: önce sunucunun bilgileri, sonra döviz ve maç
     const seen = [live('info.txt')];
     for (let i = 0; i < 3; i++) { await amb.refreshTexts(); seen.push(live('info.txt')); }
     assert.deepStrictEqual(seen.slice(0, 3), ['Yeni bölüm: Dizi 2. sezon 3. bölüm', 'Dolar 50,86 ₺', 'Takım: Galatasaray']);
-});
-
-test('radyo çalışınca adı ve çalan şarkı yazılır; ses radyodan gelir', async (t) => {
-    const feeds = { prayer: async () => '', nowPlaying: async () => 'Sezen Aksu - Gülümse', items: async () => [] };
-    const { amb, calls } = setup(t, { feeds, conf: { ambientRadio: { name: 'Süper FM', url: 'http://radyo.example/yayin' }, ambientPrayer: false, ambientMarket: false } });
-    const st = await amb.start('192.168.1.52');
-    assert.strictEqual(st.radio, 'Süper FM');
-    const args = calls.find(isLive).args;
-    assert.ok(args.includes('http://radyo.example/yayin'));
-    assert.match(args[args.lastIndexOf('-filter_complex') + 1], /amix/);
-    assert.strictEqual(readText(path.join(amb.liveDir, 'radio.txt')), 'Radyo: Süper FM  ·  Sezen Aksu - Gülümse');
-    assert.strictEqual(readText(path.join(amb.liveDir, 'prayer.txt')), ' ', 'namaz vakti kapalı');
 });
 
 test('ekran yazıları yerinde güncellenir: dosya hep aynı boyda, hiç silinmez / boşalmaz (FFmpeg okurken kapanmasın)', async (t) => {
@@ -391,13 +368,4 @@ test('ekran yazıları yerinde güncellenir: dosya hep aynı boyda, hiç silinme
     // Dolgu satır sonu olmamalı: FFmpeg her karede yüzlerce boş satır dizip yayını yarı hıza düşürüyordu
     assert.ok(!fs.readFileSync(f).includes(10), 'dosyada satır sonu yok');
     assert.deepStrictEqual(fs.readdirSync(amb.liveDir).filter(n => n.endsWith('.tmp')), []);
-});
-
-test('durumda çalan şarkı görünür (kumandada gösterilir); radyo yoksa boş', async (t) => {
-    const feeds = { prayer: async () => '', nowPlaying: async () => "Karadeniz'den (15:00–16:00)", items: async () => [] };
-    const { amb } = setup(t, { feeds, conf: { ambientRadio: { name: 'TRT Türkü', url: 'https://rd-trtturku.medya.trt.com.tr/master.m3u8' } } });
-    const st = await amb.start('192.168.1.52');
-    assert.strictEqual(st.song, "Karadeniz'den (15:00–16:00)");
-    amb.stop('test', { silent: true });
-    assert.strictEqual(amb.status().song, null);
 });

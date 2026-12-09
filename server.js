@@ -1765,30 +1765,6 @@ app.post('/api/ambient/start', async (req, res) => {
         handleError(res, e, contextOf(req));
     }
 });
-// Radyo: istasyon arama (boşsa Türkiye'nin en çok dinlenenleri) ve seçme. Boşta ekran açıksa yeni
-// istasyonla yeniden açılır (TV yayını ~10 sn içinde yeniden başlar).
-//   GET  /api/ambient/radio?q=          → { stations: [{ name, url, codec, bitrate }], current }
-//   POST /api/ambient/radio { name, url } | { off: true }
-app.get('/api/ambient/radio', async (req, res) => {
-    try {
-        const stations = await ambientFeeds.radioSearch(String(req.query.q || ''));
-        res.json({ success: true, stations, current: ConfigManager.get('ambientRadio') || null });
-    } catch (e) {
-        sendError(res, 502, 'Radyo listesi alınamadı. İnternet bağlantısını kontrol edin.', { code: 'RADIO_LIST' });
-    }
-});
-app.post('/api/ambient/radio', async (req, res) => {
-    const b = req.body || {};
-    try {
-        const updated = ConfigManager.update({ ambientRadio: b.off ? null : { name: b.name, url: b.url } });
-        const pb = playbackService.current;
-        if (ambient.active && pb && pb.ambient && pb.tvIp) await ambient.start(pb.tvIp);
-        res.json({ success: true, current: updated.ambientRadio || null, ambient: ambient.status() });
-    } catch (e) {
-        if (/Radyo adresi/.test(e.message)) return sendError(res, 400, e.message, { code: 'RADIO_URL' });
-        handleError(res, e, contextOf(req));
-    }
-});
 app.post('/api/ambient/stop', async (req, res) => {
     const pb = playbackService.current;
     const ip = pb && pb.ambient ? pb.tvIp : null;

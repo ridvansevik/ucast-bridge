@@ -811,14 +811,6 @@ select:focus { border-color: var(--accent); outline: none; }
 .ambient .sleep__row { display: flex; }
 .ambient .sleep__row > .rc-key { flex: 1 1 0; }
 .ambient .sleep__row > .ambient__go { flex-grow: 2; }
-.ambient__radio { display: flex; flex-direction: column; gap: 6px; }
-.ambient__radio-pick { display: flex; align-items: center; gap: 8px; }
-.ambient__radio-pick .field__label { margin: 0; flex: none; }
-.ambient__radio-pick select { flex: 1 1 auto; min-width: 0; }
-.ambient__now { margin: 0; font-size: 0.8rem; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ambient__radio-search { display: flex; gap: 6px; }
-.ambient__radio-search input { flex: 1 1 auto; min-width: 0; }
-.ambient__radio-search .rc-key { flex: none; padding-inline: 14px; }
 .ambient__go { font-weight: 600; color: var(--accent); border-color: rgba(255, 138, 61, 0.45); }
 .remote.is-big .ambient__help { font-size: 0.86rem; }
 

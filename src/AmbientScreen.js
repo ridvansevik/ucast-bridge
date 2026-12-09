@@ -24,9 +24,7 @@ const { spawn: nodeSpawn } = require('child_process');
 const { killTree } = require('./TranscodeEngine');
 
 const W = 1920, H = 1080;
-// 25 kare/sn: kutunun kesin açtığı biçim (cihaz testinin kontrolü 1080p25). Eskiden 15 kareydi; kutu bu
-// standart dışı hızı kendi çıkış hızında (1080p30 / 720p50) oynatıp radyoyu 2–3 kat hızlı çalıyor, önbelleği
-// boşalınca geri sarıp tekrar ediyordu. Sunucunun ürettiği yayın doğruydu (ses süresi = görüntü süresi).
+// 25 kare/sn: kutunun kesin açtığı biçim (cihaz testinin kontrolü 1080p25). Eskiden standart dışı 15 kareydi.
 const FPS = 25;
 // Ses: diğer bütün yayınlar gibi 48 kHz
 const AUDIO_RATE = 48000;
@@ -238,39 +236,33 @@ function liveFilter({ seconds = 40, motion = true } = {}) {
         t({ fontfile: 'f_regular.ttf', textfile: 'sky.txt', reload: FPS, expansion: 'none', fontsize: 68, fontcolor: 'white', x: 'w-tw-114', y: 'h-255', ...shadow }),
         t({ fontfile: 'f_regular.ttf', textfile: 'place.txt', reload: FPS, expansion: 'none', fontsize: 40, fontcolor: 'white@0.85', x: 'w-tw-116', y: 'h-152', ...shadow }),
         t({ fontfile: 'f_bold.ttf', textfile: 'info.txt', reload: FPS, expansion: 'none', fontsize: 38, fontcolor: 'white@0.92', x: 110, y: 86, ...shadow }),
-        // Sağ üst: sıradaki namaz vakti, çalan radyo
-        t({ fontfile: 'f_regular.ttf', textfile: 'prayer.txt', reload: FPS, expansion: 'none', fontsize: 36, fontcolor: 'white@0.92', x: 'w-tw-112', y: 88, ...shadow }),
-        t({ fontfile: 'f_regular.ttf', textfile: 'radio.txt', reload: FPS, expansion: 'none', fontsize: 32, fontcolor: 'white@0.8', x: 'w-tw-112', y: 142, ...shadow })
+        // Sağ üst: sıradaki namaz vakti
+        t({ fontfile: 'f_regular.ttf', textfile: 'prayer.txt', reload: FPS, expansion: 'none', fontsize: 36, fontcolor: 'white@0.92', x: 'w-tw-112', y: 88, ...shadow })
     ].join(',') + '[v]';
 }
 
 /**
- * Ses zinciri. Görüntüden AYRI bir filtre grafiğinde olmalı: aynı grafikte realtime ve arealtime
- * birbirini bekletir, radyo açıkken yayın ~10 sn geç başlar.
- * Radyo sessizlikle karıştırılır: radyo kesilirse (bağlantı koptu) ses sessizlikle sürer.
+ * Ses zinciri: sessizlik. Boşta ekran sessizdir (internet radyosu kaldırıldı: kutu radyoyu hızlı ve
+ * tekrarlayarak çalıyordu). Ses izi yine de olmalı: kutunun oynatıcısı sessiz (ses izi olmayan) yayını
+ * açmayabilir. Görüntüden AYRI bir filtre grafiğinde: aynı grafikte realtime ile arealtime birbirini bekletir.
  */
-function audioFilter({ radio = false } = {}) {
-    return radio
-        ? `[1:a]aresample=${AUDIO_RATE},asetpts=N/SR/TB,aformat=sample_fmts=fltp:channel_layouts=stereo[r];anullsrc=r=${AUDIO_RATE}:cl=stereo[s];[s][r]amix=inputs=2:duration=first:normalize=0,arealtime[a]`
-        : `anullsrc=r=${AUDIO_RATE}:cl=stereo,arealtime[a]`;
+function audioFilter() {
+    return `anullsrc=r=${AUDIO_RATE}:cl=stereo,arealtime[a]`;
 }
 
 /**
  * Canlı yayın argümanları (çalışma klasöründe: list.txt, metin dosyaları, yazı tipleri)
- * @param {{ radio?: string, seconds?: number, motion?: boolean }} [o]  radyo yayınının adresi (sesi bu olur),
- *   bir fotoğrafın süresi, Ken Burns hareketi
+ * @param {{ seconds?: number, motion?: boolean }} [o]  bir fotoğrafın süresi, Ken Burns hareketi
  */
-function liveArgs({ radio = null, seconds = 40, motion = true } = {}) {
-    const radioIn = radio ? ['-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_on_network_error', '1', '-reconnect_delay_max', '10',
-        '-thread_queue_size', '1024', '-i', radio] : [];
+function liveArgs({ seconds = 40, motion = true } = {}) {
     return ['-hide_banner', '-v', 'error', '-nostdin',
-        '-stream_loop', '-1', '-f', 'concat', '-safe', '0', '-i', 'list.txt', ...radioIn,
-        '-filter_complex', liveFilter({ seconds, motion }), '-filter_complex', audioFilter({ radio: !!radio }), '-map', '[v]', '-map', '[a]',
+        '-stream_loop', '-1', '-f', 'concat', '-safe', '0', '-i', 'list.txt',
+        '-filter_complex', liveFilter({ seconds, motion }), '-filter_complex', audioFilter(), '-map', '[v]', '-map', '[a]',
         // Görüntü artık hareketli: stillimage ayarı yok; bit hızı kutunun 1080p'de rahat açtığı sınırın altında
         '-c:v', 'libx264', '-preset', 'ultrafast', '-profile:v', 'main', '-level', '4.0',
         '-pix_fmt', 'yuv420p', '-r', String(FPS), '-g', String(FPS * 2), '-keyint_min', String(FPS * 2), '-sc_threshold', '0',
         '-b:v', motion ? '4000k' : '2500k', '-maxrate', motion ? '5000k' : '3500k', '-bufsize', '8000k',
-        '-c:a', 'aac', '-b:a', '128k', '-ar', String(AUDIO_RATE), '-ac', '2',
+        '-c:a', 'aac', '-b:a', '64k', '-ar', String(AUDIO_RATE), '-ac', '2',
         '-f', 'hls', '-hls_time', '2', '-hls_list_size', '6', '-hls_flags', 'delete_segments+independent_segments',
         '-hls_segment_filename', 'seg_%05d.ts', 'live.m3u8'
     ];
@@ -301,7 +293,7 @@ class AmbientScreen {
      *   config: { get(k: string): any },
      *   info?: () => Promise<string[]>,            bilgi satırında sırayla gösterilecekler
      *   cityPhotos?: { get(city: string): Promise<Array<{ file: string, credit: string }>> }  şehrin fotoğrafları (internetten)
-     *   feeds?: import('./AmbientFeeds').AmbientFeeds  namaz vakitleri, piyasa, maçlar, radyonun çalan şarkısı
+     *   feeds?: import('./AmbientFeeds').AmbientFeeds  namaz vakitleri, piyasa, maçlar
      *   fetchJson?: (url: string) => Promise<any>,
      *   spawn?: typeof nodeSpawn, now?: () => number, logger?: object,
      *   latencySec?: number, idleMs?: number
@@ -317,7 +309,6 @@ class AmbientScreen {
         this.liveDir = this.dir('canli');
         this.state = null;       // { tvIp, startedAt, lastHit, url }
         this.weather = null;     // { city, temp, sky, hi, lo, at }
-        this.radio = null;       // { name, url } çalan radyo
         this.geo = null;         // { name, lat, lon, query }
         this.infoItems = [];
         this.infoIndex = 0;
@@ -337,8 +328,6 @@ class AmbientScreen {
             active: this.active,
             starting: !!this.starting,
             city: this.weather ? this.weather.city : null,
-            radio: this.active && this.radio ? this.radio.name : null,
-            song: this.active && this.radio ? (this.song || null) : null, // çalan şarkı / TRT'de program
             weather: this.weather ? { temp: this.weather.temp, sky: this.weather.sky } : null
         };
     }
@@ -491,10 +480,6 @@ class AmbientScreen {
         let prayer = '';
         if (feeds && this.geo && w && this.config.get('ambientPrayer') !== false) { try { prayer = await feeds.prayer(this.geo); } catch (e) { prayer = ''; } }
         this.writeText('prayer.txt', prayer);
-        let song = '';
-        if (feeds && this.radio) { try { song = await feeds.nowPlaying(this.radio.url); } catch (e) { song = ''; } }
-        this.song = song;
-        this.writeText('radio.txt', this.radio ? `Radyo: ${[this.radio.name, song].filter(Boolean).join('  ·  ')}` : '');
         if (rotate) {
             if (!this.infoItems.length || this.infoIndex >= this.infoItems.length) {
                 this.infoIndex = 0;
@@ -556,22 +541,10 @@ class AmbientScreen {
         const tzSec = -new Date(nowMs).getTimezoneOffset() * 60;
         const clockOffset = nowMs / 1000 + tzSec + this.latencySec;
         fs.writeFileSync(path.join(live, 'clock.txt'), clockText(clockOffset));
-        const r = this.config.get('ambientRadio');
-        this.radio = r && r.url ? { name: String(r.name || 'Radyo'), url: String(r.url) } : null;
         this.infoItems = []; this.infoIndex = 0;
         await this.refreshTexts();
 
-        let { proc, ready, err } = await this.spawnLive(live);
-        // (FFmpeg radyoyu açamayınca hemen kapanır: o zaman this.proc boşalmış olur)
-        if (!ready && this.radio && (this.proc === proc || this.proc === null)) {
-            // Radyo açılamadı (istasyon kapalı / adres değişmiş): sessiz devam
-            this.logger.warn('AMBIENT', `Radyo açılamadı (${this.radio.name}); boşta ekran sessiz açılıyor. ${err()}`);
-            this.stop('radio-failed', { silent: true });
-            await Promise.race([this.exited, new Promise(res => setTimeout(res, 5000))]);
-            this.radio = null;
-            this.writeText('radio.txt', '');
-            ({ proc, ready, err } = await this.spawnLive(live));
-        }
+        const { proc, ready, err } = await this.spawnLive(live);
         if (!ready || this.proc !== proc) {
             this.stop('failed', { silent: true });
             throw new Error(`Boşta ekran yayını hazırlanamadı${err() ? `: ${err()}` : ''}`);
@@ -580,7 +553,7 @@ class AmbientScreen {
         this.state = { tvIp, startedAt: this.now(), lastHit: this.now(), url };
         await this.tv.play(tvIp, url, 'SunGate');
         this.playback.start({ videoUrl: url, title: 'Boşta ekran', tvIp, seekable: false, duration: 0, ambient: true });
-        this.logger.success('AMBIENT', `🌙 Boşta ekran açıldı (${frames.length} kare, ${seconds} sn arayla${this.radio ? `, radyo: ${this.radio.name}` : ''})`);
+        this.logger.success('AMBIENT', `🌙 Boşta ekran açıldı (${frames.length} kare, ${seconds} sn arayla)`);
 
         clearInterval(this.timer);
         this.timer = setInterval(() => this.tick(), 10000);
@@ -590,7 +563,7 @@ class AmbientScreen {
 
     /** Canlı yayın FFmpeg'ini başlatır ve ilk parçaları bekler */
     async spawnLive(live) {
-        const proc = this.spawn('ffmpeg', liveArgs({ radio: this.radio && this.radio.url, seconds: this.seconds || 40 }), { cwd: live, windowsHide: true });
+        const proc = this.spawn('ffmpeg', liveArgs({ seconds: this.seconds || 40 }), { cwd: live, windowsHide: true });
         this.proc = proc;
         this.exited = new Promise(resolve => { proc.on('close', resolve); proc.on('error', resolve); });
         let err = '';

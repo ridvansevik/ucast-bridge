@@ -4,7 +4,6 @@
  *     "İftara" / "Sahura" diye yazılır.
  *   - Piyasa: dolar ve euro (TCMB günlük kurlar), gram altın (gold-api.com ons fiyatı × dolar kuru).
  *   - Takım: son maç sonucu ve sıradaki maç (TheSportsDB, herkese açık deneme anahtarı).
- *   - Radyo: istasyon arama (radio-browser.info) ve çalan şarkının adı (yayının ICY bilgisi).
  *
  * Her biri kendi süresinde önbelleğe alınır; internet yoksa boş döner, hata fırlatmaz.
  */
@@ -135,19 +134,12 @@ function matchLines(last, next, now = new Date()) {
     return out;
 }
 
-/** ICY bilgisinden şarkı adı: "StreamTitle='Sezen Aksu - Gülümse';" → "Sezen Aksu - Gülümse" */
-function parseStreamTitle(meta) {
-    const m = /StreamTitle='([\s\S]*?)';/.exec(String(meta || ''));
-    const t = m ? m[1].trim() : '';
-    return /^[-\s]*$/.test(t) ? '' : t.slice(0, 90);
-}
-
 class AmbientFeeds {
     /**
-     * @param {{ fetchJson?: Function, fetchText?: Function, icyTitle?: Function, now?: () => number, logger?: object }} [deps]
+     * @param {{ fetchJson?: Function, fetchText?: Function, now?: () => number, logger?: object }} [deps]
      */
     constructor(deps = {}) {
-        Object.assign(this, { fetchJson: defaultFetchJson, fetchText: defaultFetchText, icyTitle: defaultIcyTitle, now: Date.now, logger: console }, deps);
+        Object.assign(this, { fetchJson: defaultFetchJson, fetchText: defaultFetchText, now: Date.now, logger: console }, deps);
         this.cache = new Map(); // anahtar → { at, value }
     }
 
@@ -245,87 +237,6 @@ class AmbientFeeds {
         if (team) out.push(...await this.team(team));
         return out;
     }
-
-    /**
-     * Radyo istasyonu arama. Boş aramada Türkiye'nin en çok dinlenenleri.
-     * @returns {Promise<Array<{ name, url, codec, bitrate }>>}
-     */
-    async radioSearch(q = '') {
-        q = String(q || '').trim().slice(0, 60);
-        const params = new URLSearchParams({ hidebroken: 'true', order: 'clickcount', reverse: 'true', limit: '40' });
-        if (q) params.set('name', q); else params.set('countrycode', 'TR');
-        let lastErr;
-        for (const host of ['de1', 'fi1', 'at1']) {
-            try {
-                const list = await this.fetchJson(`https://${host}.api.radio-browser.info/json/stations/search?${params}`);
-                const seen = new Set();
-                return (Array.isArray(list) ? list : []).map(s => ({
-                    name: String(s.name || '').trim().slice(0, 80), url: String(s.url_resolved || s.url || ''),
-                    codec: s.codec || '', bitrate: Number(s.bitrate) || 0
-                })).filter(s => s.name && /^https?:\/\//i.test(s.url) && s.url.length <= 500 && !seen.has(s.name.toLowerCase()) && seen.add(s.name.toLowerCase())).slice(0, 30);
-            } catch (e) { lastErr = e; }
-        }
-        throw lastErr || new Error('radyo listesi alınamadı');
-    }
-
-    /**
-     * Çalan şarkı (1 dk'da bir sorulur). Yayın şarkı adı vermiyorsa (TRT gibi HLS yayınları) ve istasyon
-     * TRT'ninse o saatteki program yazılır: "Karadeniz'den (15:00–16:00)". Hiçbiri yoksa boş.
-     */
-    nowPlaying(url) {
-        if (!url) return Promise.resolve('');
-        return this.cached(`sarki|${url}`, MIN, async () => {
-            const title = await this.icyTitle(url).catch(() => '');
-            if (title) return title;
-            return isTrt(url) ? this.trtProgram(url) : '';
-        }, '');
-    }
-
-    /** TRT Dinle'deki kanallar: [{ title, path, url }] (günde bir) */
-    trtChannels() {
-        return this.cached('trtkanallar', 24 * 60 * MIN, async () => {
-            const j = await this.fetchJson(`${TRT_API}/channel/trt-turku-turk-halk-muzigi`);
-            const list = [j, ...((j && j.otherChannels) || [])]
-                .filter(c => c && c.path && c.audio && c.audio.url)
-                .map(c => ({ title: c.title, path: c.path, url: c.audio.url }));
-            if (!list.length) throw new Error('TRT kanal listesi boş');
-            return list;
-        }, []);
-    }
-
-    /** TRT istasyonunun şu anki programı (yayın akışından) */
-    async trtProgram(url) {
-        const ch = matchTrtChannel(url, await this.trtChannels());
-        if (!ch) return '';
-        const detail = await this.cached(`trtakis|${ch.path}`, 30 * MIN, () => this.fetchJson(`${TRT_API}${encodeURI(ch.path)}`), null);
-        return currentProgram(detail, new Date(this.now()));
-    }
-}
-
-const TRT_API = 'https://www.trtdinle.com/api/detail?path=';
-const isTrt = (url) => { try { return /(^|\.)trt\.com\.tr$|^trt\.radyotvonline\.net$/i.test(new URL(url).hostname); } catch (e) { return false; } };
-
-/**
- * Radyo adresine karşılık gelen TRT kanalı. Adresler birebir aynı olmayabilir (radyo listesindeki
- * "master_128.m3u8", TRT'ninki "master.m3u8"): önce sunucu adı; aynı sunucuyu paylaşanlarda (Radyo 1,
- * TRT FM, Radyo Haber) yolun kendisi: "trt_fm.aac" ↔ "trtfm".
- */
-function matchTrtChannel(url, channels) {
-    let u;
-    try { u = new URL(url); } catch (e) { return null; }
-    const key = (x) => x.pathname.toLowerCase().replace(/\.[a-z0-9]+$/, '').replace(/[^a-z0-9/]/g, '');
-    const same = (channels || []).filter(c => { try { return new URL(c.url).hostname === u.hostname; } catch (e) { return false; } });
-    if (same.length === 1) return same[0];
-    return same.find(c => key(new URL(c.url)) === key(u)) || null;
-}
-
-/** Yayın akışında şu anki program: "Karadeniz'den (15:00–16:00)" */
-function currentProgram(detail, now = new Date()) {
-    const all = ((detail && detail.epg) || []).flatMap(d => (d && d.epg) || []);
-    const cur = all.find(p => new Date(p.startTime) <= now && now < new Date(p.endTime));
-    if (!cur || !cur.name) return '';
-    const s = new Date(cur.startTime), e = new Date(cur.endTime);
-    return `${String(cur.name).trim().slice(0, 70)} (${hm(s)}–${hm(e)})`;
 }
 
 function defaultFetchJson(url) {
@@ -337,30 +248,4 @@ function defaultFetchText(url) {
         .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.text(); });
 }
 
-/** Yayından ilk ICY bilgi bloğunu okur (en fazla ~64 KB), sonra bağlantıyı kapatır */
-async function defaultIcyTitle(url) {
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 8000);
-    try {
-        const r = await fetch(url, { signal: ctl.signal, headers: { 'User-Agent': UA, 'Icy-MetaData': '1' } });
-        const metaint = Number(r.headers.get('icy-metaint'));
-        if (!r.ok || !(metaint > 0 && metaint <= 65536) || !r.body) return '';
-        const chunks = [];
-        let total = 0;
-        for await (const c of r.body) {
-            chunks.push(Buffer.from(c)); total += c.length;
-            if (total > metaint) {
-                const buf = Buffer.concat(chunks);
-                const len = buf[metaint] * 16;
-                if (total >= metaint + 1 + len) return len ? parseStreamTitle(buf.slice(metaint + 1, metaint + 1 + len).toString('utf8')) : '';
-            }
-            if (total > metaint + 4200) break;
-        }
-        return '';
-    } finally {
-        clearTimeout(timer);
-        ctl.abort();
-    }
-}
-
-module.exports = { AmbientFeeds, prayerLine, duration, parseTcmb, marketLine, matchLines, parseStreamTitle, eventTime, matchTrtChannel, currentProgram, isTrt, wallClock };
+module.exports = { AmbientFeeds, prayerLine, duration, parseTcmb, marketLine, matchLines, eventTime, wallClock };

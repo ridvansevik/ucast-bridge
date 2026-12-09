@@ -46,7 +46,6 @@ class ConfigManager {
         ambientAuto: false,      // bilgisayardaki film bitince boşta ekran kendiliğinden açılsın
         ambientCityPhotos: true, // şehrin fotoğrafları internetten (Wikimedia Commons) getirilsin
         ambientSeconds: 40,      // her fotoğraf kaç saniye kalsın
-        ambientRadio: null,      // { name, url }: boşta ekranda çalan internet radyosu (null = sessiz)
         ambientPrayer: true,     // sıradaki namaz vaktine geri sayım (Ramazan'da iftar / sahur)
         ambientMarket: true,     // dolar, euro, gram altın
         ambientTeam: '',         // takımın son ve sıradaki maçı ('' = gösterilmez)
@@ -103,7 +102,7 @@ class ConfigManager {
         const VALID_KEYS = ['serverPort', 'defaultTvIp', 'defaultQuality', 'defaultEncoder', 'defaultMode', 'useFfmpeg', 'normalizeAudio', 'liveFruc', 'autoUpdateYtdlp', 'recordMaxGb', 'autoNextEpisode', 'youtubeCast',
             'localMode', 'localQuality', 'preferAudio', 'autoSubtitle', 'autoResume', 'autoSkipIntro', 'sponsorBlock', 'youtubeSubtitles', 'tvProfile', 'tmdbKey', 'libraryFolders',
             'osKey', 'osUser', 'osPass', 'subtitleLang', 'subtitleAutoFind', 'epgUrl', 'ambientCity', 'ambientAuto', 'ambientSeconds', 'ambientCityPhotos',
-            'ambientRadio', 'ambientPrayer', 'ambientMarket', 'ambientTeam', 'liveFollowPrefer', 'liveFollowBlock'];
+            'ambientPrayer', 'ambientMarket', 'ambientTeam', 'liveFollowPrefer', 'liveFollowBlock'];
         
         for (const [key, value] of Object.entries(newConfig)) {
             if (!VALID_KEYS.includes(key)) continue; // Bilinmeyen anahtarları yok say
@@ -156,15 +155,6 @@ class ConfigManager {
             if (key === 'ambientSeconds') {
                 finalValue = Math.round(Number(value));
                 if (!(finalValue >= 10 && finalValue <= 600)) throw new Error('Fotoğraf süresi 10 ile 600 saniye arasında olmalı.');
-            }
-            if (key === 'ambientRadio') {
-                if (!value || !value.url) finalValue = null;
-                else {
-                    const name = String(value.name || '').trim().slice(0, 100) || 'Radyo';
-                    const url = String(value.url).trim();
-                    if (!/^https?:\/\/\S+$/i.test(url) || url.length > 500 || /[\r\n<>]/.test(name)) throw new Error('Radyo adresi geçersiz.');
-                    finalValue = { name, url };
-                }
             }
             if (key === 'ambientTeam') {
                 finalValue = String(value || '').trim();
