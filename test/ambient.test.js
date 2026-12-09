@@ -8,7 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { EventEmitter } = require('events');
-const { AmbientScreen, dateLine, skyText, weatherIcon, upcomingPrecip, weatherDetails, concatList, liveFilter, audioFilter, liveArgs, clockText, findFonts, composeArgs } = require('../src/AmbientScreen');
+const { AmbientScreen, dateLine, skyText, weatherIcon, upcomingPrecip, weatherDetails, concatList, liveFilter, audioFilter, liveArgs, clockText, findFonts, composeArgs, kenBurns, photoSeconds, FPS } = require('../src/AmbientScreen');
 const { PlaybackService } = require('../src/services/PlaybackService');
 
 test('tarih ve hava durumu Türkçe', () => {
@@ -46,6 +46,68 @@ test('canlı yayın: gerçek zamanlı, yazılar göreli dosyalardan, saat FFmpeg
     assert.strictEqual(a[a.length - 1], 'live.m3u8');
     assert.strictEqual(clockText(1000.4), '%{pts:gmtime:1000:%H\\:%M}');
     assert.ok(composeArgs('in.jpg', 'out.jpg').includes('out.jpg'));
+});
+
+test('kutunun oynattığı biçim: 25 kare/sn (15 kare kutuda radyoyu 2–3 kat hızlı çaldırıyordu), 48 kHz ses', () => {
+    assert.strictEqual(FPS, 25);
+    for (const a of [liveArgs(), liveArgs({ radio: 'http://radyo.example/yayin' })]) {
+        assert.strictEqual(a[a.indexOf('-r') + 1], '25');
+        assert.strictEqual(a[a.indexOf('-g') + 1], '50', 'her 2 sn anahtar kare (HLS parçası başı)');
+        assert.strictEqual(a[a.indexOf('-ar') + 1], '48000');
+        assert.ok(!a.includes('stillimage'), 'görüntü artık hareketli');
+    }
+    assert.match(audioFilter({ radio: true }), /aresample=48000/);
+    assert.match(audioFilter(), /anullsrc=r=48000/);
+});
+
+test('Ken Burns ve yumuşak geçiş: kareler 2 sn arayla, zoompan; hareket kapatılabilir', () => {
+    const f = liveFilter({ seconds: 40 });
+    assert.match(f, /^\[0:v\]fps=1\/2,framerate=fps=25:/);
+    assert.match(f, /zoompan=z='[^']+':x='[^']+':y='ih-ih\/zoom':d=1:s=1920x1080:fps=25,realtime/);
+    assert.ok(!liveFilter({ motion: false }).includes('zoompan'));
+    assert.ok(liveArgs({ seconds: 60 }).join(' ').includes('/60)'), 'süre ifadeye geçer');
+    // Virgül filtre zincirini bölerdi: ifadelerde olmamalı
+    const kb = kenBurns(40);
+    for (const e of [kb.z, kb.x, kb.y]) assert.ok(!e.includes(','), e);
+});
+
+/** zoompan ifadesini JS'te hesaplar (on: çıktı karesi) */
+function evalExpr(expr, vars) {
+    const js = expr.replace(/PI/g, 'Math.PI').replace(/\b(cos|sin)\(/g, 'Math.$1(');
+    return Function(...Object.keys(vars), `return ${js};`)(...Object.values(vars));
+}
+
+test('Ken Burns: yakınlık %0–8 arasında, sıçramasız; tepeler geçişlerin ortasında; künye (alt kenar) kırpılmaz', () => {
+    const S = 40, kb = kenBurns(S), iw = 1920, ih = 1080;
+    let prev = null, maxStep = 0, maxX = 0;
+    const zAt = (on) => evalExpr(kb.z, { on });
+    for (let on = 0; on < S * FPS * 6; on++) {
+        const z = zAt(on);
+        assert.ok(z >= 1 - 1e-9 && z <= 1.08 + 1e-9, `z=${z}`);
+        if (prev !== null) maxStep = Math.max(maxStep, Math.abs(z - prev));
+        prev = z;
+        const x = evalExpr(kb.x, { iw, zoom: z, on });
+        assert.ok(x >= 0 && x <= iw - iw / z + 1e-9, `x=${x}`);
+        maxX = Math.max(maxX, x);
+        assert.strictEqual(evalExpr(kb.y, { ih, zoom: z }) + ih / z, ih, 'alt kenar sabit');
+    }
+    assert.ok(maxStep < 0.0005, `kare başına en fazla ${maxStep}`);
+    assert.ok(maxX > 50, 'yatay kayma da var');
+    // Geçiş (2 sn) k*S-2 … k*S arası; ortası k*S-1: hareket orada tepe yapar (hız ~0)
+    for (const k of [1, 2, 3]) {
+        const mid = (k * S - 1) * FPS;
+        assert.ok(Math.abs(zAt(mid + 1) - zAt(mid - 1)) < 1e-5, `geçiş ${k}`);
+    }
+    assert.ok(zAt((S - 1) * FPS) > 1.079 && zAt((2 * S - 1) * FPS) < 1.001, 'bir fotoğraf yakınlaşır, sonraki uzaklaşır');
+});
+
+test('fotoğraf süresi: 10–600 sn, çift sayı (geçişler 2 sn), varsayılan 40', () => {
+    assert.strictEqual(photoSeconds(undefined), 40);
+    assert.strictEqual(photoSeconds('x'), 40);
+    assert.strictEqual(photoSeconds(41), 42);
+    assert.strictEqual(photoSeconds(30), 30);
+    assert.strictEqual(photoSeconds(3), 10);
+    assert.strictEqual(photoSeconds(5000), 600);
 });
 
 test('yazı tipi: Windows\'ta Segoe UI, yoksa Arial; hiçbiri yoksa null', () => {
@@ -172,6 +234,16 @@ test('fotoğraflar bir kez hazırlanır (önbellek); hava durumu alınamazsa bo�
     advance(1000);
     await amb.start('192.168.1.52');
     assert.strictEqual(calls.filter(c => !isLive(c)).length, 2, 'ikinci açılışta yeniden hazırlanmaz');
+    // Kullanılmayan eski kare (silinmiş fotoğraf / eski hazırlama biçimi) silinir; kullanılanlar kalır
+    const framesDir = path.dirname(fs.readFileSync(path.join(amb.liveDir, 'list.txt'), 'utf8').match(/file '([^']+)'/)[1]);
+    fs.writeFileSync(path.join(framesDir, '0123456789abcdef.jpg'), 'eski');
+    fs.writeFileSync(path.join(framesDir, '0123456789abcdef.txt'), 'eski künye');
+    advance(1000);
+    await amb.start('192.168.1.52');
+    assert.ok(!fs.existsSync(path.join(framesDir, '0123456789abcdef.jpg')));
+    assert.ok(!fs.existsSync(path.join(framesDir, '0123456789abcdef.txt')));
+    assert.strictEqual(fs.readdirSync(framesDir).filter(n => /^[0-9a-f]{16}\.jpg$/.test(n)).length, 2);
+    assert.strictEqual(calls.filter(c => !isLive(c)).length, 2);
 });
 
 test('açıkken yeniden başlatılınca eski FFmpeg kapanması beklenir; yeni klasör kullanılır, eskisi silinir', async (t) => {

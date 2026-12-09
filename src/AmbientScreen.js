@@ -24,10 +24,19 @@ const { spawn: nodeSpawn } = require('child_process');
 const { killTree } = require('./TranscodeEngine');
 
 const W = 1920, H = 1080;
-// Ekran neredeyse durgun: 15 kare/sn ve hızlı kodlama yeterli (1080p25'e göre işlemci yükü yarıdan az)
-const FPS = 15;
+// 25 kare/sn: kutunun kesin açtığı biçim (cihaz testinin kontrolü 1080p25). Eskiden 15 kareydi; kutu bu
+// standart dışı hızı kendi çıkış hızında (1080p30 / 720p50) oynatıp radyoyu 2–3 kat hızlı çalıyor, önbelleği
+// boşalınca geri sarıp tekrar ediyordu. Sunucunun ürettiği yayın doğruydu (ses süresi = görüntü süresi).
+const FPS = 25;
+// Ses: diğer bütün yayınlar gibi 48 kHz
+const AUDIO_RATE = 48000;
+// Fotoğraflar arası yumuşak geçiş (sn) ve yavaş yakınlaştırmanın genliği (%8)
+const FADE = 2;
+const ZOOM = 0.08;
 // Ekran yazısı dosyalarının sabit boyu (bkz. writeText): en uzun yazı 160 karakter, Türkçe harfler 2 bayt
 const TEXT_BYTES = 512;
+// Kare hazırlama biçimi değişince eski önbellek kullanılmasın (2: 16:9'a yakın fotoğraflar ekranı doldurur)
+const COMPOSE_VERSION = 2;
 
 const DAYS = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
 const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
@@ -150,13 +159,18 @@ function findFonts(exists = fs.existsSync, platform = process.platform) {
  *   ortada küçük yazılır. Çalışma klasörüne göre göreli ad; yanında f_regular.ttf olmalı.
  */
 function composeArgs(input, output, creditFile = null) {
+    // 16:9'a yakın fotoğraflar (3:2 … 2,2:1) ekranı doldurur (kenarlardan en fazla %16 kırpılır); 4:3 gibi
+    // daha dar ya da panorama gibi daha geniş olanlar bulanık dolgu üstünde bütün görünür.
+    const fill = 'between(a\\,1.45\\,2.2)';
+    const fw = `trunc(if(${fill}\\,max(${W}\\,${H}*a)\\,min(${W}\\,${H}*a))/2)*2`;
+    const fh = `trunc(if(${fill}\\,max(${H}\\,${W}/a)\\,min(${H}\\,${W}/a))/2)*2`;
     const credit = creditFile
         ? `,drawtext=fontfile=f_regular.ttf:textfile=${creditFile}:expansion=none:fontsize=22:fontcolor=white@0.6:x=(w-tw)/2:y=h-44:shadowcolor=black@0.5:shadowx=0:shadowy=2`
         : '';
     const graph = [
         `[0:v]split[a][b]`,
         `[a]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},gblur=sigma=40,eq=brightness=-0.10:saturation=1.15[bg]`,
-        `[b]scale=${W}:${H}:force_original_aspect_ratio=decrease[fg]`,
+        `[b]scale=w=${fw}:h=${fh},crop=w=min(iw\\,${W}):h=min(ih\\,${H})[fg]`,
         `[bg][fg]overlay=(W-w)/2:(H-h)/2,format=rgba[c]`,
         `color=c=black:s=${W}x600:d=1,format=rgba,geq=r=0:g=0:b=0:a='215*(Y/H)*(Y/H)'[bot]`,
         `color=c=black:s=${W}x220:d=1,format=rgba,geq=r=0:g=0:b=0:a='120*(1-Y/H)*(1-Y/H)'[top]`,
@@ -184,18 +198,38 @@ function concatList(frames, seconds) {
 }
 
 /**
+ * Fotoğrafların yavaş yakınlaşıp uzaklaşması ve kayması (Ken Burns): FFmpeg zoompan ifadeleri.
+ * Hareket fotoğrafa değil zamana bağlıdır: yakınlık bir kosinüs dalgası (bir fotoğraf yakınlaşır, sonraki
+ * uzaklaşır), yatay kayma ondan farklı periyotta bir sinüs. Böylece geçişte iki fotoğraf aynı hareketle
+ * örtüşür, hiçbir anda sıçrama olmaz; dalganın tepeleri geçişlerin ortasına denk gelir (hareket orada en
+ * yavaş). Alt kenar sabit kalır: fotoğrafın künyesi (en altta) kırpılmaz.
+ * @param {number} seconds  bir fotoğrafın ekranda kaldığı süre
+ */
+function kenBurns(seconds) {
+    const t = `(on/${FPS})`;
+    const z = `(1+${ZOOM}*(1-cos(PI*(${t}+${FADE / 2})/${seconds}))/2)`;
+    const fx = `(0.5+0.45*sin(2*PI*${t}/${Math.round(seconds * 2.3)}))`;
+    return { z, x: `(iw-iw/zoom)*${fx}`, y: 'ih-ih/zoom' };
+}
+
+/**
  * Canlı yayının filtre zinciri. Çalışma klasöründe (cwd) çağrılır: yazı tipleri ve metin dosyaları
  * kısa göreli adlarla verilir (Windows sürücü harfindeki ":" kaçış gerektirmesin).
  */
-function liveFilter() {
+function liveFilter({ seconds = 40, motion = true } = {}) {
     const t = (o) => 'drawtext=' + Object.entries(o).map(([k, v]) => `${k}=${v}`).join(':');
     const shadow = { shadowcolor: 'black@0.45', shadowx: 0, shadowy: 3 };
+    const kb = kenBurns(seconds);
     return [
         // Yazılarda % gibi işaretler olduğu gibi çıksın ("Yağış %80"): sadece saat FFmpeg ifadesi kullanır
-        // Kareler 1 sn'de bir; aralarda 15 kare/sn yumuşak geçiş (değişmeyen karede görüntü sabit kalır)
+        // Kareler FADE (2) sn'de bir; aralar 25 kare/sn ile doldurulur: fotoğraf değişirken 2 sn yumuşak geçiş,
+        // değişmezken aynı kare. Sonra Ken Burns: her kare 1080p'de yeniden ölçeklenir (zoompan). Ölçüm: bütün
+        // yayın ~0,7 işlemci çekirdeği (15 kare durgun ekran ~0,3); 4K'ya büyütüp kaydırmak 2 kat daha pahalıydı.
         // realtime: kareler gerçek zamanda üretilsin (yoksa FFmpeg yayını saniyede onlarca saniye hızla
         // üretir; saat ileri kayar, TV'nin listesi kaçar). -re resim listesinde işe yaramıyor.
-        `[0:v]fps=1,framerate=fps=${FPS}:interp_start=0:interp_end=255:scene=100,realtime,format=yuv420p`,
+        `[0:v]fps=1/${FADE},framerate=fps=${FPS}:interp_start=0:interp_end=255:scene=100`
+            + (motion ? `,zoompan=z='${kb.z}':x='${kb.x}':y='${kb.y}':d=1:s=${W}x${H}:fps=${FPS}` : '')
+            + ',realtime,format=yuv420p',
         t({ fontfile: 'f_light.ttf', textfile: 'clock.txt', expansion: 'normal', fontsize: 250, fontcolor: 'white', x: 104, y: 'h-440', ...shadow }),
         t({ fontfile: 'f_regular.ttf', textfile: 'date.txt', reload: FPS, expansion: 'none', fontsize: 56, fontcolor: 'white@0.9', x: 116, y: 'h-160', ...shadow }),
         // Sağ sütun: simge, sıcaklık, hava (büyük: "Yağmurlu"), ayrıntı (şehir · hissedilen · en yüksek/düşük · yağış)
@@ -217,27 +251,38 @@ function liveFilter() {
  */
 function audioFilter({ radio = false } = {}) {
     return radio
-        ? '[1:a]aresample=44100,asetpts=N/SR/TB,aformat=sample_fmts=fltp:channel_layouts=stereo[r];anullsrc=r=44100:cl=stereo[s];[s][r]amix=inputs=2:duration=first:normalize=0,arealtime[a]'
-        : 'anullsrc=r=44100:cl=stereo,arealtime[a]';
+        ? `[1:a]aresample=${AUDIO_RATE},asetpts=N/SR/TB,aformat=sample_fmts=fltp:channel_layouts=stereo[r];anullsrc=r=${AUDIO_RATE}:cl=stereo[s];[s][r]amix=inputs=2:duration=first:normalize=0,arealtime[a]`
+        : `anullsrc=r=${AUDIO_RATE}:cl=stereo,arealtime[a]`;
 }
 
 /**
  * Canlı yayın argümanları (çalışma klasöründe: list.txt, metin dosyaları, yazı tipleri)
- * @param {{ radio?: string }} [o]  radyo yayınının adresi (sesi bu olur)
+ * @param {{ radio?: string, seconds?: number, motion?: boolean }} [o]  radyo yayınının adresi (sesi bu olur),
+ *   bir fotoğrafın süresi, Ken Burns hareketi
  */
-function liveArgs({ radio = null } = {}) {
+function liveArgs({ radio = null, seconds = 40, motion = true } = {}) {
     const radioIn = radio ? ['-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_on_network_error', '1', '-reconnect_delay_max', '10',
         '-thread_queue_size', '1024', '-i', radio] : [];
     return ['-hide_banner', '-v', 'error', '-nostdin',
         '-stream_loop', '-1', '-f', 'concat', '-safe', '0', '-i', 'list.txt', ...radioIn,
-        '-filter_complex', liveFilter(), '-filter_complex', audioFilter({ radio: !!radio }), '-map', '[v]', '-map', '[a]',
-        '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'stillimage', '-profile:v', 'main', '-level', '4.0',
+        '-filter_complex', liveFilter({ seconds, motion }), '-filter_complex', audioFilter({ radio: !!radio }), '-map', '[v]', '-map', '[a]',
+        // Görüntü artık hareketli: stillimage ayarı yok; bit hızı kutunun 1080p'de rahat açtığı sınırın altında
+        '-c:v', 'libx264', '-preset', 'ultrafast', '-profile:v', 'main', '-level', '4.0',
         '-pix_fmt', 'yuv420p', '-r', String(FPS), '-g', String(FPS * 2), '-keyint_min', String(FPS * 2), '-sc_threshold', '0',
-        '-b:v', '2500k', '-maxrate', '3500k', '-bufsize', '7000k',
-        '-c:a', 'aac', '-b:a', '64k', '-ar', '44100', '-ac', '2',
+        '-b:v', motion ? '4000k' : '2500k', '-maxrate', motion ? '5000k' : '3500k', '-bufsize', '8000k',
+        '-c:a', 'aac', '-b:a', '128k', '-ar', String(AUDIO_RATE), '-ac', '2',
         '-f', 'hls', '-hls_time', '2', '-hls_list_size', '6', '-hls_flags', 'delete_segments+independent_segments',
         '-hls_segment_filename', 'seg_%05d.ts', 'live.m3u8'
     ];
+}
+
+/**
+ * Bir fotoğrafın ekranda kalma süresi (sn): 10–600, çift sayı (kareler FADE = 2 sn'de bir okunur;
+ * tek sayıda geçişler kayardı). Varsayılan 40.
+ */
+function photoSeconds(v) {
+    const s = Math.max(10, Math.min(600, Math.round(Number(v)) || 40));
+    return Math.round(s / FADE) * FADE;
 }
 
 /** Saat yazısı: FFmpeg zamanı + başlangıç anının yerel saati (gmtime: FFmpeg'in saat dilimine güvenilmez) */
@@ -322,7 +367,7 @@ class AmbientScreen {
         for (const { file: p, credit } of await this.sources()) {
             let st;
             try { st = fs.statSync(p); } catch (e) { continue; }
-            const key = crypto.createHash('md5').update(`${p}|${st.size}|${st.mtimeMs}|${credit || ''}`).digest('hex').slice(0, 16);
+            const key = crypto.createHash('md5').update(`${COMPOSE_VERSION}|${p}|${st.size}|${st.mtimeMs}|${credit || ''}`).digest('hex').slice(0, 16);
             const f = path.join(framesDir, `${key}.jpg`);
             if (!fs.existsSync(f)) {
                 let creditFile = null;
@@ -334,7 +379,17 @@ class AmbientScreen {
             }
             out.push(f);
         }
-        if (out.length) return out;
+        if (out.length) {
+            // Artık kullanılmayan kareler (silinen fotoğraf, eski hazırlama biçimi) birikmesin
+            const used = new Set(out.map(f => path.basename(f, '.jpg')));
+            try {
+                for (const n of fs.readdirSync(framesDir)) {
+                    const m = /^([0-9a-f]{16})\.(jpg|txt)$/.exec(n);
+                    if (m && !used.has(m[1])) { try { fs.unlinkSync(path.join(framesDir, n)); } catch (e) { /* kullanımda */ } }
+                }
+            } catch (e) { /* klasör okunamadı */ }
+            return out;
+        }
         for (let i = 0; i < GRADIENTS.length; i++) {
             const raw = path.join(framesDir, `renk_${i}_ham.jpg`), f = path.join(framesDir, `renk_${i}.jpg`);
             if (!fs.existsSync(f)) {
@@ -492,7 +547,8 @@ class AmbientScreen {
         if (!frames.length) throw new Error('Ekran kareleri hazırlanamadı (FFmpeg çalışıyor mu?).');
         // Fotoğraflar karışık sırayla
         for (let i = frames.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [frames[i], frames[j]] = [frames[j], frames[i]]; }
-        const seconds = Math.max(10, Math.min(600, Math.round(Number(this.config.get('ambientSeconds')) || 40)));
+        const seconds = photoSeconds(this.config.get('ambientSeconds'));
+        this.seconds = seconds;
         fs.writeFileSync(path.join(live, 'list.txt'), concatList(frames, seconds));
 
         // Saat: FFmpeg'in 0. saniyesi = şimdi (yerel saat) + TV'nin geriden oynatma payı
@@ -534,7 +590,7 @@ class AmbientScreen {
 
     /** Canlı yayın FFmpeg'ini başlatır ve ilk parçaları bekler */
     async spawnLive(live) {
-        const proc = this.spawn('ffmpeg', liveArgs({ radio: this.radio && this.radio.url }), { cwd: live, windowsHide: true });
+        const proc = this.spawn('ffmpeg', liveArgs({ radio: this.radio && this.radio.url, seconds: this.seconds || 40 }), { cwd: live, windowsHide: true });
         this.proc = proc;
         this.exited = new Promise(resolve => { proc.on('close', resolve); proc.on('error', resolve); });
         let err = '';
@@ -623,4 +679,4 @@ function defaultFetchJson(url) {
         .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); });
 }
 
-module.exports = { AmbientScreen, dateLine, skyText, precipKind, weatherIcon, upcomingPrecip, weatherDetails, findFonts, composeArgs, gradientArgs, concatList, liveFilter, audioFilter, liveArgs, clockText };
+module.exports = { AmbientScreen, dateLine, skyText, precipKind, weatherIcon, upcomingPrecip, weatherDetails, findFonts, composeArgs, gradientArgs, concatList, liveFilter, audioFilter, liveArgs, clockText, kenBurns, photoSeconds, FPS };
