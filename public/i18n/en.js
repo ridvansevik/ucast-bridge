@@ -1994,6 +1994,9 @@
   "Maçlarda ara kare": "In-between frames for matches",
   "Hazır: maç yayınları sesinden tanınır; 25/30 kare ekran kartıyla 50/60 kareye çıkarılır.": "Ready: matches are recognised by their sound; the graphics card raises 25/30 fps to 50/60 fps.",
   "Kullanılamıyor: ara kare eklemek için vendor/ffmpeg klasöründe FFmpeg 9.1 (full build) gerekir.": "Unavailable: adding in-between frames needs FFmpeg 9.1 (full build) in the vendor/ffmpeg folder.",
+    "Oynatma listesindeki {0} video sıraya eklendi; şarkı / video bitince sıradaki açılacak.": "Added {0} videos from the playlist to the queue; the next one plays when this song / video ends.",
+    "Oynatma listesinden kalan {0} video sıradan çıkarıldı (başka bir şey açıldı).": "Removed the {0} remaining playlist videos from the queue (something else was opened).",
+    "YouTube oynatma listesi okunamadı (yalnız bu video çalacak): {0}": "Could not read the YouTube playlist (only this video will play): {0}",
 };
   if (typeof module === 'object' && module.exports) module.exports = EN;
   else root.SUNGATE_I18N_EN = EN;

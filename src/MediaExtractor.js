@@ -122,6 +122,22 @@ class MediaExtractor {
         return items;
     }
 
+    /**
+     * YouTube oynatma listesinin / Mix'in videoları (indirmeden, yalnız liste: --flat-playlist).
+     * @param {string} url  watch?v=…&list=… (Mix'te sıra o videodan başlar) ya da playlist?list=…
+     * @param {{ limit?: number }} [opts]
+     * @returns {Promise<Array<{ id: string, title: string }>>}
+     */
+    async playlist(url, { limit = 50 } = {}) {
+        const { stdout } = await execFileAsync(this.ytDlpPath,
+            ['--flat-playlist', '--yes-playlist', '-J', '--playlist-end', String(limit), '--no-warnings', ...this.cookieArgs(), url],
+            { encoding: 'utf-8', timeout: 60000, windowsHide: true, maxBuffer: 50 * 1024 * 1024 });
+        const j = JSON.parse(stdout);
+        return (Array.isArray(j.entries) ? j.entries : [])
+            .filter(e => e && /^[A-Za-z0-9_-]{11}$/.test(e.id))
+            .map(e => ({ id: e.id, title: String(e.title || '').trim() }));
+    }
+
     static _searchCache = new Map();
     static _infoCache = new Map();
 

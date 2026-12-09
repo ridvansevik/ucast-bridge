@@ -9,6 +9,10 @@
  *   playNext(id)  sıradakini (ya da seçileni) hemen açar
  *   cancel()      geri sayımı iptal eder (sıra olduğu gibi kalır)
  *
+ * YouTube oynatma listesi / Mix linki açılınca listenin kalanı sıraya eklenir (setPlaylist; kayıtlarda
+ * from: liste kimliği). Bunlar arasında geri sayım kısadır (listCountdownMs); sıradan değil de elle
+ * başka bir şey açılınca listeden gelenler sıradan çıkar (dropPlaylist).
+ *
  * Sırada video varsa klasördeki "otomatik sonraki bölüm" yerine sıra kullanılır (AutoNextService
  * buna bakar). Video sonu belli değilse (canlı yayın, süresi bilinmeyen) kendiliğinden geçilmez;
  * panelden "Sıradakini aç" ile geçilir.
@@ -43,13 +47,13 @@ class QueueService {
      *   sleepUntilEnd?: () => boolean,           "bu bölüm bitince kapat" seçiliyse geçilmez
      *   titleOf?: (url: string) => (Promise<string>|null),  linkin gerçek adı (YouTube…; bilinmiyorsa null)
      *   now?: () => number, timers?: { setInterval: Function, clearInterval: Function },
-     *   countdownMs?: number, logger?: object
+     *   countdownMs?: number, listCountdownMs?: number, logger?: object
      * }} deps
      */
     constructor(deps) {
         Object.assign(this, {
             file: null, exists: (p) => fs.existsSync(p), sleepUntilEnd: () => false, titleOf: () => null,
-            now: () => Date.now(), timers: { setInterval, clearInterval }, countdownMs: 20000, logger: console,
+            now: () => Date.now(), timers: { setInterval, clearInterval }, countdownMs: 20000, listCountdownMs: 5000, logger: console,
             ...deps
         });
         this.items = [];
@@ -69,7 +73,10 @@ class QueueService {
             const data = JSON.parse(fs.readFileSync(this.file, 'utf8'));
             this.items = (Array.isArray(data.items) ? data.items : [])
                 .filter(x => x && typeof x.videoUrl === 'string' && x.id)
-                .map(x => ({ id: String(x.id), videoUrl: x.videoUrl, title: String(x.title || titleFor(x.videoUrl)), addedAt: Number(x.addedAt) || 0 }))
+                .map(x => ({
+                    id: String(x.id), videoUrl: x.videoUrl, title: String(x.title || titleFor(x.videoUrl)), addedAt: Number(x.addedAt) || 0,
+                    ...(typeof x.from === 'string' && x.from ? { from: x.from } : {})
+                }))
                 .slice(0, MAX_ITEMS);
             this.version = Number(data.version) || 0;
         } catch (e) {
@@ -148,6 +155,38 @@ class QueueService {
         return this.list();
     }
 
+    /**
+     * Oynatma listesinin kalanını sıraya koyar: önceki listeden kalanlar çıkar, yenileri sona eklenir
+     * (elle eklenenler yerinde kalır). @returns eklenen sayı
+     */
+    setPlaylist(listId, entries) {
+        const before = this.items.length;
+        this.items = this.items.filter(x => !x.from);
+        const room = MAX_ITEMS - this.items.length;
+        const add = (entries || []).filter(e => e && isWebUrl(e.videoUrl)).slice(0, Math.max(0, room)).map(e => ({
+            id: crypto.randomBytes(6).toString('hex'), videoUrl: e.videoUrl,
+            title: String(e.title || '').replace(/\s+/g, ' ').trim().slice(0, 160) || titleFor(e.videoUrl),
+            addedAt: this.now(), from: String(listId)
+        }));
+        this.items.push(...add);
+        if (add.length || this.items.length !== before) this.save();
+        if (add.length) this.logger.info('QUEUE', `📃 Oynatma listesindeki ${add.length} video sıraya eklendi; şarkı / video bitince sıradaki açılacak.`);
+        return add.length;
+    }
+
+    /** Oynatma listesinden gelenleri sıradan çıkarır (elle eklenenler kalır). @returns çıkarılan sayı */
+    dropPlaylist() {
+        const before = this.items.length;
+        this.items = this.items.filter(x => !x.from);
+        const n = before - this.items.length;
+        if (n) {
+            if (!this.items.length) this.pending = null;
+            this.save();
+            this.logger.info('QUEUE', `Oynatma listesinden kalan ${n} video sıradan çıkarıldı (başka bir şey açıldı).`);
+        }
+        return n;
+    }
+
     clear() {
         if (!this.items.length) return;
         this.items = [];
@@ -188,8 +227,9 @@ class QueueService {
         const pos = this.playback.position(pb);
         const endAt = pb.credits && pb.credits > pb.duration * 0.6 ? pb.credits : pb.duration + 5;
         if (pos < endAt) return;
-        this.pending = { startedAt: pb.startedAt, dueAt: this.now() + this.countdownMs };
-        this.logger.info('QUEUE', `⏭️ ${this.countdownMs / 1000} sn sonra sıradaki açılacak: ${this.items[0].title}`);
+        const wait = this.items[0].from ? this.listCountdownMs : this.countdownMs;
+        this.pending = { startedAt: pb.startedAt, dueAt: this.now() + wait };
+        this.logger.info('QUEUE', `⏭️ ${wait / 1000} sn sonra sıradaki açılacak: ${this.items[0].title}`);
     }
 
     cancel() {

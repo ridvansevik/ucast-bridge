@@ -936,6 +936,16 @@ const queueService = appContext.register('queue', new QueueService({
     titleOf: (u) => (mediaExtractor.supports(u) ? mediaExtractor.videoInfo(u).then(i => i.title) : null)
 }));
 queueService.start(5000);
+// YouTube oynatma listesi / Mix linki: listenin kalanı sıraya girer, şarkı bitince sıradaki açılır
+const { YouTubePlaylistService } = require('./src/services/YouTubePlaylistService');
+const ytPlaylist = new YouTubePlaylistService({
+    playback: playbackService, queue: queueService, logger: Logger,
+    fetchList: (u) => mediaExtractor.playlist(u, { limit: 50 })
+});
+playbackService.on('started', (pb) => {
+    const fromQueue = queueService.busy; // sıradan açıldıysa (playNext gönderirken 'started' yayılır)
+    setImmediate(() => ytPlaylist.onStarted(pb, { fromQueue }).catch(e => Logger.warn('QUEUE', e.message)));
+});
 new (require('./src/routes/QueueRoutes').QueueRoutes)(appContext).mount(app);
 // Cihaz testi: TV'de test videoları açılır, açtığı biçimler kaydedilir (dönüştürme yerine kopyalama)
 const { DeviceProfileService } = require('./src/services/DeviceProfileService');
