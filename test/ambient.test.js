@@ -8,7 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { EventEmitter } = require('events');
-const { AmbientScreen, dateLine, skyText, weatherIcon, upcomingPrecip, weatherDetails, concatList, liveFilter, audioFilter, liveArgs, clockText, findFonts, composeArgs, kenBurns, photoSeconds, FPS } = require('../src/AmbientScreen');
+const { AmbientScreen, dateLine, skyText, weatherIcon, upcomingPrecip, weatherDetails, concatList, liveFilter, audioFilter, liveArgs, clockText, findFonts, composeArgs, kenBurns, kenBurnsFilter, photoSeconds, FPS } = require('../src/AmbientScreen');
 const { PlaybackService } = require('../src/services/PlaybackService');
 
 test('tarih ve hava durumu Türkçe', () => {
@@ -59,15 +59,18 @@ test('kutunun oynattığı biçim: 25 kare/sn, 48 kHz sessiz ses izi', () => {
     assert.match(audioFilter(), /anullsrc=r=48000/);
 });
 
-test('Ken Burns ve yumuşak geçiş: kareler 2 sn arayla, zoompan; hareket kapatılabilir', () => {
+test('Ken Burns ve yumuşak geçiş: kareler 2 sn arayla, perspective (zoompan değil); hareket kapatılabilir', () => {
     const f = liveFilter({ seconds: 40 });
     assert.match(f, /^\[0:v\]fps=1\/2,framerate=fps=25:/);
-    assert.match(f, /zoompan=z='[^']+':x='[^']+':y='ih-ih\/zoom':d=1:s=1920x1080:fps=25,realtime/);
-    assert.ok(!liveFilter({ motion: false }).includes('zoompan'));
+    // zoompan konumu tam piksele yuvarlar: yavaş harekette görüntü titrerdi
+    assert.ok(!f.includes('zoompan'));
+    assert.match(f, /,perspective=x0='[^']+':y0='[^']+':x1='[^']+':y1='[^']+':x2='[^']+':y2='H':x3='[^']+':y3='H':eval=frame,realtime/);
+    assert.ok(f.includes(',' + kenBurnsFilter(40) + ',realtime'));
+    assert.ok(!liveFilter({ motion: false }).includes('perspective'));
     assert.ok(liveArgs({ seconds: 60 }).join(' ').includes('/60)'), 'süre ifadeye geçer');
     // Virgül filtre zincirini bölerdi: ifadelerde olmamalı
     const kb = kenBurns(40);
-    for (const e of [kb.z, kb.x, kb.y]) assert.ok(!e.includes(','), e);
+    for (const e of [kb.z, kb.w, kb.h, kb.x, kb.y, kenBurnsFilter(40)]) assert.ok(!e.includes(','), e);
 });
 
 /** zoompan ifadesini JS'te hesaplar (on: çıktı karesi) */
@@ -85,10 +88,13 @@ test('Ken Burns: yakınlık %0–8 arasında, sıçramasız; tepeler geçişleri
         assert.ok(z >= 1 - 1e-9 && z <= 1.08 + 1e-9, `z=${z}`);
         if (prev !== null) maxStep = Math.max(maxStep, Math.abs(z - prev));
         prev = z;
-        const x = evalExpr(kb.x, { iw, zoom: z, on });
-        assert.ok(x >= 0 && x <= iw - iw / z + 1e-9, `x=${x}`);
+        const v = { W: iw, H: ih, on };
+        const w = evalExpr(kb.w, v), h = evalExpr(kb.h, v);
+        assert.ok(Math.abs(w - iw / z) < 1e-6 && Math.abs(w / h - iw / ih) < 1e-9, 'oran korunur');
+        const x = evalExpr(kb.x, v);
+        assert.ok(x >= 0 && x <= iw - w + 1e-9, `x=${x}`);
         maxX = Math.max(maxX, x);
-        assert.strictEqual(evalExpr(kb.y, { ih, zoom: z }) + ih / z, ih, 'alt kenar sabit');
+        assert.ok(Math.abs(evalExpr(kb.y, v) + h - ih) < 1e-9, 'alt kenar sabit');
     }
     assert.ok(maxStep < 0.0005, `kare başına en fazla ${maxStep}`);
     assert.ok(maxX > 50, 'yatay kayma da var');
@@ -98,6 +104,42 @@ test('Ken Burns: yakınlık %0–8 arasında, sıçramasız; tepeler geçişleri
         assert.ok(Math.abs(zAt(mid + 1) - zAt(mid - 1)) < 1e-5, `geçiş ${k}`);
     }
     assert.ok(zAt((S - 1) * FPS) > 1.079 && zAt((2 * S - 1) * FPS) < 1.001, 'bir fotoğraf yakınlaşır, sonraki uzaklaşır');
+});
+
+test('Ken Burns titremez: FFmpeg çıktısında bir nokta kareden kareye düzgün kayar (piksel altı)', (t) => {
+    const { spawnSync } = require('child_process');
+    if (spawnSync('ffmpeg', ['-version']).status !== 0) return t.skip('FFmpeg yok');
+    // Gri zemin, yumuşak beyaz nokta. zoompan'da bu nokta konum yuvarlamasıyla ~1 piksel ileri geri sıçrıyordu.
+    const W = 640, H = 360, N = 300, cx0 = 200, cy0 = 120;
+    const img = Buffer.alloc(W * H, 40);
+    for (let y = cy0 - 10; y <= cy0 + 10; y++) for (let x = cx0 - 10; x <= cx0 + 10; x++) {
+        img[y * W + x] = 40 + Math.round(215 * Math.exp(-((x - cx0) ** 2 + (y - cy0) ** 2) / 18));
+    }
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kb-'));
+    try {
+        const pgm = path.join(dir, 'nokta.pgm');
+        fs.writeFileSync(pgm, Buffer.concat([Buffer.from(`P5\n${W} ${H}\n255\n`), img]));
+        const r = spawnSync('ffmpeg', ['-hide_banner', '-v', 'error', '-loop', '1', '-r', String(FPS), '-i', pgm,
+            '-vf', `${kenBurnsFilter(40)},format=gray`, '-frames:v', String(N), '-f', 'rawvideo', '-'], { maxBuffer: W * H * N + 1e6 });
+        assert.strictEqual(r.status, 0, String(r.stderr));
+        const pos = [];
+        for (let f = 0, cx = cx0, cy = cy0; f < N; f++) {
+            let sx = 0, sy = 0, s = 0;
+            for (let y = Math.round(cy) - 20; y <= Math.round(cy) + 20; y++) for (let x = Math.round(cx) - 20; x <= Math.round(cx) + 20; x++) {
+                const v = Math.max(0, r.stdout[f * W * H + y * W + x] - 50);
+                sx += v * x; sy += v * y; s += v;
+            }
+            cx = sx / s; cy = sy / s; pos.push([cx, cy]);
+        }
+        let maxAcc = 0;
+        for (let f = 2; f < N; f++) {
+            maxAcc = Math.max(maxAcc, Math.hypot(pos[f][0] - 2 * pos[f - 1][0] + pos[f - 2][0], pos[f][1] - 2 * pos[f - 1][1] + pos[f - 2][1]));
+        }
+        assert.ok(Math.hypot(pos[N - 1][0] - cx0, pos[N - 1][1] - cy0) > 1, 'nokta hareket eder');
+        assert.ok(maxAcc < 0.05, `kareden kareye sıçrama ${maxAcc.toFixed(3)} piksel`);
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
 });
 
 test('fotoğraf süresi: 10–600 sn, çift sayı (geçişler 2 sn), varsayılan 40', () => {

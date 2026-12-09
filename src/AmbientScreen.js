@@ -196,18 +196,32 @@ function concatList(frames, seconds) {
 }
 
 /**
- * Fotoğrafların yavaş yakınlaşıp uzaklaşması ve kayması (Ken Burns): FFmpeg zoompan ifadeleri.
+ * Fotoğrafların yavaş yakınlaşıp uzaklaşması ve kayması (Ken Burns): FFmpeg ifadeleri (bkz. kenBurnsFilter).
  * Hareket fotoğrafa değil zamana bağlıdır: yakınlık bir kosinüs dalgası (bir fotoğraf yakınlaşır, sonraki
  * uzaklaşır), yatay kayma ondan farklı periyotta bir sinüs. Böylece geçişte iki fotoğraf aynı hareketle
  * örtüşür, hiçbir anda sıçrama olmaz; dalganın tepeleri geçişlerin ortasına denk gelir (hareket orada en
  * yavaş). Alt kenar sabit kalır: fotoğrafın künyesi (en altta) kırpılmaz.
+ * Gösterilen bölge: sol üst köşe (x, y), boyut w × h; W, H kare boyutu, on çıktı karesinin sırası.
  * @param {number} seconds  bir fotoğrafın ekranda kaldığı süre
  */
 function kenBurns(seconds) {
     const t = `(on/${FPS})`;
     const z = `(1+${ZOOM}*(1-cos(PI*(${t}+${FADE / 2})/${seconds}))/2)`;
     const fx = `(0.5+0.45*sin(2*PI*${t}/${Math.round(seconds * 2.3)}))`;
-    return { z, x: `(iw-iw/zoom)*${fx}`, y: 'ih-ih/zoom' };
+    const w = `(W/${z})`, h = `(H/${z})`;
+    return { z, w, h, x: `((W-${w})*${fx})`, y: `(H-${h})` };
+}
+
+/**
+ * Ken Burns bölgesini kareye yayan filtre. zoompan DEĞİL: zoompan bölgenin konumunu ve boyutunu tam piksele
+ * yuvarlar; hareket kare başına piksel altı olduğundan görüntü ileri geri sıçrıyordu (ölçüm: kare başına
+ * ~0,06 piksel kayması gereken nokta 1,7 piksele kadar titriyordu). perspective konumları piksel altı
+ * hassaslıkla örnekler (aynı ölçümde en fazla 0,016 piksel). Bedeli ~1 işlemci çekirdeği daha.
+ */
+function kenBurnsFilter(seconds) {
+    const { w, x, y } = kenBurns(seconds);
+    const r = `${x}+${w}`;
+    return `perspective=x0='${x}':y0='${y}':x1='${r}':y1='${y}':x2='${x}':y2='H':x3='${r}':y3='H':eval=frame`;
 }
 
 /**
@@ -217,16 +231,15 @@ function kenBurns(seconds) {
 function liveFilter({ seconds = 40, motion = true } = {}) {
     const t = (o) => 'drawtext=' + Object.entries(o).map(([k, v]) => `${k}=${v}`).join(':');
     const shadow = { shadowcolor: 'black@0.45', shadowx: 0, shadowy: 3 };
-    const kb = kenBurns(seconds);
     return [
         // Yazılarda % gibi işaretler olduğu gibi çıksın ("Yağış %80"): sadece saat FFmpeg ifadesi kullanır
         // Kareler FADE (2) sn'de bir; aralar 25 kare/sn ile doldurulur: fotoğraf değişirken 2 sn yumuşak geçiş,
-        // değişmezken aynı kare. Sonra Ken Burns: her kare 1080p'de yeniden ölçeklenir (zoompan). Ölçüm: bütün
-        // yayın ~0,7 işlemci çekirdeği (15 kare durgun ekran ~0,3); 4K'ya büyütüp kaydırmak 2 kat daha pahalıydı.
+        // değişmezken aynı kare. Sonra Ken Burns: her kare 1080p'de piksel altı hassaslıkla yeniden örneklenir
+        // (perspective; bkz. kenBurnsFilter).
         // realtime: kareler gerçek zamanda üretilsin (yoksa FFmpeg yayını saniyede onlarca saniye hızla
         // üretir; saat ileri kayar, TV'nin listesi kaçar). -re resim listesinde işe yaramıyor.
         `[0:v]fps=1/${FADE},framerate=fps=${FPS}:interp_start=0:interp_end=255:scene=100`
-            + (motion ? `,zoompan=z='${kb.z}':x='${kb.x}':y='${kb.y}':d=1:s=${W}x${H}:fps=${FPS}` : '')
+            + (motion ? ',' + kenBurnsFilter(seconds) : '')
             + ',realtime,format=yuv420p',
         t({ fontfile: 'f_light.ttf', textfile: 'clock.txt', expansion: 'normal', fontsize: 250, fontcolor: 'white', x: 104, y: 'h-440', ...shadow }),
         t({ fontfile: 'f_regular.ttf', textfile: 'date.txt', reload: FPS, expansion: 'none', fontsize: 56, fontcolor: 'white@0.9', x: 116, y: 'h-160', ...shadow }),
@@ -256,6 +269,9 @@ function audioFilter() {
  */
 function liveArgs({ seconds = 40, motion = true } = {}) {
     return ['-hide_banner', '-v', 'error', '-nostdin',
+        // Filtreler 2 iş parçacığında: makinedeki bütün çekirdeklere bölmek boşa bekleme demekti. Ölçüm (gerçek
+        // zamanlı, 1080p25): bütün yayın ~1,7 çekirdek (varsayılanla ~2,0; titreyen zoompan ile ~0,7).
+        '-filter_complex_threads', '2',
         '-stream_loop', '-1', '-f', 'concat', '-safe', '0', '-i', 'list.txt',
         '-filter_complex', liveFilter({ seconds, motion }), '-filter_complex', audioFilter(), '-map', '[v]', '-map', '[a]',
         // Görüntü artık hareketli: stillimage ayarı yok; bit hızı kutunun 1080p'de rahat açtığı sınırın altında
@@ -652,4 +668,4 @@ function defaultFetchJson(url) {
         .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); });
 }
 
-module.exports = { AmbientScreen, dateLine, skyText, precipKind, weatherIcon, upcomingPrecip, weatherDetails, findFonts, composeArgs, gradientArgs, concatList, liveFilter, audioFilter, liveArgs, clockText, kenBurns, photoSeconds, FPS };
+module.exports = { AmbientScreen, dateLine, skyText, precipKind, weatherIcon, upcomingPrecip, weatherDetails, findFonts, composeArgs, gradientArgs, concatList, liveFilter, audioFilter, liveArgs, clockText, kenBurns, kenBurnsFilter, photoSeconds, FPS };
