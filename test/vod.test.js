@@ -113,20 +113,21 @@ test('YouTube görüntüsü kutunun açabildiği H.264 ise kopyalanır, değilse
     assert.equal(remoteCopyOk({ vcodec: 'avc1.640028', height: 720, fps: 50 }), true);    // TRT 1
 });
 
-test('kalite: film/dosyada veryfast + crf 21 (tavan yine maxrate), canlı yayında crf yok', () => {
+test('kalite: veryfast + crf 19, film ve canlı yayında (tavan yine maxrate)', () => {
     const e = new TranscodeEngine();
     const film = e._buildArgs({ video: 'http://x/f.m3u8', isHls: true, vod: true, encoder: 'libx264', height: 720 });
     assert.equal(film[film.indexOf('-preset') + 1], 'veryfast');
-    assert.equal(film[film.indexOf('-crf') + 1], '21');
+    assert.equal(film[film.indexOf('-crf') + 1], '19');
     assert.ok(film.includes('-maxrate'));
     const live = e._buildArgs({ video: 'http://x/c.m3u8', isLive: true, encoder: 'libx264', height: 720 });
-    assert.equal(live.includes('-crf'), false);
+    assert.equal(live[live.indexOf('-crf') + 1], '19');
+    assert.ok(live.includes('-maxrate'));
     // Panelden seçilen hız ayarı geçerli kalır
     const chosen = e._buildArgs({ video: 'C:/f.mkv', isFile: true, encoder: 'libx264', height: 720, preset: 'superfast' });
     assert.equal(chosen[chosen.indexOf('-preset') + 1], 'superfast');
 });
 
-test('NVIDIA kodlayıcı: film/dosyada yeni nesil kalite ayarı (kart destekliyorsa), canlı yayında eski ayar', (t) => {
+test('NVIDIA kodlayıcı: film ve canlı yayında yeni nesil kalite ayarı (kart destekliyorsa)', (t) => {
     const saved = [TranscodeEngine._nvencHq, TranscodeEngine._encoderSupport.nvenc];
     t.after(() => { [TranscodeEngine._nvencHq, TranscodeEngine._encoderSupport.nvenc] = saved; });
     TranscodeEngine._encoderSupport.nvenc = true;
@@ -140,9 +141,9 @@ test('NVIDIA kodlayıcı: film/dosyada yeni nesil kalite ayarı (kart destekliyo
     assert.ok(a.includes('-temporal_aq') && a.includes('-spatial_aq'));
     assert.equal(val(a, '-b_ref_mode'), 'disabled');
     assert.equal(a.includes('-crf'), false);                      // crf x264'e özgü
-    // Canlı yayın: gecikmesiz eski ayar
+    // Canlı yayın da aynı ayarla (ölçümde daha net, açılış daha geç değil)
     a = e._buildArgs({ video: 'http://x/c.m3u8', isLive: true, encoder: 'nvenc', height: 720, maxrate: '2000k' });
-    assert.deepStrictEqual([val(a, '-preset'), val(a, '-b:v'), a.includes('-cq')], ['fast', '1500k', false]);
+    assert.deepStrictEqual([val(a, '-preset'), val(a, '-tune'), val(a, '-b:v'), val(a, '-maxrate')], ['p5', 'hq', '0', '2000k']);
     // Kart yeni ayarı desteklemiyorsa eski ayar
     TranscodeEngine._nvencHq = false;
     a = e._buildArgs(film);

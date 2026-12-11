@@ -795,8 +795,9 @@ class TranscodeEngine {
         let vcodec = 'libx264';
         let hwPreset = preset;
         const encoder = TranscodeEngine.resolveEncoder(data.encoder);
-        // Film / dosya + NVIDIA: yeni nesil kalite ayarları (canlı yayın eski, gecikmesiz ayarla kalır)
-        const nvHq = encoder === 'nvenc' && (data.vod || data.isFile) && TranscodeEngine._nvencHq === true;
+        // NVIDIA: yeni nesil kalite ayarları, canlı yayında da. 5 videoda 720p 4 Mbps ölçümü: eski "fast" ayara göre
+        // maçta VMAF 73,8 → 77,1; ilk görüntü daha geç değil (ikisinde de kartın açılışı ~1,7–2,1 sn).
+        const nvHq = encoder === 'nvenc' && TranscodeEngine._nvencHq === true;
 
         if (encoder === 'nvenc') {
             vcodec = 'h264_nvenc';
@@ -816,9 +817,10 @@ class TranscodeEngine {
         } else {
             args.push('-c:v', vcodec, '-preset', hwPreset);
             if (nvHq) args.push(...TranscodeEngine.NVENC_HQ);
-            // Film / dosya: kalite hedefi crf 21 (varsayılan 23). Bit hızı yine TV'nin tavanını (maxrate) aşamaz;
-            // tavanın altında kalan sahnelerde görüntü daha net olur. Canlı yayına dokunulmaz.
-            if (vcodec === 'libx264' && (data.vod || data.isFile)) args.push('-crf', '21');
+            // Kalite hedefi crf 19 (x264 varsayılanı 23), canlı yayında da. Bit hızı yine TV'nin tavanını (maxrate)
+            // aşamaz. crf 23 tavanı dolduramıyordu: 720p 4 Mbps'de maç 2,9 Mbps'le 72,2 puan; crf 19 ile 4,2 Mbps,
+            // 76,2 puan (5 video ortalaması 63,3 → 66,3). İşlemci yükü yalnız ~%5–10 artar.
+            if (vcodec === 'libx264') args.push('-crf', '19');
             // -tune zerolatency kullanılmaz, canlı yayında da: B-kareleri ve ileri bakışı kapatıp aynı bit
             // hızında görüntüyü belirgin bozuyordu (5 videoda VMAF ölçümü, 720p 2 Mbps: maçta 59,6 → 66,4, dizide
             // 64,4 → 67,5). Bedeli ilk görüntüde ~0,4 sn gecikme. Kutu B-kareli H.264'ü zaten filmlerde açıyor.
