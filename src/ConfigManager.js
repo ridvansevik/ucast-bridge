@@ -44,6 +44,7 @@ class ConfigManager {
         // ── Boşta ekran (saat, hava durumu, fotoğraflar) ──
         ambientCity: '',         // hava durumu için şehir ('' = hava durumu gösterilmez)
         ambientAuto: false,      // bilgisayardaki film bitince boşta ekran kendiliğinden açılsın
+        pcSleepMin: 0,           // bilgisayar bu kadar dakika boşta kalınca uyusun (0 = hiç; telefon uygulaması uyandırır)
         ambientCityPhotos: true, // şehrin fotoğrafları internetten (Wikimedia Commons) getirilsin
         ambientPlaces: '',       // şehrin yanında fotoğrafları da aranacak ilçe / köyler, virgülle ("Yenice, Çan")
         ambientSeconds: 40,      // her fotoğraf kaç saniye kalsın
@@ -103,7 +104,7 @@ class ConfigManager {
         const VALID_KEYS = ['serverPort', 'defaultTvIp', 'defaultQuality', 'defaultEncoder', 'defaultMode', 'useFfmpeg', 'normalizeAudio', 'liveFruc', 'autoUpdateYtdlp', 'recordMaxGb', 'autoNextEpisode', 'youtubeCast',
             'localMode', 'localQuality', 'preferAudio', 'autoSubtitle', 'autoResume', 'autoSkipIntro', 'sponsorBlock', 'youtubeSubtitles', 'tvProfile', 'tmdbKey', 'libraryFolders',
             'osKey', 'osUser', 'osPass', 'subtitleLang', 'subtitleAutoFind', 'epgUrl', 'ambientCity', 'ambientAuto', 'ambientSeconds', 'ambientCityPhotos', 'ambientPlaces',
-            'ambientPrayer', 'ambientMarket', 'ambientTeam', 'liveFollowPrefer', 'liveFollowBlock'];
+            'ambientPrayer', 'ambientMarket', 'ambientTeam', 'liveFollowPrefer', 'liveFollowBlock', 'pcSleepMin'];
         
         for (const [key, value] of Object.entries(newConfig)) {
             if (!VALID_KEYS.includes(key)) continue; // Bilinmeyen anahtarları yok say
@@ -156,6 +157,11 @@ class ConfigManager {
             if (key === 'ambientPlaces') {
                 finalValue = String(value || '').trim();
                 if (finalValue.length > 300 || /[<>]/.test(finalValue)) throw new Error('Yakındaki yerler listesi geçersiz.');
+            }
+            if (key === 'pcSleepMin') {
+                finalValue = value === '' || value === null ? 0 : Number(value);
+                if (!(Number.isInteger(finalValue) && finalValue >= 0 && finalValue <= 720)) throw new Error('Uyku süresi 0 (kapalı) ile 720 dakika arasında tam sayı olmalı.');
+                if (finalValue > 0 && finalValue < 5) throw new Error('Uyku süresi en az 5 dakika olmalı.');
             }
             if (key === 'ambientSeconds') {
                 finalValue = Math.round(Number(value));

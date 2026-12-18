@@ -334,6 +334,12 @@ const tvPresence = appContext.register('tvPresence', new TvPresence({
     }
 }));
 app.use((req, res, next) => { tvPresence.track(req, res); next(); });
+// Panel / telefon uygulaması kullanılıyor: bilgisayar uyumasın (bilgisayarın kendi tarayıcısında açık
+// kalan panel sayılmaz; başında biri varsa zaten klavye/fareden anlaşılır)
+app.use((req, res, next) => {
+    if (req.path.startsWith('/api/') && !/^(::1|127\.|::ffff:127\.)/.test(String(req.socket.remoteAddress || '')) && appContext.has('pcPower')) appContext.get('pcPower').touch();
+    next();
+});
 tvPresence.start(15000);
 
 app.use((req, res, next) => {
@@ -1822,9 +1828,12 @@ app.get('/api/extension/info', (req, res) => {
     res.json({ success: true, dir, version });
 });
 
+const { PcPower } = require('./src/PcPower');
 app.get('/api/health', (req, res) => {
     // Şifre açıkken girişsiz cihaz sadece "SunGate burada" bilgisini alır (telefon uygulaması bilgisayarı böyle bulur)
-    if (Auth.enabled && !Auth.ok(req)) return res.json({ success: true, app: 'sungate', auth: 'required' });
+    // Uyandırma adresleri (MAC) şifresiz de verilir: telefon bilgisayarı uykudan uyandırabilsin
+    const wake = () => ({ macs: PcPower.macs(undefined, tvService.localIpFor(tvService.resolveIp('') || null)).map(m => m.mac) });
+    if (Auth.enabled && !Auth.ok(req)) return res.json({ success: true, app: 'sungate', auth: 'required', wake: wake() });
     const tvIp = tvService.resolveIp('');
     const devices = tvService.devices();
     const now = Date.now();
@@ -1862,7 +1871,9 @@ app.get('/api/health', (req, res) => {
         ambient: ambient.status(),
         favoritesVersion: favorites.version,
         queueVersion: queueService.version,
-        sleep: sleepService.state()
+        sleep: sleepService.state(),
+        wake: wake(),
+        power: appContext.has('pcPower') ? appContext.get('pcPower').status() : null
     });
 });
 
@@ -1909,6 +1920,50 @@ app.post('/api/ytcast/pair', (req, res) => {
     }
     if (req.body && req.body.on === false) ytCast.stopPairing(); else ytCast.startPairing();
     res.json({ success: true, ytcast: ytCast.view() });
+});
+
+// ═══════════════════════════════════════════════
+// Bilgisayar boştayken uyusun (src/PcPower.js); telefon uygulaması ağdan uyandırır (Wake-on-LAN)
+//   GET  /api/power         durum: kaç dk sonra uyuyacak, neden uyumuyor, uyandırma adresleri (MAC)
+//   POST /api/power/sleep   şimdi uyu
+// ═══════════════════════════════════════════════
+const pcPower = appContext.register('pcPower', new PcPower({
+    minutes: () => Number(ConfigManager.get('pcSleepMin')) || 0,
+    busy: () => {
+        const out = [];
+        const pb = playbackService.current;
+        if (pb && !pb.ambient) out.push('yayın açık');
+        if (recorder.current) out.push('kayıt sürüyor');
+        try { if (appContext.get('liveFollow').status().active) out.push('canlı yayın takibi'); } catch (e) { /* yok */ }
+        if (!pb && torrentEngine.getStatus()) out.push('torrent');
+        return out;
+    },
+    nextSchedules: () => scheduler.list().filter(s => s.enabled).map(s => s.next).filter(Boolean),
+    // Boşta ekran açıksa kapatılır: bilgisayar uyuyunca TV'de donmuş görüntü kalmasın
+    beforeSleep: async () => {
+        const pb = playbackService.current;
+        if (ambient.active || ambient.starting) {
+            const ip = pb && pb.ambient ? pb.tvIp : null;
+            ambient.stop('pc-sleep');
+            if (ip) { try { await tvService.sendKey(ip, 'stop'); } catch (e) { /* TV kapalı olabilir */ } }
+        }
+        try { saveResume(); } catch (e) { }
+        try { resumeStore.saveNow(); } catch (e) { }
+        try { watchStats.saveNow(); } catch (e) { }
+    },
+    logger: Logger
+}));
+pcPower.start();
+app.get('/api/power', (req, res) => res.json({ success: true, power: pcPower.status() }));
+app.post('/api/power/sleep', (req, res) => {
+    const st = pcPower.status();
+    if (!st.supported) return sendError(res, 400, 'Bu bilgisayarda uyku desteklenmiyor.', { code: 'NOT_SUPPORTED' });
+    if (st.busy.length && !(req.body && req.body.force)) {
+        return sendError(res, 409, `Şu an uyutulmadı: ${st.busy.join(', ')}.`, { code: 'BUSY', hint: 'Yine de uyutmak için "Yine de uyut"a basın.', busy: st.busy });
+    }
+    res.json({ success: true });
+    // Cevap telefona ulaşsın diye biraz beklenir
+    setTimeout(() => pcPower.sleepNow('telefondan istendi').catch(() => { }), 1500);
 });
 
 // Bilinmeyen API adresleri: HTML yerine anlaşılır JSON hata

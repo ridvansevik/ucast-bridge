@@ -60,6 +60,14 @@
             </intent-filter>
         </activity>
 
+        <!-- Uygulama içi tarayıcı: sitedeki videoyu yakalayıp bilgisayar üzerinden TV'de açar -->
+        <activity
+            android:name=".BrowserActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/AppTheme" />
+
         <!-- Ana ekran kısayolu: TV'ye tek tuş gönderir, ekran açmaz -->
         <activity
             android:name=".QuickKeyActivity"

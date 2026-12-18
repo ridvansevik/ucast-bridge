@@ -155,6 +155,25 @@ Panel Türkçe ve İngilizce. İlk açılışta tarayıcının dili kullanılır
 | Telefondaki fotoğraf, video, müzik; slayt gösterisi | TV'nin açamadığı videoları dönüştürme, altyazı yazma |
 | IPTV listeleri, favoriler, KNL +/− ile listede gezme | Dakikadan başlatma, kaldığın yerden devam |
 | Doğrudan linkler (.mp4, .m3u8), "Paylaş → SunGate" | Kayıt, zamanlı yayın, uydu kanal listesi |
+| Bilgisayarı uyandırma / uyutma | Uygulama içi tarayıcıdan site videoları |
+
+### Telefondan site açmak (uygulama içi tarayıcı)
+
+Link sekmesindeki **Tarayıcıyı aç**, Chrome eklentisinin telefondaki karşılığıdır. Film / dizi sitesi uygulamanın içinde açılır, video sayfada başlatılır, altta çıkan **TV'de aç**'a basılır. Tarayıcı sayfanın bütün isteklerini izler (sayfanın içindeki oynatıcılar dahil) ve video adreslerini eklentideki kurallarla tanır (`VideoDetect.java` = `detect.js`). Site videoyu çerez ya da Referer istiyorsa onlar da bilgisayara gider. Video izlenen dakikadan sürer. Oynatıcı Türkçe altyazı indirdiyse altyazı da gider. Reklam açılır pencereleri ve uygulama mağazasına yönlendirmeler engellenir. Kopya korumalı (DRM) videolar gönderilemez; tarayıcı bunu söyler. YouTube, X, Twitch gibi sitelerde video yakalamaya gerek yoktur: sayfanın kendisi gönderilir.
+
+### Bilgisayar boştayken uyusun, telefon uyandırsın
+
+Panelde Ayarlar › **Boştayken bilgisayarı uyut (dk)** ayarlanırsa bilgisayar şu koşullarda uyku moduna geçer: yayın, kayıt, X canlı yayın takibi ya da torrent sürmüyorsa, panel ve telefon uygulaması o kadar dakika kullanılmamışsa ve bilgisayarın başında kimse yoksa (klavye / fare de o kadar süredir kullanılmıyorsa). Boşta ekran açıksa önce kapatılır. Sunucu kapanmaz, bilgisayarla birlikte uyur.
+
+Telefon uygulaması bilgisayar açıkken ağ kartının adresini (MAC) öğrenir. Bilgisayar uykudayken video gönderilince, tam panel açılınca ya da **Bilgisayarı uyandır**'a basılınca ağdan "uyan" paketi (Wake-on-LAN) gönderir. Bilgisayar birkaç saniyede uyanır ve video açılır. **Bilgisayarı uyut** ile telefondan hemen uyutulabilir. Zamanlı yayın / kayıt varsa bilgisayar o saatten 2 dakika önce kendiliğinden uyanır (Windows görevi "SunGate Uyandirma"; yönetici izni gerekmez).
+
+Bir kez yapılacak ayar (Windows, **yönetici** PowerShell): Wi-Fi kartının bilgisayarı uyandırmasına izin verin:
+
+```powershell
+powercfg /deviceenablewake "Intel(R) Wi-Fi 6 AX201 160MHz"
+```
+
+Kart adı bilgisayara göre değişir: `powercfg /devicequery wake_programmable` listeler. Aygıt Yöneticisi › ağ kartı › Güç Yönetimi'nde "Bu aygıtın bilgisayarı uyandırmasına izin ver" ve "Yalnızca sihirli paket" işaretli olmalı. Kablolu bağlantı Wi-Fi'den daha güvenilir uyanır. Bilgisayar tamamen kapatılırsa ya da hazırda bekletmeye geçerse Wi-Fi'den uyandırılamaz.
 
 Kurulum: APK'yı telefonda açın; Android "bilinmeyen kaynak" izni ister (Ayarlar › Uygulamalar › özel erişim). TV açıksa uygulama onu kendiliğinden bulur.
 
@@ -263,6 +282,7 @@ sungate/
 │   ├── SubtitlePrep.js    Altyazıları (SRT/VTT/ASS, Türkçe kodlama) FFmpeg'e hazırlar
 │   ├── MediaInfo.js       Video içindeki ses/altyazı parçaları, yanındaki altyazılar
 │   ├── VideoSniffer.js    Sayfadan video yakalama (görünmez tarayıcı, yedek yol; yüklü Chrome/Edge kullanır)
+│   ├── PcPower.js         Boştayken bilgisayarı uyutma, zamanlı yayın için uyandırma, uyandırma adresleri (MAC)
 │   ├── ProxyManager.js    TV için akış vekili
 │   ├── TorrentEngine.js   Torrent akışı
 │   ├── M3uParser.js       IPTV listesi ayrıştırıcı

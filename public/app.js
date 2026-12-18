@@ -4514,6 +4514,7 @@
       $('#auto-next-episode').checked = !!this.data.autoNextEpisode;
       $('#auto-update-ytdlp').checked = this.data.autoUpdateYtdlp !== false;
       $('#record-max-gb').value = this.data.recordMaxGb ? String(this.data.recordMaxGb) : '';
+      $('#pc-sleep-min').value = this.data.pcSleepMin ? String(this.data.pcSleepMin) : '';
       $('#local-mode').value = this.data.localMode || '';
       $('#local-quality').value = this.data.localQuality || '';
       $('#prefer-audio').value = this.data.preferAudio || 'tr';
@@ -4639,6 +4640,7 @@
         autoNextEpisode: $('#auto-next-episode').checked,
         autoUpdateYtdlp: $('#auto-update-ytdlp').checked,
         recordMaxGb: $('#record-max-gb').value.trim() === '' ? 0 : Number($('#record-max-gb').value),
+        pcSleepMin: $('#pc-sleep-min').value.trim() === '' ? 0 : Number($('#pc-sleep-min').value),
         localMode: $('#local-mode').value,
         localQuality: $('#local-quality').value,
         preferAudio: $('#prefer-audio').value,

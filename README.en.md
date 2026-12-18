@@ -100,6 +100,10 @@ All of these call the same script: `node scripts/sungate.js <command>` (`baslat`
 
 `mobil/` contains the Android app **SunGate Mobil** (`public/SunGate-Mobil.apk`). The phone sends commands to the TV directly, so the remote, phone photos/videos, IPTV lists and direct links work without the computer. YouTube/site links, conversion, subtitles burned into the picture, recording and scheduling need the computer. (The phone app is in Turkish only for now.)
 
+**In-app browser:** "Tarayıcıyı aç" on the Link tab is the phone version of the Chrome extension. Open a video site inside the app, start the video, press **TV'de aç**. The browser watches every request of the page (embedded players included), recognises video addresses with the extension's rules (`VideoDetect.java` = `detect.js`) and sends them to the computer with the site's cookies and Referer. The video continues from the minute you were watching. DRM-protected videos cannot be sent.
+
+**The computer sleeps when idle, the phone wakes it up:** Set Settings › **Put the computer to sleep when idle (min)**. With nothing playing, recording or being followed, the panel unused and nobody at the keyboard for that long, the computer goes to sleep (the server sleeps with it). The phone app learns the network card's MAC address while the computer is on, and sends a Wake-on-LAN packet when you send a video, open the full panel or press "Bilgisayarı uyandır". Scheduled streams wake the computer 2 minutes early (a Windows task, no admin rights needed). One-time setup in an **admin** PowerShell: `powercfg /deviceenablewake "<Wi-Fi card name>"` (list the names with `powercfg /devicequery wake_programmable`). A wired connection wakes more reliably.
+
 ## Translations
 
 - Panel: `public/i18n/i18n.js` (translation layer) and `public/i18n/en.js` (English dictionary). The key is the Turkish text itself (`{0}`, `{1}`… for values filled in at runtime); missing keys fall back to Turkish with a console warning.

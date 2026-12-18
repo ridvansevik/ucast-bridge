@@ -1379,6 +1379,9 @@
             <label class="select"><span class="field__label">Kayıt klasörü sınırı (GB)</span>
               <input type="number" id="record-max-gb" class="field__input field__input--boxed" min="0" step="1" placeholder="0 = sınırsız" title="Kayıtlar bu boyutu aşarsa en eski kayıtlar silinir. 0 = sınırsız.">
             </label>
+            <label class="select"><span class="field__label">Boştayken bilgisayarı uyut (dk)</span>
+              <input type="number" id="pc-sleep-min" class="field__input field__input--boxed" min="0" max="720" step="5" placeholder="0 = hiç" title="Yayın, kayıt yoksa ve panel bu kadar dakika kullanılmazsa bilgisayar uyku moduna geçer. Telefon uygulaması video gönderirken bilgisayarı kendisi uyandırır. 0 = hiç uyutma.">
+            </label>
             <label class="select"><span class="field__label">Sunucu portu</span>
               <input type="number" id="server-port" class="field__input field__input--boxed" min="1" max="65535" placeholder="3000">
             </label>

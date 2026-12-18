@@ -26,7 +26,9 @@
     playlist: () => true, queue: () => { },
     checkLinks: (id, j) => JSON.parse(j).forEach((u, i, a) => setTimeout(() => __sg.linkProgress(id, i + 1, a.length, i, i % 3 !== 0), 60 * (i + 1))), cancelLinks: () => { },
     mirror: () => (store.set('dev_mirror', Date.now()), true), mirrorStop: () => store.set('dev_mirror', 0), mirrorResend: () => { }, pcCastItem: () => (setTimeout(() => __sg.pcItemResult(true, ''), 300), true),
-    sleep: (m, p) => { store.set('dev_sleep', m ? Date.now() + m * 60000 : 0); }
+    sleep: (m, p) => { store.set('dev_sleep', m ? Date.now() + m * 60000 : 0); },
+    pcWake: () => setTimeout(() => __sg.pcWoke(true, ''), 800), pcSleep: (f) => setTimeout(() => __sg.pcSlept(!!f, f ? '' : 'Şu an uyutulmadı: yayın açık.', !f), 400),
+    openBrowser: (u) => console.log('browser', u)
   };
   const state = () => { try { return JSON.parse(N.state()); } catch { return {}; } };
 
@@ -400,6 +402,11 @@
       inp.addEventListener('input', () => this.detect());
       inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') this.cast(); });
       $('#cast-url').addEventListener('click', () => this.cast());
+      $('#open-browser').addEventListener('click', () => {
+        const u = $('#url').value.trim();
+        if (N.openBrowser) N.openBrowser(/^https?:\/\//i.test(u) && this.kind(u) === 'site' ? u : '');
+        else toast('Bu sürümde tarayıcı yok', 'err');
+      });
       $('#recent').addEventListener('click', (e) => {
         const li = e.target.closest('[data-i]'); if (!li) return;
         const r = store.get('recent', [])[Number(li.dataset.i)];
@@ -710,6 +717,12 @@
         N.findPc();
       });
       $('#pc-open').addEventListener('click', () => N.openPanel());
+      $('#pc-wake').addEventListener('click', () => {
+        if (!N.pcWake) return;
+        $('#pc-wake').disabled = true; $('#pc-wake').textContent = 'Uyandırılıyor…';
+        N.pcWake();
+      });
+      $('#pc-sleep').addEventListener('click', () => { if (N.pcSleep) { $('#pc-sleep').disabled = true; N.pcSleep(false); } });
       if (s0.pcPinSet) $('#pc-pin').placeholder = 'Şifre kayıtlı (değiştirmek için yazın)';
       $('#pc-pin-save').addEventListener('click', () => {
         if (!N.setPcPin) return;
@@ -734,8 +747,22 @@
       $('#tv-label').textContent = s.tvIp ? `${(s.devices || []).find(d => d.ip === s.tvIp)?.name || 'TV'} · ${s.tvIp}` : 'TV seçilmedi';
       $('#tv-dot').classList.toggle('is-on', found);
     },
+    pcWoke(ok, msg) {
+      $('#pc-wake').disabled = false; $('#pc-wake').textContent = '☀️ Bilgisayarı uyandır';
+      toast(ok ? 'Bilgisayar açık, SunGate hazır' : msg, ok ? 'ok' : 'err');
+    },
+    pcSlept(ok, msg, busy) {
+      $('#pc-sleep').disabled = false;
+      if (ok) { toast('Bilgisayar uyku moduna geçiyor. Video gönderince kendiliğinden uyanır.', 'ok'); return; }
+      if (busy && confirm(msg + '\n\nYine de uyutulsun mu?')) { N.pcSleep(true); return; }
+      if (!busy) toast(msg, 'err');
+    },
     renderPc(url) {
       $('#pc-open').disabled = !url;
+      $('#pc-wake').disabled = !url; $('#pc-sleep').disabled = !url;
+      $('#pc-wake-note').textContent = !url ? '' : state().pcWake
+        ? 'Bilgisayar uyurken video gönderildiğinde ya da tam panel açıldığında kendiliğinden uyandırılır. Bilgisayarda Ayarlar › "Boştayken bilgisayarı uyut" ile kendi kendine uyuması açılır.'
+        : 'Uyandırma için bilgisayar açıkken uygulamayı bir kez açın (ağ kartının adresi öğrenilir).';
       $('#pc-status').textContent = url ? `✅ Bilgisayar paneli: ${url} — YouTube ve site linkleri onun üzerinden gönderilir.` : 'Bilgisayar paneli bulunamadı. Bilgisayar açıksa "Ağda ara"ya basın veya adresi yazın (ör. 192.168.1.20:3000).';
     },
     pcFound(url) {
@@ -973,6 +1000,7 @@
       }
       r.push(row(d.devices > 0 ? true : null, d.devices > 0 ? `Ağda ${d.devices} TV bulundu` : 'Ağda TV yayını duyulmadı', d.devices > 0 ? '' : 'Bazı modemler cihazlar arası yayını engeller ("AP isolation"); IP\'yi elle yazarak kullanılabilir.'));
       r.push(d.pc === 'none' ? row(null, 'Bilgisayar paneli ayarlı değil', 'YouTube ve dönüştürme için gerekir; "Ağda ara" ile bulun.')
+        : d.pc === 'asleep' ? row(null, `Bilgisayar cevap vermiyor, uykuda olabilir (${d.pcUrl})`, 'Video gönderince ya da "Bilgisayarı uyandır"a basınca uyandırılır.')
         : row(d.pc === 'ok', d.pc === 'ok' ? `Bilgisayar paneli çalışıyor (${d.pcUrl})` : `Bilgisayar paneline ulaşılamıyor (${d.pcUrl})`, d.pc === 'ok' ? '' : 'Bilgisayar açık mı, SunGate çalışıyor mu? Windows güvenlik duvarında Node.js\'e "Özel ağ" izni verin.'));
       r.push(row(d.battery ? true : null, d.battery ? 'Pil optimizasyonu kapalı (arka planda güvenilir)' : 'Pil optimizasyonu açık', d.battery ? '' : 'Zamanlı işler ve uzun yayınlar için Zamanlı açma kartındaki "Pil ayarı"na basın.'));
       out.innerHTML = r.join('');
@@ -1339,6 +1367,9 @@
     heard(list) { Voice.heard(list); },
     linkProgress(id, done, total, idx, ok) { LinkHealth.progress(id, done, total, idx, ok); },
     diag(d) { Diag.show(d); },
+    info(msg) { toast(msg); },
+    pcWoke(ok, msg) { Devices.pcWoke(ok, msg); },
+    pcSlept(ok, msg, busy) { Devices.pcSlept(ok, msg, busy); },
     pcItemResult(ok, msg) { if (ok) toast('Bilgisayar gönderdi; TV birazdan açar.', 'ok'); else { toast(msg || 'Bilgisayar gönderemedi', 'err'); Now.set(''); } },
     shared(o) {
       if (!o) return;

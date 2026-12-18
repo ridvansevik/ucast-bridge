@@ -166,6 +166,11 @@
       <label class="check" id="via-pc-wrap" hidden><input type="checkbox" id="via-pc"> Bilgisayar üzerinden gönder (dönüştürür; TV'nin açamadığı videolar için)</label>
       <button class="btn btn--primary btn--lg" id="cast-url" type="button" disabled>TV'de aç</button>
     </div>
+    <div class="card">
+      <h2>🌐 Siteden video aç</h2>
+      <p class="muted">Film / dizi sitesini uygulamanın tarayıcısında açın, videoyu başlatın, alttaki <b>TV'de aç</b>'a basın. Video izlediğiniz dakikadan TV'de sürer; bilgisayar uykudaysa uyandırılır. (Bilgisayardaki Chrome eklentisinin yaptığını yapar.)</p>
+      <button class="btn btn--primary btn--lg" id="open-browser" type="button">Tarayıcıyı aç</button>
+    </div>
     <h2>Son açılanlar</h2>
     <ul class="list" id="recent"></ul>
   </section>
@@ -270,6 +275,11 @@
         <button class="btn" id="pc-pin-save" type="button">Kaydet</button>
       </div>
       <button class="btn btn--primary" id="pc-open" type="button" disabled>Tam paneli aç</button>
+      <div class="row">
+        <button class="btn" id="pc-wake" type="button" disabled>☀️ Bilgisayarı uyandır</button>
+        <button class="btn" id="pc-sleep" type="button" disabled>💤 Bilgisayarı uyut</button>
+      </div>
+      <p class="muted" id="pc-wake-note"></p>
     </div>
     <div class="card">
       <h2>Görünüm</h2>

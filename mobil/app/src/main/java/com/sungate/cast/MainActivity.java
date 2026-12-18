@@ -84,6 +84,9 @@ public class MainActivity extends Activity {
         handleShare(getIntent());
         Scheduler.reschedule(this); // güncellemeden sonra alarmlar kaybolmasın
         pcPin = prefs.getString("pcPin", "");
+        // Bilgisayar açıksa uyandırma adresini (MAC) öğren: sonra uykudayken de uyandırılabilsin
+        final String pc0 = prefs.getString("pcUrl", "");
+        if (!pc0.isEmpty()) new Thread(() -> PcLink.alive(prefs, pc0, 2500)).start();
     }
 
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); handleShare(i); }
@@ -255,6 +258,7 @@ public class MainActivity extends Activity {
                     .put("notifRemote", StreamService.remoteEnabled(MainActivity.this))
                     .put("pcUrl", prefs.getString("pcUrl", ""))
                     .put("pcPinSet", !pcPin.isEmpty())
+                    .put("pcWake", PcLink.canWake(prefs))
                     .put("sleepLeft", StreamService.sleepAt > 0 ? Math.max(0, (StreamService.sleepAt - System.currentTimeMillis()) / 1000) : 0)
                     .put("sleepPower", StreamService.sleepPower);
                 JSONObject sl = new JSONObject().put("active", !StreamService.slides.isEmpty());
@@ -411,8 +415,11 @@ public class MainActivity extends Activity {
         /** Ev ağında SunGate sunucusu arar (kayıtlı adresin portu ve 3000; yaklaşık 3-5 sn) */
         @JavascriptInterface public void findPc() {
             new Thread(() -> {
+                // Kayıtlı bilgisayar uykudaysa önce uyandırılır (yoksa ağda bulunamaz)
+                String saved = prefs.getString("pcUrl", "");
+                if (!saved.isEmpty() && PcLink.canWake(prefs) && !PcLink.alive(prefs, saved, 1500)) awake(saved);
                 String found = scanForPc();
-                if (found != null) prefs.edit().putString("pcUrl", found).apply();
+                if (found != null) { prefs.edit().putString("pcUrl", found).apply(); PcLink.alive(prefs, found, 2500); }
                 js("__sg.pcFound(" + JSONObject.quote(found == null ? "" : found) + ")");
             }).start();
         }
@@ -422,11 +429,12 @@ public class MainActivity extends Activity {
             final String pc = prefs.getString("pcUrl", "");
             new Thread(() -> {
                 try {
-                    if (pc.isEmpty()) throw new Exception("Bilgisayar paneli bulunamadı");
+                    if (pc.isEmpty()) { js("__sg.pcResult(false, " + JSONObject.quote("Bilgisayar paneli bulunamadı (TV sekmesi › Ağda ara).") + ")"); return; }
+                    if (!awake(pc)) { js("__sg.pcResult(false, " + JSONObject.quote(PcLink.unreachable(prefs)) + ")"); return; }
                     JSONObject body = new JSONObject().put("videoUrl", videoUrl).put("title", title);
                     if (!tvIp().isEmpty()) body.put("tvIp", tvIp());
                     JSONObject r = new JSONObject(post(pc + "/api/cast", body.toString()));
-                    String msg = r.optBoolean("success") ? "" : "AUTH_REQUIRED".equals(r.optString("code")) ? (pcPin.isEmpty() ? "Bilgisayar paneli şifreli: TV sekmesi › Bilgisayar paneli bölümüne şifreyi yazın." : "Bilgisayar paneli şifresi yanlış: TV sekmesinden düzeltin.") : r.optString("error", "bilinmeyen hata") + (r.has("hint") ? " — " + r.optString("hint") : "");
+                    String msg = r.optBoolean("success") ? "" : PcLink.errorText(r);
                     js("__sg.pcResult(" + r.optBoolean("success") + ", " + JSONObject.quote(msg) + ")");
                 } catch (Exception e) {
                     js("__sg.pcResult(false, " + JSONObject.quote("Bilgisayara ulaşılamadı: " + e.getMessage()) + ")");
@@ -450,11 +458,12 @@ public class MainActivity extends Activity {
             final String url = "http://" + local + ":" + ms.port() + "/m/" + it.token;
             new Thread(() -> {
                 try {
+                    if (!awake(pc)) { js("__sg.pcItemResult(false, " + JSONObject.quote(PcLink.unreachable(prefs)) + ")"); return; }
                     JSONObject body = new JSONObject().put("videoUrl", url).put("title", it.name)
                         .put("useFfmpeg", true).put("streamType", "file").put("tvIp", tvIp());
                     if (durationSec > 0) body.put("duration", durationSec);
                     JSONObject r = new JSONObject(post(pc + "/api/cast", body.toString()));
-                    String msg = r.optBoolean("success") ? "" : "AUTH_REQUIRED".equals(r.optString("code")) ? (pcPin.isEmpty() ? "Bilgisayar paneli şifreli: TV sekmesi › Bilgisayar paneli bölümüne şifreyi yazın." : "Bilgisayar paneli şifresi yanlış: TV sekmesinden düzeltin.") : r.optString("error", "bilinmeyen hata") + (r.has("hint") ? " — " + r.optString("hint") : "");
+                    String msg = r.optBoolean("success") ? "" : PcLink.errorText(r);
                     js("__sg.pcItemResult(" + r.optBoolean("success") + ", " + JSONObject.quote(msg) + ")");
                 } catch (Exception e) {
                     js("__sg.pcItemResult(false, " + JSONObject.quote("Bilgisayara ulaşılamadı: " + e.getMessage()) + ")");
@@ -519,15 +528,8 @@ public class MainActivity extends Activity {
                     if (!tv.isEmpty()) try { tvPing = java.net.InetAddress.getByName(tv).isReachable(1500); } catch (Exception ignored) { }
                     o.put("tvPing", tvPing);
                     String pcState = "none";
-                    if (!pc.isEmpty()) {
-                        try {
-                            java.net.HttpURLConnection h = (java.net.HttpURLConnection) new java.net.URL(pc + "/api/health").openConnection();
-                            h.setConnectTimeout(2500); h.setReadTimeout(4000);
-                            pcState = h.getResponseCode() == 200 ? "ok" : "http " + h.getResponseCode();
-                            h.disconnect();
-                        } catch (Exception e) { pcState = "unreachable"; }
-                    }
-                    o.put("pc", pcState);
+                    if (!pc.isEmpty()) pcState = PcLink.alive(prefs, pc, 2500) ? "ok" : PcLink.canWake(prefs) ? "asleep" : "unreachable";
+                    o.put("pc", pcState).put("pcWake", PcLink.canWake(prefs));
                     js("__sg.diag(" + o + ")");
                 } catch (Exception e) { js("__sg.diag(null)"); }
             }).start();
@@ -616,7 +618,44 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface public void openPanel() {
             String pc = prefs.getString("pcUrl", "");
-            if (!pc.isEmpty()) runOnUiThread(() -> web.loadUrl(pc + "/"));
+            if (pc.isEmpty()) return;
+            new Thread(() -> {
+                if (awake(pc)) runOnUiThread(() -> web.loadUrl(pc + "/"));
+                else js("__sg.err(" + JSONObject.quote(PcLink.unreachable(prefs)) + ")");
+            }).start();
+        }
+
+        // ── Bilgisayarı uyandır / uyut ──
+        @JavascriptInterface public void pcWake() {
+            final String pc = prefs.getString("pcUrl", "");
+            new Thread(() -> {
+                boolean ok = !pc.isEmpty() && awake(pc);
+                js("__sg.pcWoke(" + ok + ", " + JSONObject.quote(ok ? "" : pc.isEmpty() ? "Bilgisayar paneli bulunamadı (Ağda ara)." : PcLink.unreachable(prefs)) + ")");
+            }).start();
+        }
+
+        /** force: yayın / kayıt sürse de uyut */
+        @JavascriptInterface public void pcSleep(boolean force) {
+            final String pc = prefs.getString("pcUrl", "");
+            new Thread(() -> {
+                try {
+                    if (pc.isEmpty()) throw new Exception("Bilgisayar paneli bulunamadı");
+                    JSONObject r = new JSONObject(PcLink.post(pc + "/api/power/sleep", new JSONObject().put("force", force).toString(), 10000));
+                    boolean ok = r.optBoolean("success");
+                    js("__sg.pcSlept(" + ok + ", " + JSONObject.quote(ok ? "" : PcLink.errorText(r)) + ", " + "BUSY".equals(r.optString("code")) + ")");
+                } catch (Exception e) {
+                    js("__sg.pcSlept(false, " + JSONObject.quote("Bilgisayara ulaşılamadı (zaten uyuyor olabilir).") + ", false)");
+                }
+            }).start();
+        }
+
+        /** Uygulama içi tarayıcı: sitedeki videoyu yakalar, bilgisayar üzerinden TV'de açar */
+        @JavascriptInterface public void openBrowser(String url) {
+            runOnUiThread(() -> {
+                Intent i = new Intent(MainActivity.this, BrowserActivity.class);
+                if (url != null && !url.trim().isEmpty()) i.putExtra("url", url.trim());
+                startActivity(i);
+            });
         }
 
         /** İnternetten metin indir (IPTV listesi); tarayıcı kısıtlamasına (CORS) takılmadan */
@@ -635,7 +674,12 @@ public class MainActivity extends Activity {
             try { ((Vibrator) getSystemService(Context.VIBRATOR_SERVICE)).vibrate(ms); } catch (Exception ignored) { }
         }
 
-        @JavascriptInterface public String version() { return "2.4"; }
+        @JavascriptInterface public String version() { return "2.5"; }
+    }
+
+    /** Bilgisayar uykudaysa uyandırır ve sunucunun cevap vermesini bekler (arka plan iş parçacığında) */
+    private boolean awake(String pc) {
+        return PcLink.ensureAwake(prefs, pc, m -> js("__sg.info(" + JSONObject.quote(m) + ")"));
     }
 
     /** Ağdaki SunGate sunucusunu bulur: önce kayıtlı adres, sonra aynı alt ağın tamamı (paralel) */
