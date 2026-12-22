@@ -1400,6 +1400,8 @@
     "FFmpeg bulunamadı.": "FFmpeg not found.",
     "SunGate uygulamasını Baslat dosyasıyla yeniden açın: FFmpeg eksikse kurmayı teklif eder. Elle kurduysanız PATH ayarına ekli olmalı. Ayarlar > Sistem Durumu ekranından kontrol edebilirsiniz.": "Reopen SunGate with the Baslat file: it offers to install FFmpeg if missing. If you installed it by hand, it must be on PATH. You can check under Settings > System status.",
     "YouTube bot doğrulaması istedi.": "YouTube asked for bot verification.",
+    "Site bu videoyu vermedi (HTTP 403).": "The site refused this video (HTTP 403).",
+    "Biraz sonra yeniden deneyin. Sürerse Islemler.bat › \"YouTube motorunu güncelle\" ile yt-dlp'yi güncelleyin.": "Try again in a little while. If it keeps happening, update yt-dlp with Islemler.bat › \"YouTube motorunu güncelle\".",
     "Islemler.bat › \"YouTube motorunu güncelle\" ile yt-dlp'yi güncelleyin. Sorun sürerse bir süre bekleyip tekrar deneyin.": "Update yt-dlp with Islemler.bat › \"Update the YouTube engine\". If it persists, wait a while and try again.",
     "Video erişilebilir değil (silinmiş, gizli veya henüz başlamamış).": "The video isn't available (deleted, private or not started yet).",
     "Bu link yt-dlp tarafından desteklenmiyor.": "This link isn't supported by yt-dlp.",

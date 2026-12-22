@@ -231,13 +231,15 @@ class MediaExtractor {
 
     /**
      * @param {string} url
-     * @param {{ referer?: string, timeoutMs?: number, maxHeight?: number }} [opts]
+     * @param {{ referer?: string, timeoutMs?: number, maxHeight?: number, fresh?: boolean }} [opts]
+     *   fresh: önceden hazırlanan adres kullanılmaz (eldeki adres ölü çıktı)
      */
-    async resolve(url, { referer = '', timeoutMs = 60000, maxHeight = 720 } = {}) {
+    async resolve(url, { referer = '', timeoutMs = 60000, maxHeight = 720, fresh = false } = {}) {
         // Önceden hazırlandıysa (sıradaki şarkı: prefetch) bekletmeden o kullanılır (bir kez)
         const key = MediaExtractor.prefetchKey(url, referer, maxHeight);
         const pre = MediaExtractor._prefetch.get(key);
-        if (pre && Date.now() - pre.at < MediaExtractor.PREFETCH_TTL_MS) {
+        if (fresh) MediaExtractor._prefetch.delete(key);
+        else if (pre && Date.now() - pre.at < MediaExtractor.PREFETCH_TTL_MS) {
             MediaExtractor._prefetch.delete(key);
             const got = await pre.job.catch(() => null);
             if (got) { Logger.info('EXTRACTOR', `⚡ Önceden hazırlanmıştı: ${url}`); return got; }

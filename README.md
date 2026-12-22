@@ -272,6 +272,7 @@ sungate/
 │   ├── SceneSearch.js     Replik ara: altyazı metninde sahne bulma
 │   ├── Tmdb.js            TMDB istemcisi, dosya adından film/dizi tanıma
 │   ├── Recommender.js     Ne izlesem?: kütüphane, izleme günlüğü, öneriler
+│   ├── StreamCheck.js     Site adresi açılıyor mu (403): ölü adres yeniden alınır
 │   ├── MediaHeaders.js    Eklentinin bildirdiği tarayıcı başlıkları (çerez/Referer), alan adına göre
 │   ├── Epg.js             TV rehberi: XMLTV indirme, kanal eşleştirme, şu an / sırada, ızgara
 │   ├── Xtream.js          Xtream Codes istemcisi: canlı / film / dizi, rehber, geriye dönük izleme

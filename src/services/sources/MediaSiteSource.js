@@ -3,15 +3,62 @@
  * bunları TV'ye uygun hale getirir. Kayıtlı video VOD olarak (sarılabilir), canlı yayın sürekli
  * akış olarak gider.
  */
-const { SourceResolver } = require('./SourceResolver');
+const { SourceResolver, castError } = require('./SourceResolver');
+
+const REFRESH_TIMEOUT_MS = 25000; // oynatırken: TV parçayı en çok 60 sn bekler
 
 class MediaSiteSource extends SourceResolver {
+    /** Görüntü ya da ses adresi ölü mü: HTTP kodu, değilse 0 */
+    async deadStatus(streams, referer) {
+        const { streamCheck } = this.env;
+        if (!streamCheck) return 0;
+        const s = await Promise.all([streams.video, streams.audio].filter(Boolean).map(u => streamCheck.dead(u, { referer })));
+        return s.find(Boolean) || 0;
+    }
+
+    /**
+     * yt-dlp bazen baştan ölü adres verir (YouTube'da HTTP 403): gönderilmeden bakılır, ölüyse yeniden alınır.
+     * YouTube'da en çok üç kez (ölçümde ilk adreslerin yaklaşık üçte biri ölüydü), başka sitede bir kez (orada ret çoğu zaman sitenin kendi korumasıdır).
+     * @returns {Promise<{ streams: object, dead: number }>} dead: son adres de ölüyse HTTP kodu
+     */
+    async openable(streams, pageUrl, { referer, maxHeight }) {
+        const { mediaExtractor, logger: Logger } = this.env;
+        let dead = await this.deadStatus(streams, referer);
+        const tries = /googlevideo\.com/i.test(streams.video) ? 3 : 1;
+        for (let i = 1; dead && i <= tries; i++) {
+            Logger.warn('EXTRACTOR', `Site çalışmayan bir video adresi verdi (HTTP ${dead}); yeni adres alınıyor (${i}/${tries})…`);
+            let next;
+            try { next = await mediaExtractor.resolve(pageUrl, { referer, maxHeight, fresh: true }); } catch (e) { break; }
+            streams = next;
+            dead = await this.deadStatus(streams, referer);
+            if (!dead) Logger.success('EXTRACTOR', '✅ Yeni adres çalışıyor.');
+        }
+        return { streams, dead };
+    }
+
+    /** Oynatırken adres geçersiz olunca (uzun duraklatma) yenisi: { video, audio }; alınamazsa null */
+    async refreshed(pageUrl, { referer, maxHeight, copy, audio }) {
+        const { mediaExtractor, MediaInfo, logger: Logger } = this.env;
+        try {
+            const s = await mediaExtractor.resolve(pageUrl, { referer, maxHeight, fresh: true, timeoutMs: REFRESH_TIMEOUT_MS });
+            // Yayın aynı düzende sürmeli: görüntü kopyalanıyorsa yenisi de kopyalanabilmeli, ses yine ayrı / birleşik olmalı
+            if (!!s.audio !== audio) return null;
+            if (copy && !MediaInfo.remoteCopyOk(s, this.env.deviceCaps ? this.env.deviceCaps() : {})) return null;
+            return { video: s.video, audio: s.audio };
+        } catch (e) {
+            Logger.warn('EXTRACTOR', 'Yeni video adresi alınamadı.');
+            return null;
+        }
+    }
+
     async resolve(job) {
         const { mediaExtractor, logger: Logger, HlsTools, MediaInfo, explainedError } = this.env;
         const { referer, localIp, targetHeight, preset, maxrate, bufsize, encoder, dialogBoost, audioDelay,
             localSubtitlePath, imageSubIndex, subSize, subStyle, subDelay } = job;
         try {
-            const streams = job.preStreams || await mediaExtractor.resolve(job.videoUrl, { referer, maxHeight: targetHeight });
+            const pageUrl = job.videoUrl;
+            const { streams, dead } = await this.openable(job.preStreams || await mediaExtractor.resolve(pageUrl, { referer, maxHeight: targetHeight }),
+                pageUrl, { referer, maxHeight: targetHeight });
             // Canlı yayın mı (Twitch, YouTube canlı)? Canlıda "dakikadan başlat" olmaz: FFmpeg o kadar süre bekler.
             let mediaLive = !!streams.isLive;
             if (!mediaLive && !streams.audio && /\.m3u8(\?|$)/i.test(streams.video)) {
@@ -70,11 +117,18 @@ class MediaSiteSource extends SourceResolver {
             if (Number(streams.fps) > 0) mediaData.sourceFps = Number(streams.fps);
             if (!streams.audioOnly && !mediaData.fixedFrame && this.smoothLive(mediaLive, targetHeight)) mediaData.smoothLive = true;
             if (!mediaData.audio) await this.probeLive(mediaData);
+            mediaData.refresh = () => this.refreshed(pageUrl, { referer, maxHeight: targetHeight, copy: !!mediaData.videoCopy, audio: !!mediaData.audio });
             // Film/kayıtlı video: baştan tam liste (TV kumandasıyla sarılabilir)
             if (!mediaLive && Number(job.duration) > 30) {
                 if (await this.tryVod(job, { ...mediaData, isLive: false }, Number(job.duration))) {
                     Logger.success('SERVER', `✅ Film (VOD) linki oluşturuldu: ${job.videoUrl}`);
                 }
+            }
+            // Adres ölü, film de hazırlanamadı: TV'ye siyah ekran göndermek yerine söylenir
+            if (dead && !job.vodStarted && !mediaLive && Number(job.duration) > 30) {
+                throw castError(502, `Site bu videoyu vermedi (HTTP ${dead}).`, {
+                    code: 'STREAM_DENIED', hint: 'Biraz sonra yeniden deneyin. Sürerse Islemler.bat › "YouTube motorunu güncelle" ile yt-dlp\'yi güncelleyin.'
+                });
             }
             if (!job.vodStarted) {
                 job.videoUrl = this.pipeUrl(mediaData, localIp);
@@ -84,7 +138,7 @@ class MediaSiteSource extends SourceResolver {
                 Logger.success('SERVER', `✅ Medya Proxy linki oluşturuldu: ${job.videoUrl}`);
             }
         } catch (e) {
-            throw explainedError(e, 'ytdlp', 'EXTRACTOR');
+            throw e && e.code === 'STREAM_DENIED' ? e : explainedError(e, 'ytdlp', 'EXTRACTOR');
         }
     }
 }

@@ -764,7 +764,7 @@ const castSources = (() => {
     const env = {
         mediaExtractor, videoSniffer, transcodeEngine, proxyManager, hlsBridge, hlsRelay, vod: vodService, config: ConfigManager, logger: Logger, port: PORT,
         explainError, explainedError, qualityParams, localFileUrl, fmtClock, isPrivateHost: (h) => VideoSniffer.isPrivateHost(h), HlsTools, MediaInfo,
-        deviceCaps, blackBars: new BlackBars({ logger: Logger })
+        deviceCaps, blackBars: new BlackBars({ logger: Logger }), streamCheck: require('./src/StreamCheck')
     };
     return { media: new MediaSiteSource(env), page: new PageSource(env), direct: new DirectSource(env) };
 })();

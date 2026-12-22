@@ -18,6 +18,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 const Logger = require('./Logger');
+const { DENIED_RE } = require('./StreamCheck');
 
 const SEGMENT_SEC = 6;
 const LOOKAHEAD = 4;          // çalışan FFmpeg'in bu kadar parça ilerisi istenirse beklenir, yeniden başlatılmaz
@@ -29,6 +30,8 @@ const IDLE_MS = 180000;       // 3 dk parça istenmezse kodlayıcı durdurulur
 // yeniden başlatılır. Aynı yerde en fazla 3 deneme (artan bekleme); sonra atlanır.
 const SKIP_RE = /failed too many times, skipping/i;
 const REPAIR_WAIT_MS = [6000, 12000, 20000];
+// Adres geçersiz olunca (403) yenisi alınır; sürekli reddeden sitede sonsuza dek denenmesin
+const REFRESH_MAX = 3, REFRESH_WINDOW_MS = 600000;
 
 /**
  * Parça başlangıç saniyeleri (saf fonksiyon: test edilebilir).
@@ -114,6 +117,8 @@ class VodSession {
         this.holdUntil = 0;
         this.holdFrom = Infinity;
         this._resume = null;
+        this._refreshing = false;     // yeni adres alınıyor: kodlayıcı başlatılmaz
+        this._refreshAt = [];
         // Film sonu özeti için sayaçlar
         this.stats = { served: new Set(), seeks: 0, skips: 0, repaired: 0, lost: 0, crashes: 0 };
         this.relayStats = o.relayStats || null;
@@ -220,6 +225,37 @@ class VodSession {
         if (this._resume.unref) this._resume.unref();
     }
 
+    /**
+     * Site adresi reddetti (HTTP 403): uzun duraklatılan filmde adresin süresi dolmuştur. data.refresh varsa
+     * kodlayıcı durdurulur, yeni adres alınır, aynı noktadan sürdürülür. Reddedilince FFmpeg temiz de kapanabildiği
+     * (film bitti sanılır) için satır görülür görülmez davranılır.
+     */
+    async _onDenied(run) {
+        if (typeof this.data.refresh !== 'function' || run !== this.run || run.exited || run.cutFrom !== undefined || this.closed || this._refreshing) return;
+        const now = Date.now();
+        this._refreshAt = this._refreshAt.filter(t => now - t < REFRESH_WINDOW_MS);
+        if (this._refreshAt.length >= REFRESH_MAX) return;
+        this._refreshAt.push(now);
+        this._scan(run);
+        const k = Math.max(run.start, run.next - 1);
+        run.cutFrom = k;
+        for (const i of [...this.done.keys()]) {
+            if (i >= k && path.basename(this.done.get(i)).startsWith(`r${run.no}_`)) this.done.delete(i);
+        }
+        Logger.warn('VOD', `🔑 Video adresi artık geçerli değil; ${fmt(this.starts[k])} noktasından sürdürmek için yenisi alınıyor…`);
+        this._refreshing = true;
+        this._stopRun();
+        let next = null;
+        try { next = await this.data.refresh(); } catch (e) { next = null; }
+        this._refreshing = false;
+        if (this.closed) return;
+        if (next && next.video) {
+            this.data = { ...this.data, ...next };
+            Logger.success('VOD', '✅ Yeni video adresi alındı.');
+        }
+        this._startRun(k, { quiet: true });
+    }
+
     _inWindow(i) {
         const r = this.run;
         return !!r && !r.exited && i >= r.start && i <= r.next + LOOKAHEAD;
@@ -246,8 +282,8 @@ class VodSession {
         } else cleanup();
     }
 
-    /** @param {number} i @param {{ repair?: boolean }} [o] - repair: atlanan parçanın yeniden denenmesi */
-    _startRun(i, { repair = false } = {}) {
+    /** @param {number} i @param {{ repair?: boolean, quiet?: boolean }} [o] - repair: atlanan parçanın yeniden denenmesi; quiet: günlüğe sarma yazılmaz */
+    _startRun(i, { repair = false, quiet = false } = {}) {
         this._stopRun();
         // Kodlayıcı yeniden başladı (bekleme bitti ya da TV başka yere sardı): bekletme kalkar
         this.holdUntil = 0;
@@ -284,6 +320,7 @@ class VodSession {
         proc.stderr.on('data', (c) => {
             const text = tail + c;
             tail = text.slice(-200);
+            if (DENIED_RE.test(text)) { tail = ''; this._onDenied(run); return; }
             if (SKIP_RE.test(text)) { tail = ''; this._onSkip(run); }
         });
         proc.on('close', (code) => {
@@ -299,7 +336,7 @@ class VodSession {
             }
         });
         if (repair) Logger.info('VOD', `🔁 Film ${fmt(start)} noktasından yeniden hazırlanıyor.`);
-        else if (i !== this.first || no > 1) Logger.info('VOD', `⏩ TV ${fmt(start)} noktasına sardı; film oradan hazırlanıyor.`);
+        else if (!quiet && (i !== this.first || no > 1)) Logger.info('VOD', `⏩ TV ${fmt(start)} noktasına sardı; film oradan hazırlanıyor.`);
     }
 
     /** TV sırayla değil de uzak bir parça istediyse kumandadan sarmıştır */
@@ -338,7 +375,7 @@ class VodSession {
 
         const gen = ++this.reqGen;
         // Atlanan parça yeniden denenmeyi bekliyorsa kodlayıcı hemen başlatılmaz (site soğusun)
-        if (!this._inWindow(i) && !this._held(i) && !this._resume) this._startRun(i);
+        if (!this._inWindow(i) && !this._held(i) && !this._resume && !this._refreshing) this._startRun(i);
         const deadline = Date.now() + WAIT_MS + (this._held(i) ? this.holdUntil - Date.now() : 0);
         let restarted = false;
         while (!this.closed && Date.now() < deadline) {
@@ -350,7 +387,7 @@ class VodSession {
                 // Daha yeni bir istek FFmpeg'i başka yere taşıdıysa bu eski istek beklemesin
                 if (gen !== this.reqGen) return null;
                 // Bekleme sürüyor ya da bitip yeniden deneme başlamak üzere: o başlatır
-                if (this._held(i) || this._resume) continue;
+                if (this._held(i) || this._resume || this._refreshing) continue;
                 const r = this.run;
                 // Atlama yüzünden durdurulan kodlayıcı çökmüş sayılmaz
                 if (r && r.exited && r.code !== 0 && restarted && r.cutFrom === undefined) return null; // aynı yerde ikinci kez çöktü
@@ -365,7 +402,7 @@ class VodSession {
     /** Hazır parça veriliyorsa ama kodlayıcı durmuşsa (ör. sarıp geri dönülünce) önden üretmeyi sürdür */
     _ensureAhead(i) {
         const want = i + 1;
-        if (want >= this.count || this.done.has(want) || this._inWindow(want) || this._held(want)) return;
+        if (want >= this.count || this.done.has(want) || this._inWindow(want) || this._held(want) || this._refreshing) return;
         if (this.run && !this.run.exited) return; // başka bölgeyi üretiyor; o parça istenince gelinir
         this._startRun(want);
     }

@@ -15,6 +15,7 @@ const path = require('path');
 const fs = require('fs');
 const Logger = require('./Logger');
 const MediaHeaders = require('./MediaHeaders');
+const { DENIED_RE } = require('./StreamCheck');
 const HdrTonemap = require('./HdrTonemap');
 const BlackBars = require('./BlackBars');
 const { HlsRelay } = require('./HlsRelay');
@@ -1131,6 +1132,8 @@ class TranscodeEngine {
             });
 
             proc.stderr.on('data', TranscodeEngine._watchStderr(restarts ? `Yayın (yeniden bağlantı ${restarts})` : 'Yayın'));
+            let denied = false; // site adresi reddetti (süresi dolmuş): yeniden bağlanmadan önce yenisi alınır
+            proc.stderr.on('data', (c) => { if (DENIED_RE.test(String(c))) denied = true; });
 
             proc.on('close', (code) => {
                 TranscodeEngine._activeProcesses.delete(proc);
@@ -1155,7 +1158,19 @@ class TranscodeEngine {
                         restarts++;
                         const delay = Math.min(1000 * restarts, 5000);
                         Logger.warn('FFMPEG', `Kaynak koptu (${TranscodeEngine._describeExit(code)}). TV bağlantısı açık tutuluyor, ${delay / 1000} sn sonra yeniden bağlanılıyor (deneme ${restarts}/${MAX_RESTARTS}).`);
-                        restartTimer = setTimeout(start, delay);
+                        restartTimer = setTimeout(async () => {
+                            if (denied && typeof currentData.refresh === 'function' && restarts % 5 === 1) {
+                                const old = currentData.video;
+                                const next = await currentData.refresh().catch(() => null);
+                                if (closed || current) return; // bu arada TV kapattı ya da takip yeni yayına geçti
+                                if (next && next.video && currentData.video === old) {
+                                    currentData = { ...currentData, ...next };
+                                    ffmpegArgs = this._buildArgs(currentData);
+                                    Logger.info('FFMPEG', '🔑 Yayın adresi yenilendi.');
+                                }
+                            }
+                            start();
+                        }, delay);
                         TranscodeEngine._emitLive('liveRetry', currentData, restarts);
                     };
                     // Temiz kapanış: yayın bitmiş olabilir. X'te yayın bitince liste baştan sona kayda dönüşüyor;
