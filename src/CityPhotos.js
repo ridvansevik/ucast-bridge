@@ -2,7 +2,7 @@
  * CityPhotos — boşta ekran için şehrin fotoğrafları (Wikimedia Commons, anahtarsız, özgür lisanslı).
  *
  * Commons'ta iki grup arama yapılır (bkz. searches): şehrin kendisi (adı, manzarası, panoraması, sahili)
- * ve köy / kırsal manzara (şehrin köyleri ve Türkiye'nin kırsalı). Ayarlarda yakındaki yerler (ilçe, köy)
+ * ve köy / kırsal manzara (şehrin köyleri; fotoğraf azsa Türkiye'nin kırsalı). Ayarlarda yakındaki yerler (ilçe, köy)
  * yazılıysa her birinin Commons kategorisi ve adıyla aramalar da eklenir (bkz. placePhotos). Yatay, büyük, JPEG fotoğraflar
  * arasından manzara / sahil / kale / köy / tarla gibi adlar ve Commons'un "kaliteli / seçkin" işaretli
  * olanları öne alınır; harita, bayrak, otel içi, yemek gibi manzara olmayanlar elenir. Seçilenlerin 1920 px
@@ -22,7 +22,10 @@ const UA = 'SunGateCast/1.0 (ambient screen)';
 const REFRESH_MS = 30 * 24 * 3600 * 1000;
 // liste.json biçimi: 2 = şehir + köy / kırsal grupları (eski, tek aramalı liste hemen yenilenir);
 // listede hangi yakın yerlerin arandığı da yazar (places): yerler değişince liste yenilenir
-const LIST_VERSION = 2;
+// 3 = başka illerin köyleri yalnız fotoğraf azsa (bkz. FILL_BELOW)
+const LIST_VERSION = 3;
+// Şehrin kendisi, köyleri ve yakındaki yerlerden bu kadar fotoğraf çıkmazsa Türkiye'nin kırsalıyla tamamlanır
+const FILL_BELOW = 20;
 // Commons art arda gelen isteklerde "çok fazla istek" der: aramalar arasında kısa bekleme
 const GAP_MS = 600;
 // Fotoğraf bilgileri: adres (1920 px), boyut, tür, fotoğrafçı, lisans, açıklama, kalite işareti
@@ -131,7 +134,7 @@ function pick(pages, max = 15, { rural = false, about = null } = {}) {
         if (typeof p.index === 'number') score -= p.index / 40; // aramanın kendi sırası da önemli
         const artist = plain(m.Artist && m.Artist.value).slice(0, 60);
         const credit = [name.slice(0, 70), artist ? `Foto: ${artist}` : '', license, 'Wikimedia Commons'].filter(Boolean).join('  ·  ');
-        out.push({ title: name, url: i.thumburl, credit, score });
+        out.push({ title: name, url: i.thumburl, credit, score, text: fold(`${name} ${desc.slice(0, 400)}`) });
     }
     out.sort((a, b) => b.score - a.score);
     return out.slice(0, max);
@@ -315,6 +318,7 @@ class CityPhotos {
                 let pages;
                 try { pages = await this.search(q); } catch (e) { failed++; continue; }
                 for (const c of pick(pages, 100, { rural, about })) {
+                    if (rural) { const own = cityPattern(city); c.local = !!(own && own.test(c.text)); if (c.local) c.score += 6; }
                     const key = sameKey(c.title) || c.title;
                     const prev = byKey.get(key);
                     if (!prev || prev.score < c.score) byKey.set(key, c);
@@ -324,6 +328,13 @@ class CityPhotos {
                 .filter(([k, c]) => !seen.has(k) && !seenTitles.has(c.title)).slice(0, g.max);
             list.forEach(([k, c]) => { seen.add(k); seenTitles.add(c.title); });
             byGroup[g.group] = list.map(([, c]) => ({ ...c, group: g.group }));
+            if (rural) {
+                // Şehir geçmeyen köyler (Hatay, Adana, Niğde…) yalnız eksik kalanı tamamlar
+                const own = cityPattern(city);
+                const local = byGroup.kirsal.filter(c => c.local || !own), other = byGroup.kirsal.filter(c => own && !c.local);
+                const have = (byGroup.sehir || []).length + (byGroup.yakin || []).length + local.length;
+                byGroup.kirsal = local.concat(other.slice(0, Math.max(0, FILL_BELOW - have)));
+            }
             if (g.group === 'sehir') {
                 // Yakındaki yerler: her yerden sırayla birer fotoğraf (biri ötekileri bastırmasın). Az fotoğraflı
                 // yerler için aynı yerin serisinden de birkaç fotoğraf olabilir (baraj gölünün farklı açıları).

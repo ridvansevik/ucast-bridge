@@ -109,3 +109,11 @@ test('namaz: yatsıdan sonra yarının imsakı (Ramazan\'ın ilk gecesi sahur)',
     f.now = () => Date.UTC(2026, 11, 3, 23, 30);
     assert.strictEqual(await f.prayer(geo), 'Sahura 4 sa 13 dk · 06:43');
 });
+
+test('başlayan maç "sıradaki" diye kalmaz: oynanırken "oynanıyor", bitince yazılmaz', () => {
+    const next = { strHomeTeam: 'Fenerbahçe', strAwayTeam: 'Rizespor', strTimestamp: '2026-12-22T17:30:00' };
+    const start = Date.UTC(2026, 11, 22, 17, 30);
+    assert.match(matchLines(null, next, new Date(start - 3600000))[0], /^Sıradaki maç/);
+    assert.match(matchLines(null, next, new Date(start + 3600000))[0], /^Maç oynanıyor: Fenerbahçe – Rizespor/);
+    assert.deepStrictEqual(matchLines(null, next, new Date(start + 3 * 3600000)), []);
+});

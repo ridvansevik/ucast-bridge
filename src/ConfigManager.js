@@ -51,6 +51,8 @@ class ConfigManager {
         ambientPrayer: true,     // sıradaki namaz vaktine geri sayım (Ramazan'da iftar / sahur)
         ambientMarket: true,     // dolar, euro, gram altın
         ambientTeam: '',         // takımın son ve sıradaki maçı ('' = gösterilmez)
+        quakeAlert: true,        // şehrin çevresindeki depremler (AFAD, EMSC); yalnız ambientCity yazılıysa
+        quakeMin: 3,             // yakındaki (150 km) depremlerde haber verilecek en küçük büyüklük
         // ── Canlı yayın takibi (X) ── hesap adı (@ olmadan) ya da görünen ad, küçük harf
         liveFollowPrefer: [],    // bu hesapların yayınları önce denenir (listedeki sırayla)
         liveFollowBlock: []      // bu hesapların yayınları hiç açılmaz
@@ -104,7 +106,7 @@ class ConfigManager {
         const VALID_KEYS = ['serverPort', 'defaultTvIp', 'defaultQuality', 'defaultEncoder', 'defaultMode', 'useFfmpeg', 'normalizeAudio', 'liveFruc', 'autoUpdateYtdlp', 'recordMaxGb', 'autoNextEpisode', 'youtubeCast',
             'localMode', 'localQuality', 'preferAudio', 'autoSubtitle', 'autoResume', 'autoSkipIntro', 'sponsorBlock', 'youtubeSubtitles', 'tvProfile', 'tmdbKey', 'libraryFolders',
             'osKey', 'osUser', 'osPass', 'subtitleLang', 'subtitleAutoFind', 'epgUrl', 'ambientCity', 'ambientAuto', 'ambientSeconds', 'ambientCityPhotos', 'ambientPlaces',
-            'ambientPrayer', 'ambientMarket', 'ambientTeam', 'liveFollowPrefer', 'liveFollowBlock', 'pcSleepMin'];
+            'ambientPrayer', 'ambientMarket', 'ambientTeam', 'liveFollowPrefer', 'liveFollowBlock', 'pcSleepMin', 'quakeAlert', 'quakeMin'];
         
         for (const [key, value] of Object.entries(newConfig)) {
             if (!VALID_KEYS.includes(key)) continue; // Bilinmeyen anahtarları yok say
@@ -116,7 +118,7 @@ class ConfigManager {
                 finalValue = parseInt(value, 10);
                 if (!(finalValue >= 1 && finalValue <= 65535)) throw new Error(`Geçersiz port: ${value}`);
             }
-            if (['useFfmpeg', 'normalizeAudio', 'liveFruc', 'autoUpdateYtdlp', 'autoNextEpisode', 'youtubeCast', 'autoSubtitle', 'autoResume', 'autoSkipIntro', 'sponsorBlock', 'youtubeSubtitles', 'subtitleAutoFind', 'ambientAuto', 'ambientCityPhotos', 'ambientPrayer', 'ambientMarket'].includes(key)) finalValue = value === true || value === 'true';
+            if (['useFfmpeg', 'normalizeAudio', 'liveFruc', 'autoUpdateYtdlp', 'autoNextEpisode', 'youtubeCast', 'autoSubtitle', 'autoResume', 'autoSkipIntro', 'sponsorBlock', 'youtubeSubtitles', 'subtitleAutoFind', 'ambientAuto', 'ambientCityPhotos', 'ambientPrayer', 'ambientMarket', 'quakeAlert'].includes(key)) finalValue = value === true || value === 'true';
             if (key === 'localMode' && !['', 'direct', 'vod', 'transcode'].includes(value)) throw new Error(`Geçersiz dosya gönderim yöntemi: ${value}`);
             if (key === 'localQuality' && !['', '1080p', '720p', '480p'].includes(value)) throw new Error(`Geçersiz dosya kalitesi: ${value}`);
             if (key === 'preferAudio' && !['tr', 'original', 'default'].includes(value)) throw new Error(`Geçersiz ses tercihi: ${value}`);
@@ -166,6 +168,10 @@ class ConfigManager {
             if (key === 'ambientSeconds') {
                 finalValue = Math.round(Number(value));
                 if (!(finalValue >= 10 && finalValue <= 600)) throw new Error('Fotoğraf süresi 10 ile 600 saniye arasında olmalı.');
+            }
+            if (key === 'quakeMin') {
+                finalValue = Number(value);
+                if (!(finalValue >= 2.5 && finalValue <= 6)) throw new Error('Deprem büyüklüğü 2,5 ile 6 arasında olmalı.');
             }
             if (key === 'ambientTeam') {
                 finalValue = String(value || '').trim();

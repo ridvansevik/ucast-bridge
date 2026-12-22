@@ -261,6 +261,7 @@ const { SleepService } = require('./src/services/SleepService');
 const { AmbientScreen } = require('./src/AmbientScreen');
 const { CityPhotos } = require('./src/CityPhotos');
 const { AmbientFeeds } = require('./src/AmbientFeeds');
+const { QuakeWatch } = require('./src/QuakeWatch');
 const { FavoritesRoutes } = require('./src/routes/FavoritesRoutes');
 const { ScheduleRoutes } = require('./src/routes/ScheduleRoutes');
 const { CatalogRoutes } = require('./src/routes/CatalogRoutes');
@@ -513,6 +514,8 @@ app.post('/api/settings', (req, res) => {
         if (newSettings.osUser === '') newSettings.osPass = '';
         else if (newSettings.osPass === '' || newSettings.osPass === undefined) delete newSettings.osPass;
         const updated = ConfigManager.update(newSettings);
+        // Şehir / deprem ayarı değişti: sıradaki dakika beklenmesin
+        if (['ambientCity', 'quakeAlert', 'quakeMin'].some(k => newSettings[k] !== undefined)) quakes.poll();
         // Boşta ekranın şehri değiştiyse fotoğrafları şimdiden insin (ilk açılış beklemesin)
         if ((newSettings.ambientCity !== undefined || newSettings.ambientPlaces !== undefined) && updated.ambientCity && updated.ambientCityPhotos !== false) {
             cityPhotos.get(updated.ambientCity, { waitMs: 0, places: updated.ambientPlaces || '' }).catch(() => { });
@@ -1709,6 +1712,7 @@ new ScheduleRoutes(appContext).mount(app);
 //   GET  /api/ambient                            durum
 //   POST /api/ambient/start { tvIp }             TV'de aç
 //   POST /api/ambient/stop                       kapat (TV'ye durdur tuşu gider)
+//   POST /api/ambient/quake-demo                 deprem uyarısının nasıl göründüğünü 1 dk gösterir
 // ═══════════════════════════════════════════════
 /** Telefondan yüklenen fotoğraflar (yenisi önce) */
 function uploadedImages() {
@@ -1742,11 +1746,14 @@ async function ambientInfo() {
 const cityPhotos = new CityPhotos({ dir: Paths.data('gecici', 'ambient', 'sehir'), logger: Logger });
 // Namaz vakitleri, döviz / altın, maçlar, radyo (src/AmbientFeeds.js)
 const ambientFeeds = new AmbientFeeds({ logger: Logger });
+// Çevredeki depremler (src/QuakeWatch.js): ekranda uyarı, panelde bildirim
+const quakes = new QuakeWatch({ geo: () => ambient.locate(), config: ConfigManager, logger: Logger });
 const ambient = appContext.register('ambient', new AmbientScreen({
     workDir: Paths.data('gecici', 'ambient'),
     photos: uploadedImages,
     cityPhotos,
     feeds: ambientFeeds,
+    quakes,
     tv: tvService, playback: playbackService, port: PORT, config: ConfigManager, logger: Logger,
     info: ambientInfo
 }));
@@ -1772,6 +1779,10 @@ app.post('/api/ambient/start', async (req, res) => {
         if (e.code === 'NO_FONT') return sendError(res, 500, e.message, { code: e.code });
         handleError(res, e, contextOf(req));
     }
+});
+app.post('/api/ambient/quake-demo', (req, res) => {
+    if (!ambient.demoQuake()) return sendError(res, 409, 'Boşta ekran açık değil.', { code: 'NOT_ACTIVE', hint: 'Önce kumandadan boşta ekranı TV\'de açın, sonra deneyin.' });
+    res.json({ success: true });
 });
 app.post('/api/ambient/stop', async (req, res) => {
     const pb = playbackService.current;
@@ -1869,6 +1880,7 @@ app.get('/api/health', (req, res) => {
         recording: recorder.status(),
         slideshow: SlideShow.status(),
         ambient: ambient.status(),
+        quake: quakes.alert(),
         favoritesVersion: favorites.version,
         queueVersion: queueService.version,
         sleep: sleepService.state(),
@@ -2008,6 +2020,9 @@ const server = app.listen(PORT, () => {
   ╚═══════════════════════════════════════════════╝
   📱  Telefondan açmak için: http://${tvService.localIpFor(ConfigManager.get('defaultTvIp') || null)}:${PORT}
   `);
+    // Aniden kapanmış bir önceki sunucudan kalan boşta ekran yayını; sonra deprem izleme
+    ambient.killOrphans().catch(() => { });
+    quakes.start();
     applyYtCast().catch(e => Logger.warn('YTCAST', `YouTube yansıtma başlatılamadı: ${e.message}`));
 });
 

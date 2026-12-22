@@ -8,7 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { EventEmitter } = require('events');
-const { AmbientScreen, dateLine, skyText, weatherIcon, upcomingPrecip, weatherDetails, concatList, liveFilter, audioFilter, liveArgs, clockText, findFonts, composeArgs, kenBurns, kenBurnsFilter, photoSeconds, FPS } = require('../src/AmbientScreen');
+const { AmbientScreen, dateLine, skyText, weatherIcon, upcomingPrecip, weatherDetails, concatList, liveFilter, audioFilter, liveArgs, clockText, rainChance, wrapText, findFonts, composeArgs, kenBurns, kenBurnsFilter, photoSeconds, FPS } = require('../src/AmbientScreen');
 const { PlaybackService } = require('../src/services/PlaybackService');
 
 test('tarih ve hava durumu Türkçe', () => {
@@ -29,7 +29,7 @@ test('FFmpeg listesi: tırnaklı yol kaçırılır, son kare tekrar edilir', () 
     assert.strictEqual(concatList([], 30), '\n');
 });
 
-test('canlı yayın: gerçek zamanlı, yazılar göreli dosyalardan, saat FFmpeg zamanından', () => {
+test('canlı yayın: gerçek zamanlı, yazılar göreli dosyalardan, saat de dosyadan', () => {
     const f = liveFilter();
     assert.match(f, /realtime/);
     assert.match(f, /\[v\]$/);
@@ -44,7 +44,8 @@ test('canlı yayın: gerçek zamanlı, yazılar göreli dosyalardan, saat FFmpeg
     const a = liveArgs();
     assert.ok(!a.includes('-re'), '-re resim listesini yavaşlatmıyor; realtime kullanılır');
     assert.strictEqual(a[a.length - 1], 'live.m3u8');
-    assert.strictEqual(clockText(1000.4), '%{pts:gmtime:1000:%H\\:%M}');
+    assert.strictEqual(clockText(new Date(2026, 11, 3, 9, 5)), '09:05');
+    assert.ok(!f.includes('gmtime'), 'saat FFmpeg zamanından çizilmez (tıkanınca geri kalıyordu)');
     assert.ok(composeArgs('in.jpg', 'out.jpg').includes('out.jpg'));
 });
 
@@ -188,7 +189,7 @@ function fakeFfmpeg(calls) {
     };
 }
 
-function setup(t, { photos = [], city = 'İzmir', fetchJson, cityPhotos, cityOn, conf = {}, feeds, spawn } = {}) {
+function setup(t, { photos = [], city = 'İzmir', fetchJson, cityPhotos, cityOn, conf = {}, feeds, spawn, quakes } = {}) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sg-bosta-'));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     const calls = [], played = [], killed = [];
@@ -201,6 +202,8 @@ function setup(t, { photos = [], city = 'İzmir', fetchJson, cityPhotos, cityOn,
         playback, port: 3999,
         config: { get: (k) => ({ ambientCity: city, ambientSeconds: 30, ambientCityPhotos: cityOn, ...conf })[k] },
         feeds,
+        quakes,
+        restartMs: 1,
         cityPhotos,
         info: async () => ['Yeni bölüm: Dizi 2. sezon 3. bölüm'],
         fetchJson: fetchJson || (async (url) => url.includes('geocoding')
@@ -229,7 +232,7 @@ test('boşta ekran açılır: TV yayını alır, oynatma "Boşta ekran" olur, ya
     assert.strictEqual(live('sky.txt'), 'Parçalı bulutlu');
     assert.strictEqual(live('place.txt'), 'İzmir  ·  21° / 12°');
     assert.strictEqual(live('info.txt'), 'Yeni bölüm: Dizi 2. sezon 3. bölüm');
-    assert.match(live('clock.txt'), /^%\{pts:gmtime:\d+:%H\\:%M\}$/);
+    assert.match(live('clock.txt'), /^\d\d:\d\d$/);
     // Fotoğraf yok: 6 renk geçişi (her biri 2 iş: ham + yerleştirme) + canlı yayın
     assert.strictEqual(calls.filter(c => !isLive(c)).length, 12);
     assert.strictEqual(calls.filter(isLive).length, 1);
@@ -413,4 +416,96 @@ test('ekran yazıları yerinde güncellenir: dosya hep aynı boyda, hiç silinme
     // Dolgu satır sonu olmamalı: FFmpeg her karede yüzlerce boş satır dizip yayını yarı hıza düşürüyordu
     assert.ok(!fs.readFileSync(f).includes(10), 'dosyada satır sonu yok');
     assert.deepStrictEqual(fs.readdirSync(amb.liveDir).filter(n => n.endsWith('.tmp')), []);
+});
+
+test('saat TV\'nin gecikme payıyla sunucunun saatinden; bilgisayar tıkansa da geri kalmaz', async (t) => {
+    const { amb, advance } = setup(t);
+    await amb.start('192.168.1.52');
+    const at = (ms) => clockText(new Date(ms));
+    const live = () => readText(path.join(amb.liveDir, 'clock.txt'));
+    assert.strictEqual(live(), at(1_000_000 + 8000));
+    advance(300_000);
+    amb.writeClock();
+    assert.strictEqual(live(), at(1_300_000 + 8000));
+});
+
+test('yağış olasılığı önümüzdeki saatlerden: sabah yağıp geçen yağmur akşam yazılmaz', () => {
+    const h = { time: ['2026-12-22T08:00', '2026-12-22T15:00', '2026-12-22T16:00'], precipitation_probability: [90, 8, 13] };
+    assert.strictEqual(rainChance(h, '2026-12-22T15:15'), 13);
+    assert.strictEqual(rainChance({ time: [], precipitation_probability: [] }, '2026-12-22T15:15'), null);
+    assert.strictEqual(rainChance(null, ''), null);
+});
+
+test('uzun bilgi satırı iki satıra bölünür, namaz vaktinin üstüne binmez', () => {
+    const w = wrapText('Yeni bölüm: The Lord of the Rings: The Rings of Power 2. sezon 6. bölüm · 3 gün sonra çıkıyor').split('\n');
+    assert.strictEqual(w.length, 2);
+    assert.ok(w.every(l => l.length <= 54), w.join('|'));
+    assert.strictEqual(wrapText('Dolar 51,44 ₺  ·  Euro 55,00 ₺'), 'Dolar 51,44 ₺ · Euro 55,00 ₺');
+    const long = wrapText('kelime '.repeat(40)).split('\n');
+    assert.strictEqual(long.length, 2);
+    assert.ok(long[1].endsWith('…') && long[1].length <= 54);
+    assert.ok(wrapText('a'.repeat(90)).length <= 54);
+    assert.strictEqual(wrapText('aaaa · bbbb', 6), 'aaaa ·\nbbbb');
+    assert.strictEqual(wrapText('aaaaaa · bbbb', 6), 'aaaaaa\nbbbb', 'ayraç satır başında kalmaz');
+    assert.strictEqual(wrapText(undefined), '');
+});
+
+test('hava alınamayınca her 10 sn\'de bir yeniden sorulmaz; konum varsa namaz vakti yine görünür', async (t) => {
+    let calls = 0;
+    const { amb, advance } = setup(t, {
+        feeds: { prayer: async () => 'Akşam ezanına 5 dk · 17:56', items: async () => [] },
+        fetchJson: async (u) => { if (u.includes('geocoding')) return { results: [{ name: 'İzmir', latitude: 38.4, longitude: 27.1 }] }; calls++; throw new Error('HTTP 502'); }
+    });
+    await amb.start('192.168.1.52');
+    for (let i = 0; i < 5; i++) { advance(10000); await amb.refreshTexts(); }
+    assert.strictEqual(calls, 1);
+    assert.strictEqual(readText(path.join(amb.liveDir, 'prayer.txt')), 'Akşam ezanına 5 dk · 17:56');
+    advance(120000); await amb.refreshTexts();
+    assert.strictEqual(calls, 2);
+});
+
+test('deprem uyarısı ekrana yazılır, bitince silinir; deneme uyarısı "DENEME" der ve 1 dk sürer', async (t) => {
+    let alert = { title: 'DEPREM 4,6', detail: 'Gökçeada (Çanakkale)  ·  44 km batıda' };
+    const { amb, advance } = setup(t, { quakes: { alert: () => alert, line: () => 'Son deprem: 3,1' } });
+    assert.strictEqual(amb.demoQuake(), false, 'ekran kapalıyken deneme yok');
+    await amb.start('192.168.1.52');
+    const live = (n) => readText(path.join(amb.liveDir, n));
+    assert.strictEqual(live('quake.txt'), 'DEPREM 4,6');
+    assert.strictEqual(live('quake2.txt'), 'Gökçeada (Çanakkale) · 44 km batıda');
+    alert = null;
+    await amb.refreshTexts();
+    assert.strictEqual(live('quake.txt'), ' ');
+    assert.strictEqual(live('info.txt'), 'Son deprem: 3,1');
+    assert.strictEqual(amb.demoQuake(), true);
+    assert.match(live('quake.txt'), /^DENEME/);
+    advance(61000); await amb.refreshTexts();
+    assert.strictEqual(live('quake.txt'), ' ');
+});
+
+test('FFmpeg kendiliğinden kapanırsa TV izlerken yeniden açılır (en fazla 3); TV gitmişse açılmaz', async (t) => {
+    const { amb, calls, played, advance } = setup(t);
+    const crash = async () => { calls.filter(isLive).at(-1).proc.emit('close', 1); await new Promise(r => setTimeout(r, 60)); await amb.starting; };
+    await amb.start('192.168.1.52');
+    for (let i = 1; i <= 3; i++) { advance(1000); await crash(); assert.strictEqual(amb.active, true, `${i}. kez`); }
+    assert.strictEqual(played.length, 4);
+    advance(1000); await crash();
+    assert.strictEqual(amb.active, false, 'dördüncüde bırakılır');
+    advance(700000);
+    await amb.start('192.168.1.52');
+    advance(40000); await crash();
+    assert.strictEqual(amb.active, false, 'TV başka şeye geçmiş');
+});
+
+test('yetim yayın: yalnız bu klasörün etiketini taşıyan FFmpeg kapatılır; ekran açıkken dokunulmaz', async (t) => {
+    const { dir, amb, calls } = setup(t);
+    const asked = [];
+    const exec = (cmd, args, o, cb) => { asked.push([cmd, args.join(' ')]); cb(null, '4242\r\n'); };
+    fs.mkdirSync(path.join(dir, 'canli-123'));
+    assert.strictEqual(await amb.killOrphans({ exec, platform: 'win32' }), 1);
+    assert.ok(asked[0][1].includes(amb.tag) && asked[0][1].includes("Name='ffmpeg.exe'"));
+    assert.ok(!fs.existsSync(path.join(dir, 'canli-123')), 'eski klasör silindi');
+    await amb.start('192.168.1.52');
+    assert.ok(calls.find(isLive).args.includes(`comment=${amb.tag}`), 'yayın etiketli başlar');
+    assert.strictEqual(await amb.killOrphans({ exec, platform: 'win32' }), 0);
+    assert.strictEqual(asked.length, 1);
 });

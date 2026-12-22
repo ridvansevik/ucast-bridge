@@ -114,6 +114,9 @@ function eventTime(e) {
 
 const hm = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 
+// Bir maçın yaklaşık süresi (devre arası ve uzatmalarla)
+const MATCH_MS = 125 * MIN;
+
 /** Maç satırları: ["Son maç: Galatasaray 1–0 Aston Villa (24 Kasım)", "Sıradaki maç: Galatasaray – Rizespor · yarın 20:00"] */
 function matchLines(last, next, now = new Date()) {
     const out = [];
@@ -121,8 +124,11 @@ function matchLines(last, next, now = new Date()) {
         const d = eventTime(last);
         out.push(`Son maç: ${last.strHomeTeam} ${last.intHomeScore}–${last.intAwayScore} ${last.strAwayTeam}${d ? ` (${d.getDate()} ${MONTHS[d.getMonth()]})` : ''}`);
     }
-    if (next) {
-        const d = eventTime(next);
+    // Kaynak biten maçı bir süre "sıradaki" diye vermeye devam eder: maç süresi geçtiyse yazılmaz
+    const start = next && eventTime(next);
+    if (start && now >= start && now - start < MATCH_MS) out.push(`Maç oynanıyor: ${next.strHomeTeam} – ${next.strAwayTeam} · ${hm(start)}`);
+    else if (next && !(start && now >= start)) {
+        const d = start;
         let when = '';
         if (d) {
             const day0 = new Date(now); day0.setHours(0, 0, 0, 0);
@@ -207,11 +213,12 @@ class AmbientFeeds {
     }
 
     /** Takımın son ve sıradaki maçı (30 dk'da bir) */
-    team(name) {
+    async team(name) {
         name = String(name || '').trim();
-        if (!name) return Promise.resolve([]);
+        if (!name) return [];
         const base = 'https://www.thesportsdb.com/api/v1/json/123';
-        return this.cached(`takim|${name}`, 30 * MIN, async () => {
+        // Yazı her seferinde yeniden kurulur ("bugün" / "yarın" / "oynanıyor" zamanla değişir)
+        const m = await this.cached(`takim|${name}`, 30 * MIN, async () => {
             const id = await this.cached(`takimno|${name}`, 7 * 24 * 60 * MIN, async () => {
                 const r = await this.fetchJson(`${base}/searchteams.php?t=${encodeURIComponent(name)}`);
                 const teams = (r && r.teams) || [];
@@ -219,15 +226,17 @@ class AmbientFeeds {
                 if (!t) throw new Error(`takım bulunamadı: ${name}`);
                 return t.idTeam;
             });
-            if (!id) return [];
+            if (!id) return null;
             const [last, next] = await Promise.all([
                 this.fetchJson(`${base}/eventslast.php?id=${id}`).catch(() => null),
                 this.fetchJson(`${base}/eventsnext.php?id=${id}`).catch(() => null)
             ]);
+            if (!last && !next) throw new Error('maç bilgisi yok');
             const l = last && (last.results || last.events);
             const n = next && (next.events || next.results);
-            return matchLines(l && l[0], n && n[0], new Date(this.now()));
-        }, []);
+            return { last: l && l[0], next: n && n[0] };
+        }, null);
+        return m ? matchLines(m.last, m.next, new Date(this.now())) : [];
     }
 
     /** Bilgi satırında dönecekler: piyasa + takım */

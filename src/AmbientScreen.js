@@ -7,8 +7,8 @@
  *      yazıların okunması için alt ve üst gölge). Kareler veri/gecici/ambient/kareler'de saklanır.
  *      Fotoğraf yoksa renk geçişli hazır arka planlar kullanılır.
  *   2. FFmpeg kareleri sırayla döndürür (aralarında 1 sn yumuşak geçiş), üstüne canlı saati, tarihi,
- *      hava durumunu ve bilgi satırını yazar. Saat FFmpeg'in kendi zamanından çizilir (her saniye doğru);
- *      diğer yazılar küçük metin dosyalarındandır ve sunucu bunları güncelledikçe ekrana yansır.
+ *      hava durumunu, deprem uyarısını ve bilgi satırını yazar. Yazılar küçük metin dosyalarındandır ve
+ *      sunucu bunları güncelledikçe ekrana yansır (saat de: bkz. writeClock).
  *   3. TV yayını /ambient/live.m3u8'den çeker. TV başka bir şeye geçince (kendi kumandasıyla çıkış,
  *      uydu kanalı) istekler kesilir: yayın kendiliğinden kapanır. Böylece kullanıcının TV'de
  *      izlediği şeyin üstüne bir daha resim gönderilmez.
@@ -18,7 +18,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { spawn: nodeSpawn } = require('child_process');
+const { spawn: nodeSpawn, execFile } = require('child_process');
 // Windows'ta ffmpeg çoğu zaman bir "shim" üzerinden çalışır: sadece shim kapatılırsa asıl ffmpeg yetim kalıp
 // sonsuza kadar yayın üretir. Süreç ağacının tamamı kapatılmalı.
 const { killTree } = require('./TranscodeEngine');
@@ -30,11 +30,18 @@ const FPS = 25;
 const AUDIO_RATE = 48000;
 // Fotoğraflar arası yumuşak geçiş (sn) ve yavaş yakınlaştırmanın genliği (%8)
 const FADE = 2;
+// Hava durumu alınamayınca yeniden sorma arası
+const RETRY_MS = 120000;
 const ZOOM = 0.08;
 // Ekran yazısı dosyalarının sabit boyu (bkz. writeText): en uzun yazı 160 karakter, Türkçe harfler 2 bayt
 const TEXT_BYTES = 512;
-// Kare hazırlama biçimi değişince eski önbellek kullanılmasın (2: 16:9'a yakın fotoğraflar ekranı doldurur)
-const COMPOSE_VERSION = 2;
+// Kare hazırlama biçimi değişince eski önbellek kullanılmasın (2: 16:9'a yakın fotoğraflar ekranı doldurur;
+// 3: gölgeler güçlü, parlak fotoğrafta da saat ve sıcaklık okunur)
+const COMPOSE_VERSION = 3;
+// Aynı anda en fazla kaç fotoğraf hazırlansın (ilk açılış)
+const COMPOSE_PARALLEL = 3;
+// Üst bilgi satırı: sağdaki namaz vaktine değmeyecek genişlik (karakter), en fazla iki satır
+const INFO_CHARS = 54;
 
 const DAYS = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
 const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
@@ -104,6 +111,31 @@ function upcomingPrecip(hourly, nowIso, currentCode) {
     return '';
 }
 
+/**
+ * Önümüzdeki 12 saatin en yüksek yağış olasılığı. Günün geneli kullanılmaz: sabah yağıp geçen yağmur
+ * akşam da "Yağış %90" diye görünüyordu. Saatlik bilgi yoksa null.
+ */
+function rainChance(hourly, nowIso) {
+    if (!hourly || !Array.isArray(hourly.time) || !Array.isArray(hourly.precipitation_probability)) return null;
+    const hour = String(nowIso || '').slice(0, 13);
+    const p = hourly.precipitation_probability.filter((v, i) => typeof v === 'number' && String(hourly.time[i]).slice(0, 13) >= hour);
+    return p.length ? Math.max(...p) : null;
+}
+
+/** Uzun yazıyı kelime sınırından en fazla `lines` satıra böler; sığmayanın sonuna … koyar */
+function wrapText(text, width = INFO_CHARS, lines = 2) {
+    const out = [''];
+    for (const w of String(text || '').trim().split(/ +/)) {
+        const cur = out[out.length - 1];
+        if (!cur) out[out.length - 1] = w;
+        else if (cur.length + 1 + w.length <= width) out[out.length - 1] = `${cur} ${w}`;
+        else if (w !== '·') out.push(w); // ayraç satır başında kalmasın
+    }
+    const cut = (s) => (s.length > width ? `${s.slice(0, width - 1).trimEnd()}…` : s);
+    if (out.length > lines) { out.length = lines; out[lines - 1] = `${out[lines - 1].slice(0, width - 1).replace(/[ ·]+$/, '')}…`; }
+    return out.map(cut).join('\n');
+}
+
 /** Ayrıntı satırı: "Çanakkale · Hissedilen 2° · 6° / 1° · Yağış %80" */
 function weatherDetails(w) {
     return [
@@ -170,8 +202,8 @@ function composeArgs(input, output, creditFile = null) {
         `[a]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},gblur=sigma=40,eq=brightness=-0.10:saturation=1.15[bg]`,
         `[b]scale=w=${fw}:h=${fh},crop=w=min(iw\\,${W}):h=min(ih\\,${H})[fg]`,
         `[bg][fg]overlay=(W-w)/2:(H-h)/2,format=rgba[c]`,
-        `color=c=black:s=${W}x600:d=1,format=rgba,geq=r=0:g=0:b=0:a='215*(Y/H)*(Y/H)'[bot]`,
-        `color=c=black:s=${W}x220:d=1,format=rgba,geq=r=0:g=0:b=0:a='120*(1-Y/H)*(1-Y/H)'[top]`,
+        `color=c=black:s=${W}x760:d=1,format=rgba,geq=r=0:g=0:b=0:a='225*pow(Y/H\\,1.3)'[bot]`,
+        `color=c=black:s=${W}x300:d=1,format=rgba,geq=r=0:g=0:b=0:a='170*(1-Y/H)'[top]`,
         `[c][bot]overlay=0:H-h[c2]`,
         `[c2][top]overlay=0:0${credit},format=yuvj420p[out]`
     ].join(';');
@@ -232,23 +264,26 @@ function liveFilter({ seconds = 40, motion = true } = {}) {
     const t = (o) => 'drawtext=' + Object.entries(o).map(([k, v]) => `${k}=${v}`).join(':');
     const shadow = { shadowcolor: 'black@0.45', shadowx: 0, shadowy: 3 };
     return [
-        // Yazılarda % gibi işaretler olduğu gibi çıksın ("Yağış %80"): sadece saat FFmpeg ifadesi kullanır
+        // expansion=none: yazılarda % gibi işaretler olduğu gibi çıksın ("Yağış %80")
         // Kareler FADE (2) sn'de bir; aralar 25 kare/sn ile doldurulur: fotoğraf değişirken 2 sn yumuşak geçiş,
         // değişmezken aynı kare. Sonra Ken Burns: her kare 1080p'de piksel altı hassaslıkla yeniden örneklenir
         // (perspective; bkz. kenBurnsFilter).
         // realtime: kareler gerçek zamanda üretilsin (yoksa FFmpeg yayını saniyede onlarca saniye hızla
-        // üretir; saat ileri kayar, TV'nin listesi kaçar). -re resim listesinde işe yaramıyor.
+        // üretir, TV'nin listesi kaçar). -re resim listesinde işe yaramıyor.
         `[0:v]fps=1/${FADE},framerate=fps=${FPS}:interp_start=0:interp_end=255:scene=100`
             + (motion ? ',' + kenBurnsFilter(seconds) : '')
             + ',realtime,format=yuv420p',
-        t({ fontfile: 'f_light.ttf', textfile: 'clock.txt', expansion: 'normal', fontsize: 250, fontcolor: 'white', x: 104, y: 'h-440', ...shadow }),
+        t({ fontfile: 'f_light.ttf', textfile: 'clock.txt', reload: FPS, expansion: 'none', fontsize: 250, fontcolor: 'white', x: 104, y: 'h-440', ...shadow }),
         t({ fontfile: 'f_regular.ttf', textfile: 'date.txt', reload: FPS, expansion: 'none', fontsize: 56, fontcolor: 'white@0.9', x: 116, y: 'h-160', ...shadow }),
         // Sağ sütun: simge, sıcaklık, hava (büyük: "Yağmurlu"), ayrıntı (şehir · hissedilen · en yüksek/düşük · yağış)
         t({ fontfile: 'f_symbol.ttf', textfile: 'icon.txt', reload: FPS, expansion: 'none', fontsize: 120, fontcolor: 'white', x: 'w-tw-118', y: 'h-600', ...shadow }),
         t({ fontfile: 'f_light.ttf', textfile: 'temp.txt', reload: FPS, expansion: 'none', fontsize: 160, fontcolor: 'white', x: 'w-tw-110', y: 'h-460', ...shadow }),
         t({ fontfile: 'f_regular.ttf', textfile: 'sky.txt', reload: FPS, expansion: 'none', fontsize: 68, fontcolor: 'white', x: 'w-tw-114', y: 'h-255', ...shadow }),
         t({ fontfile: 'f_regular.ttf', textfile: 'place.txt', reload: FPS, expansion: 'none', fontsize: 40, fontcolor: 'white@0.85', x: 'w-tw-116', y: 'h-152', ...shadow }),
-        t({ fontfile: 'f_bold.ttf', textfile: 'info.txt', reload: FPS, expansion: 'none', fontsize: 38, fontcolor: 'white@0.92', x: 110, y: 86, ...shadow }),
+        t({ fontfile: 'f_bold.ttf', textfile: 'info.txt', reload: FPS, expansion: 'none', fontsize: 38, line_spacing: 6, fontcolor: 'white@0.92', x: 110, y: 86, ...shadow }),
+        // Deprem uyarısı (yokken boş): başlık ve ayrıntı
+        t({ fontfile: 'f_bold.ttf', textfile: 'quake.txt', reload: FPS, expansion: 'none', fontsize: 104, fontcolor: '0xFFB02E', borderw: 5, bordercolor: 'black@0.7', x: 108, y: 230 }),
+        t({ fontfile: 'f_bold.ttf', textfile: 'quake2.txt', reload: FPS, expansion: 'none', fontsize: 46, line_spacing: 8, fontcolor: 'white', borderw: 4, bordercolor: 'black@0.7', x: 112, y: 372 }),
         // Sağ üst: sıradaki namaz vakti
         t({ fontfile: 'f_regular.ttf', textfile: 'prayer.txt', reload: FPS, expansion: 'none', fontsize: 36, fontcolor: 'white@0.92', x: 'w-tw-112', y: 88, ...shadow })
     ].join(',') + '[v]';
@@ -265,9 +300,10 @@ function audioFilter() {
 
 /**
  * Canlı yayın argümanları (çalışma klasöründe: list.txt, metin dosyaları, yazı tipleri)
- * @param {{ seconds?: number, motion?: boolean }} [o]  bir fotoğrafın süresi, Ken Burns hareketi
+ * @param {{ seconds?: number, motion?: boolean, tag?: string }} [o]  bir fotoğrafın süresi, Ken Burns hareketi,
+ *   sürecin etiketi (komut satırında görünür: yetim kalan yayın bununla bulunur, bkz. killOrphans)
  */
-function liveArgs({ seconds = 40, motion = true } = {}) {
+function liveArgs({ seconds = 40, motion = true, tag = '' } = {}) {
     return ['-hide_banner', '-v', 'error', '-nostdin',
         // Filtreler 2 iş parçacığında: makinedeki bütün çekirdeklere bölmek boşa bekleme demekti. Ölçüm (gerçek
         // zamanlı, 1080p25): bütün yayın ~1,7 çekirdek (varsayılanla ~2,0; titreyen zoompan ile ~0,7).
@@ -280,6 +316,7 @@ function liveArgs({ seconds = 40, motion = true } = {}) {
         '-pix_fmt', 'yuv420p', '-r', String(FPS), '-g', String(FPS * 2), '-keyint_min', String(FPS * 2), '-sc_threshold', '0',
         '-b:v', motion ? '1500k' : '1000k', '-maxrate', motion ? '2000k' : '1500k', '-bufsize', '4000k',
         '-c:a', 'aac', '-b:a', '64k', '-ar', String(AUDIO_RATE), '-ac', '2',
+        ...(tag ? ['-metadata', `comment=${tag}`] : []),
         '-f', 'hls', '-hls_time', '2', '-hls_list_size', '6', '-hls_flags', 'delete_segments+independent_segments',
         '-hls_segment_filename', 'seg_%05d.ts', 'live.m3u8'
     ];
@@ -294,9 +331,9 @@ function photoSeconds(v) {
     return Math.round(s / FADE) * FADE;
 }
 
-/** Saat yazısı: FFmpeg zamanı + başlangıç anının yerel saati (gmtime: FFmpeg'in saat dilimine güvenilmez) */
-function clockText(clockOffset) {
-    return `%{pts:gmtime:${Math.round(clockOffset)}:%H\\:%M}`;
+/** Saat yazısı: "09:05" */
+function clockText(d) {
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
 class AmbientScreen {
@@ -311,6 +348,7 @@ class AmbientScreen {
      *   info?: () => Promise<string[]>,            bilgi satırında sırayla gösterilecekler
      *   cityPhotos?: { get(city: string): Promise<Array<{ file: string, credit: string }>> }  şehrin fotoğrafları (internetten)
      *   feeds?: import('./AmbientFeeds').AmbientFeeds  namaz vakitleri, piyasa, maçlar
+     *   quakes?: { alert(): object|null, line(): string }  depremler (src/QuakeWatch.js)
      *   fetchJson?: (url: string) => Promise<any>,
      *   spawn?: typeof nodeSpawn, now?: () => number, logger?: object,
      *   latencySec?: number, idleMs?: number
@@ -319,7 +357,7 @@ class AmbientScreen {
     constructor(deps) {
         Object.assign(this, {
             spawn: nodeSpawn, now: Date.now, logger: console, latencySec: 8, idleMs: 30000,
-            info: async () => [], fetchJson: defaultFetchJson, kill: killTree
+            info: async () => [], fetchJson: defaultFetchJson, kill: killTree, restartMs: 1500
         }, deps);
         this.proc = null;
         this.exited = Promise.resolve(); // son FFmpeg'in kapanması (yeniden başlatmada beklenir)
@@ -330,7 +368,11 @@ class AmbientScreen {
         this.infoItems = [];
         this.infoIndex = 0;
         this.timer = null;
+        this.clockTimer = null;
         this.starting = null;
+        this.crashes = [];       // kendiliğinden yeniden açılma anları
+        this.demoUntil = 0;      // deprem uyarısı denemesi
+        this.tag = `sungate-ambient-${crypto.createHash('md5').update(path.resolve(this.workDir)).digest('hex').slice(0, 10)}`;
         this.playback.on('ended', (pb) => { if (pb && pb.ambient) this.stop('ended'); });
         // Sunucu kapanırken yayın arkada çalışmaya devam etmesin
         this._onExit = () => { if (this.proc) this.kill(this.proc, true); };
@@ -369,10 +411,10 @@ class AmbientScreen {
         fs.mkdirSync(framesDir, { recursive: true });
         const fontCopy = path.join(framesDir, 'f_regular.ttf');
         if (fonts && fonts.regular && !fs.existsSync(fontCopy)) { try { fs.copyFileSync(fonts.regular, fontCopy); } catch (e) { /* künyesiz */ } }
-        const out = [];
-        for (const { file: p, credit } of await this.sources()) {
+        const list = await this.sources(), done = new Array(list.length).fill(null);
+        const compose = async ({ file: p, credit }) => {
             let st;
-            try { st = fs.statSync(p); } catch (e) { continue; }
+            try { st = fs.statSync(p); } catch (e) { return null; }
             const key = crypto.createHash('md5').update(`${COMPOSE_VERSION}|${p}|${st.size}|${st.mtimeMs}|${credit || ''}`).digest('hex').slice(0, 16);
             const f = path.join(framesDir, `${key}.jpg`);
             if (!fs.existsSync(f)) {
@@ -381,10 +423,16 @@ class AmbientScreen {
                     creditFile = `${key}.txt`;
                     fs.writeFileSync(path.join(framesDir, creditFile), credit);
                 }
-                try { await this.run(composeArgs(p, f, creditFile), { cwd: framesDir }); } catch (e) { this.logger.warn('AMBIENT', `Fotoğraf hazırlanamadı (${path.basename(p)}): ${e.message}`); continue; }
+                try { await this.run(composeArgs(p, f, creditFile), { cwd: framesDir }); } catch (e) { this.logger.warn('AMBIENT', `Fotoğraf hazırlanamadı (${path.basename(p)}): ${e.message}`); return null; }
             }
-            out.push(f);
-        }
+            return f;
+        };
+        // Birkaçı aynı anda: 40 fotoğrafın ilk hazırlanışı yarım dakikayı geçiyordu
+        let next = 0;
+        await Promise.all(Array.from({ length: COMPOSE_PARALLEL }, async () => {
+            while (next < list.length) { const i = next++; done[i] = await compose(list[i]); }
+        }));
+        const out = done.filter(Boolean);
         if (out.length) {
             // Artık kullanılmayan kareler (silinen fotoğraf, eski hazırlama biçimi) birikmesin
             const used = new Set(out.map(f => path.basename(f, '.jpg')));
@@ -444,18 +492,49 @@ class AmbientScreen {
         } catch (e) { /* bir sonraki güncellemede */ }
     }
 
+    /**
+     * Saat: sunucunun saatinden, TV'nin geriden oynatma payıyla. Eskiden FFmpeg'in kendi zamanından
+     * çiziliyordu; bilgisayar birkaç saniye tıkanınca FFmpeg o süreyi atlıyor ve saat kalıcı olarak geri kalıyordu.
+     */
+    writeClock() {
+        const d = new Date(this.now() + this.latencySec * 1000);
+        this.writeText('clock.txt', clockText(d));
+        this.writeText('date.txt', dateLine(d));
+    }
+
+    /** Ayarlardaki şehrin konumu (bir kez sorulur); bulunamazsa null. Deprem izleyici de kullanır. */
+    async locate() {
+        const city = String(this.config.get('ambientCity') || '').trim();
+        if (!city) return null;
+        if (this.geo && this.geo.query === city) return this.geo;
+        // Bulunamadıysa / internet yoksa 2 dk boyunca yeniden sorulmaz
+        if (this.geoFail && this.geoFail.city === city && this.now() < this.geoFail.until) return null;
+        if (this.locating && this.locating.city === city) return this.locating.job;
+        const job = (async () => {
+            try {
+                const g = await this.fetchJson(`https://geocoding-api.open-meteo.com/v1/search?count=1&language=tr&name=${encodeURIComponent(city)}`);
+                const r = g && g.results && g.results[0];
+                if (r) { this.geo = { query: city, name: r.name, lat: r.latitude, lon: r.longitude, tz: r.timezone || null }; return this.geo; }
+                this.logger.warn('AMBIENT', `Şehir bulunamadı: ${city}`);
+            } catch (e) { this.logger.warn('AMBIENT', `Hava durumu alınamadı: ${e.message}`); }
+            this.geoFail = { city, until: this.now() + RETRY_MS };
+            return null;
+        })().finally(() => { this.locating = null; });
+        this.locating = { city, job };
+        return job;
+    }
+
     /** Hava durumu (Open-Meteo, anahtarsız). Şehir yoksa / internet yoksa boş. 20 dk'da bir yenilenir. */
     async refreshWeather(force = false) {
         const city = String(this.config.get('ambientCity') || '').trim();
         if (!city) { this.weather = null; return; }
         if (!force && this.weather && this.weather.query === city && this.now() - this.weather.at < 20 * 60000) return;
+        // Şehir değişti: eskisinin havası gösterilmesin
+        if (this.weather && this.weather.query !== city) this.weather = null;
+        if (!await this.locate()) return this.dropOldWeather();
+        // Alınamadıysa 2 dk beklenir (eskiden her 10 sn'de bir sorulup Günlük'e yazılıyordu)
+        if (!force && this.weatherFail && this.weatherFail.city === city && this.now() < this.weatherFail.until) return this.dropOldWeather();
         try {
-            if (!this.geo || this.geo.query !== city) {
-                const g = await this.fetchJson(`https://geocoding-api.open-meteo.com/v1/search?count=1&language=tr&name=${encodeURIComponent(city)}`);
-                const r = g && g.results && g.results[0];
-                if (!r) { this.logger.warn('AMBIENT', `Şehir bulunamadı: ${city}`); this.weather = null; return; }
-                this.geo = { query: city, name: r.name, lat: r.latitude, lon: r.longitude, tz: r.timezone || null };
-            }
             const w = await this.fetchJson(`https://api.open-meteo.com/v1/forecast?latitude=${this.geo.lat}&longitude=${this.geo.lon}`
                 + '&current=temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m'
                 + '&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max'
@@ -474,19 +553,41 @@ class AmbientScreen {
                 wind: round(num(cur.wind_speed_10m)),
                 hi: round(daily('temperature_2m_max')),
                 lo: round(daily('temperature_2m_min')),
-                rain: round(daily('precipitation_probability_max')),
+                rain: round(rainChance(w.hourly, cur.time) ?? daily('precipitation_probability_max')),
                 upcoming: upcomingPrecip(w.hourly, cur.time, cur.weather_code)
             };
         } catch (e) {
             this.logger.warn('AMBIENT', `Hava durumu alınamadı: ${e.message}`);
-            // Eski bilgi 2 saatten eskiyse göstermeyelim
-            if (this.weather && this.now() - this.weather.at > 2 * 3600000) this.weather = null;
+            this.weatherFail = { city, until: this.now() + RETRY_MS };
+            this.dropOldWeather();
         }
+    }
+
+    /** 2 saatten eski hava bilgisi gösterilmez */
+    dropOldWeather() {
+        if (this.weather && this.now() - this.weather.at > 2 * 3600000) this.weather = null;
+    }
+
+    /** Deprem uyarısı (yoksa boş). Deneme istenmişse örnek uyarı, "DENEME" yazısıyla. */
+    writeQuake() {
+        const q = this.now() < this.demoUntil ? { title: 'DENEME · DEPREM 4,6', detail: 'Bu bir denemedir, gerçek deprem değildir.' }
+            : this.quakes ? this.quakes.alert() : null;
+        this.writeText('quake.txt', q ? q.title : '');
+        this.writeText('quake2.txt', q ? wrapText(q.detail, 70) : '');
+    }
+
+    /** Uyarının nasıl göründüğünü 1 dk gösterir. Ekran açık değilse false. */
+    demoQuake() {
+        if (!this.active) return false;
+        this.demoUntil = this.now() + 60000;
+        this.writeQuake();
+        return true;
     }
 
     /** Ekrandaki yazıları günceller (her 10 sn): tarih, hava, sırayla bilgi satırı */
     async refreshTexts({ rotate = true } = {}) {
-        this.writeText('date.txt', dateLine(new Date(this.now())));
+        this.writeClock();
+        this.writeQuake();
         await this.refreshWeather();
         const w = this.weather;
         this.writeText('icon.txt', w && this.hasSymbols ? w.icon : '');
@@ -495,7 +596,7 @@ class AmbientScreen {
         this.writeText('place.txt', w ? weatherDetails(w) : '');
         const feeds = this.feeds;
         let prayer = '';
-        if (feeds && this.geo && w && this.config.get('ambientPrayer') !== false) { try { prayer = await feeds.prayer(this.geo); } catch (e) { prayer = ''; } }
+        if (feeds && this.geo && this.geo.query === String(this.config.get('ambientCity') || '').trim() && this.config.get('ambientPrayer') !== false) { try { prayer = await feeds.prayer(this.geo); } catch (e) { prayer = ''; } }
         this.writeText('prayer.txt', prayer);
         if (rotate) {
             if (!this.infoItems.length || this.infoIndex >= this.infoItems.length) {
@@ -510,10 +611,12 @@ class AmbientScreen {
                         }));
                     } catch (e) { /* internet yok */ }
                 }
+                const quake = this.quakes ? this.quakes.line() : '';
+                if (quake) this.infoItems.push(quake);
                 // Yaklaşan yağmur / kar en başta
                 if (this.weather && this.weather.upcoming) this.infoItems.unshift(this.weather.upcoming);
             }
-            this.writeText('info.txt', this.infoItems[this.infoIndex++] || '');
+            this.writeText('info.txt', wrapText(this.infoItems[this.infoIndex++]));
         }
     }
 
@@ -545,6 +648,10 @@ class AmbientScreen {
         this.hasSymbols = !!fonts.symbol;
         fs.copyFileSync(fonts.symbol || fonts.regular, path.join(live, 'f_symbol.ttf'));
 
+        // Yazılar (internet) ve kareler (FFmpeg) birbirini beklemesin
+        this.infoItems = []; this.infoIndex = 0;
+        const texts = this.refreshTexts();
+        texts.catch(() => { }); // aşağıda beklenir
         const frames = await this.frames(fonts);
         if (!frames.length) throw new Error('Ekran kareleri hazırlanamadı (FFmpeg çalışıyor mu?).');
         // Fotoğraflar karışık sırayla
@@ -553,13 +660,8 @@ class AmbientScreen {
         this.seconds = seconds;
         fs.writeFileSync(path.join(live, 'list.txt'), concatList(frames, seconds));
 
-        // Saat: FFmpeg'in 0. saniyesi = şimdi (yerel saat) + TV'nin geriden oynatma payı
-        const nowMs = this.now();
-        const tzSec = -new Date(nowMs).getTimezoneOffset() * 60;
-        const clockOffset = nowMs / 1000 + tzSec + this.latencySec;
-        fs.writeFileSync(path.join(live, 'clock.txt'), clockText(clockOffset));
-        this.infoItems = []; this.infoIndex = 0;
-        await this.refreshTexts();
+        await texts;
+        this.writeClock();
 
         const { proc, ready, err } = await this.spawnLive(live);
         if (!ready || this.proc !== proc) {
@@ -573,14 +675,17 @@ class AmbientScreen {
         this.logger.success('AMBIENT', `🌙 Boşta ekran açıldı (${frames.length} kare, ${seconds} sn arayla)`);
 
         clearInterval(this.timer);
-        this.timer = setInterval(() => this.tick(), 10000);
+        this.timer = setInterval(() => this.tick().catch(e => this.logger.warn('AMBIENT', e.message)), 10000);
         if (this.timer.unref) this.timer.unref();
+        clearInterval(this.clockTimer);
+        this.clockTimer = setInterval(() => this.writeClock(), 1000);
+        if (this.clockTimer.unref) this.clockTimer.unref();
         return this.status();
     }
 
     /** Canlı yayın FFmpeg'ini başlatır ve ilk parçaları bekler */
     async spawnLive(live) {
-        const proc = this.spawn('ffmpeg', liveArgs({ seconds: this.seconds || 40 }), { cwd: live, windowsHide: true });
+        const proc = this.spawn('ffmpeg', liveArgs({ seconds: this.seconds || 40, tag: this.tag }), { cwd: live, windowsHide: true });
         this.proc = proc;
         this.exited = new Promise(resolve => { proc.on('close', resolve); proc.on('error', resolve); });
         let err = '';
@@ -590,12 +695,50 @@ class AmbientScreen {
             if (this.proc !== proc) return;
             this.proc = null;
             if (code && err) this.logger.warn('AMBIENT', `Boşta ekran durdu: ${err.trim().split('\n').pop()}`);
+            const st = this.state;
             this._ended('ffmpeg');
+            if (st) this.reopen(st);
         });
 
         // TV'ye göndermeden önce ilk parçalar hazır olsun
         const ready = await this.waitForSegments(live, 2, 20000);
         return { proc, ready: ready && this.proc === proc, err: () => (err.trim().split('\n').pop() || '') };
+    }
+
+    /**
+     * FFmpeg kendiliğinden kapandı: TV hâlâ izliyorduysa ekran yeniden açılır (TV donmuş karede kalmasın).
+     * 10 dakikada en fazla 3 kez; arada başka bir şey açıldıysa dokunulmaz.
+     */
+    reopen({ tvIp, lastHit }) {
+        const now = this.now();
+        if (now - lastHit > this.idleMs) return;
+        this.crashes = this.crashes.filter(t => now - t < 600000);
+        if (this.crashes.length >= 3) { this.logger.warn('AMBIENT', 'Boşta ekran art arda kapandı; yeniden açılmayacak.'); return; }
+        this.crashes.push(now);
+        this.reopenTimer = setTimeout(() => {
+            if (this.active || this.starting || this.playback.current) return;
+            this.logger.info('AMBIENT', 'Boşta ekran yeniden açılıyor.');
+            this.start(tvIp).catch(e => this.logger.warn('AMBIENT', `Boşta ekran açılamadı: ${e.message}`));
+        }, this.restartMs);
+        if (this.reopenTimer.unref) this.reopenTimer.unref();
+    }
+
+    /**
+     * Önceki sunucudan yetim kalan yayınları kapatır (sunucu açılırken bir kez). Sunucu aniden kapanırsa
+     * (pencere / görev sonlandırma) FFmpeg'i çalışmaya devam eder: biri 87 saat boşuna çalışmıştı. Yalnız
+     * komut satırında bu klasörün etiketi olan FFmpeg'ler kapatılır.
+     */
+    async killOrphans({ exec = execFile, platform = process.platform } = {}) {
+        if (this.active || this.starting) return 0;
+        const run = (cmd, args) => new Promise((resolve) => exec(cmd, args, { windowsHide: true, timeout: 20000 }, (e, out) => resolve(String(out || ''))));
+        const out = platform === 'win32'
+            ? await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+                `Get-CimInstance Win32_Process -Filter "Name='ffmpeg.exe'" | Where-Object { $_.CommandLine -like '*${this.tag}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; $_.ProcessId }`])
+            : await run('sh', ['-c', `for p in $(pgrep -x ffmpeg); do ps -o args= -p $p | grep -q '${this.tag}' && kill -9 $p && echo $p; done`]);
+        const n = (out.match(/\d+/g) || []).length;
+        if (n) this.logger.info('AMBIENT', 'Önceki açılıştan kalan boşta ekran yayını kapatıldı.');
+        if (!this.active && !this.starting) this.cleanupOld(null);
+        return n;
     }
 
     /** Önceki açılışların klasörleri (kilitli olan kalır, bir dahaki sefere silinir) */
@@ -634,11 +777,15 @@ class AmbientScreen {
             this.stop('tv-left');
             return;
         }
-        await this.refreshTexts();
+        // İnternet yavaşsa önceki yenileme sürüyor olabilir: üst üste binip bilgi satırını atlatmasın
+        if (this.refreshing) return;
+        this.refreshing = true;
+        try { await this.refreshTexts(); } finally { this.refreshing = false; }
     }
 
     _ended(reason) {
         clearInterval(this.timer); this.timer = null;
+        clearInterval(this.clockTimer); this.clockTimer = null;
         this.state = null;
         const pb = this.playback.current;
         if (pb && pb.ambient && reason !== 'ended') this.playback.stop(reason);
@@ -646,6 +793,7 @@ class AmbientScreen {
 
     /** Yayını kapatır (TV'ye komut göndermez) */
     stop(reason = 'stop', { silent = false } = {}) {
+        clearTimeout(this.reopenTimer);
         const proc = this.proc;
         this.proc = null;
         if (proc) {
@@ -669,4 +817,4 @@ function defaultFetchJson(url) {
         .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); });
 }
 
-module.exports = { AmbientScreen, dateLine, skyText, precipKind, weatherIcon, upcomingPrecip, weatherDetails, findFonts, composeArgs, gradientArgs, concatList, liveFilter, audioFilter, liveArgs, clockText, kenBurns, kenBurnsFilter, photoSeconds, FPS };
+module.exports = { AmbientScreen, dateLine, skyText, precipKind, weatherIcon, upcomingPrecip, rainChance, wrapText, weatherDetails, findFonts, composeArgs, gradientArgs, concatList, liveFilter, audioFilter, liveArgs, clockText, kenBurns, kenBurnsFilter, photoSeconds, FPS };

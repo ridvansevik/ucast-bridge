@@ -1564,6 +1564,23 @@
           </label>
           <label class="select"><span class="field__label">Takımın <small>· son maç ve sıradaki maç; boşsa gösterilmez</small></span>
             <input type="text" id="ambient-team" class="field__input field__input--boxed" maxlength="60" autocomplete="off" placeholder="ör. Galatasaray, Fenerbahçe, Beşiktaş"></label>
+          <label class="toggle">
+            <input type="checkbox" id="quake-alert">
+            <span class="toggle__track"></span>
+            <span><span class="field__label">Deprem bildirimi</span><small>Yukarıdaki şehrin çevresinde deprem olunca boşta ekranda büyük yazıyla, panelde bildirimle haber verir (AFAD ve EMSC). Erken uyarı değildir: bilgi, depremden birkaç dakika sonra yayımlanır.</small></span>
+          </label>
+          <div class="grid-2">
+            <label class="select"><span class="field__label">En küçük deprem <small>· 150 km içinde</small></span>
+              <select id="quake-min">
+                <option value="2.5">2,5 ve üstü</option>
+                <option value="3">3,0 ve üstü</option>
+                <option value="3.5">3,5 ve üstü</option>
+                <option value="4">4,0 ve üstü</option>
+                <option value="5">5,0 ve üstü</option>
+              </select>
+            </label>
+            <div class="row"><button class="btn btn--ghost" type="button" id="quake-demo">Uyarıyı TV'de dene</button></div>
+          </div>
         </section>
 
         <section class="settings-section">

@@ -4377,6 +4377,25 @@
         Settings.open();
         setTimeout(() => { const c = $('#ambient-city'); c.scrollIntoView({ block: 'center' }); }, 60);
       });
+      $('#quake-demo').addEventListener('click', async (e) => {
+        const restore = busy(e.currentTarget);
+        try {
+          await api('/api/ambient/quake-demo', { method: 'POST', label: 'Deprem bildirimi' });
+          toast('success', "Deneme uyarısı 1 dakika TV'de");
+        } catch (err) {
+          toast('error', 'Deneme gösterilemedi', { text: err.message, hint: err.hint });
+        } finally { restore(); }
+      });
+    },
+    /** Yeni deprem: her cihazda bir kez bildirim */
+    quake(q) {
+      if (!q) return;
+      let seen = null;
+      try { seen = localStorage.getItem('sungate-quake'); } catch (e) { /* gizli pencere */ }
+      if (this.quakeKey === q.key || seen === q.key) return;
+      this.quakeKey = q.key;
+      try { localStorage.setItem('sungate-quake', q.key); } catch (e) { /* gizli pencere */ }
+      toast('warn', q.title, { text: q.detail, duration: 30000 });
     },
     sync(st) {
       this.state = st || { active: false };
@@ -4539,6 +4558,9 @@
       $('#ambient-prayer').checked = this.data.ambientPrayer !== false;
       $('#ambient-market').checked = this.data.ambientMarket !== false;
       $('#ambient-team').value = this.data.ambientTeam || '';
+      $('#quake-alert').checked = this.data.quakeAlert !== false;
+      $('#quake-min').value = String(this.data.quakeMin || 3);
+      if (!$('#quake-min').value) $('#quake-min').value = '3';
       EpgUI.renderStatus();
       setStatus($('#os-check-status'), null);
       setStatus($('#settings-status'), null);
@@ -4658,6 +4680,8 @@
         ambientPrayer: $('#ambient-prayer').checked,
         ambientMarket: $('#ambient-market').checked,
         ambientTeam: $('#ambient-team').value.trim(),
+        quakeAlert: $('#quake-alert').checked,
+        quakeMin: Number($('#quake-min').value) || 3,
         ...this.osPayload()
       };
       const restore = busy($('#btn-save-settings'), 'Kaydediliyor…');
@@ -4696,6 +4720,7 @@
         this.renderChip();
         SlideUI.sync(this.last.slideshow);
         AmbientUI.sync(this.last.ambient);
+        AmbientUI.quake(this.last.quake);
         // Kayıt durumu (başka cihazdan başlatılmış/bitmiş olabilir)
         const rec = this.last.recording || { active: false };
         if (rec.active !== !!Record.status.active || (rec.active && rec.bytes !== Record.status.bytes)) Record.sync(rec);

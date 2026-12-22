@@ -168,7 +168,7 @@ test('iki grup: başka şehrin "sahil"i ve yurt dışının tarlası elenir, ser
     assert.strictEqual(downloads.length, 5);
     const meta = JSON.parse(fs.readFileSync(path.join(cp.folder('Çanakkale'), 'liste.json'), 'utf8'));
     assert.deepStrictEqual(meta.items.map(x => x.group), ['sehir', 'sehir', 'kirsal', 'sehir', 'kirsal']);
-    assert.strictEqual(meta.version, 2);
+    assert.strictEqual(meta.version, 3);
 });
 
 test('eski biçimdeki liste (tek arama, sürümsüz) hemen yenilenir; eskiler beklerken gösterilir', async (t) => {
@@ -262,4 +262,19 @@ test('Commons "çok fazla istek" (429) derse bekleyip yeniden dener', async (t) 
     assert.strictEqual(calls, 3);
     cp.fetchJson = async () => { throw new Error('HTTP 500'); };
     await assert.rejects(cp.search('Çanakkale'), /500/);
+});
+
+test('başka illerin köyleri yalnız fotoğraf azsa eklenir', async (t) => {
+    const run = async (count) => {
+        const { cp } = setup(t, []);
+        const names = 'Kordon Liman Kale Kilitbahir Truva Assos Bozcaada Gelibolu Saros Eceabat Lapseki Biga Ezine Bayramic Umurbey Intepe Guzelyali Kepez Dardanos Kumkale Seddulbahir Anzak Conkbayiri Behramkale'.split(' ');
+        const city = names.slice(0, count).map(n => page(`${n} Çanakkale.jpg`));
+        const rural = [page('Hidirbey village (Turkey).jpg'), page('Adatepe Köyü, Çanakkale.jpg')];
+        const ruralQ = new Set(searches('Çanakkale')[1].queries);
+        cp.fetchJson = async (u) => ({ query: { pages: ruralQ.has(new URL(u).searchParams.get('gsrsearch').replace(/ filetype:bitmap$/, '')) ? rural : city } });
+        return (await cp.get('Çanakkale')).map(g => g.credit).join('\n');
+    };
+    const many = await run(24);
+    assert.ok(/Adatepe/.test(many) && !/Hidirbey/.test(many), 'şehrin köyü kalır, Hatay\'ın köyü girmez');
+    assert.match(await run(3), /Hidirbey/);
 });
