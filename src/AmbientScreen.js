@@ -22,6 +22,7 @@ const { spawn: nodeSpawn, execFile } = require('child_process');
 // Windows'ta ffmpeg çoğu zaman bir "shim" üzerinden çalışır: sadece shim kapatılırsa asıl ffmpeg yetim kalıp
 // sonsuza kadar yayın üretir. Süreç ağacının tamamı kapatılmalı.
 const { killTree } = require('./TranscodeEngine');
+const QrCode = require('./QrCode');
 
 const W = 1920, H = 1080;
 // 25 kare/sn: kutunun kesin açtığı biçim (cihaz testinin kontrolü 1080p25). Eskiden standart dışı 15 kareydi.
@@ -32,6 +33,10 @@ const AUDIO_RATE = 48000;
 const FADE = 2;
 // Hava durumu alınamayınca yeniden sorma arası
 const RETRY_MS = 120000;
+// Karekodun yeri: sağ üstte, namaz vakti (y 88) ile hava simgesi (y 480) arasında
+const QR = { max: 264, right: 112, top: 148 };
+// Deprem ayrıntısının satırı: karekoda değmesin
+const QUAKE_CHARS = 48;
 const ZOOM = 0.08;
 // Ekran yazısı dosyalarının sabit boyu (bkz. writeText): en uzun yazı 160 karakter, Türkçe harfler 2 bayt
 const TEXT_BYTES = 512;
@@ -260,9 +265,11 @@ function kenBurnsFilter(seconds) {
  * Canlı yayının filtre zinciri. Çalışma klasöründe (cwd) çağrılır: yazı tipleri ve metin dosyaları
  * kısa göreli adlarla verilir (Windows sürücü harfindeki ":" kaçış gerektirmesin).
  */
-function liveFilter({ seconds = 40, motion = true } = {}) {
+function liveFilter({ seconds = 40, motion = true, qr = null } = {}) {
     const t = (o) => 'drawtext=' + Object.entries(o).map(([k, v]) => `${k}=${v}`).join(':');
     const shadow = { shadowcolor: 'black@0.45', shadowx: 0, shadowy: 3 };
+    // Karekod tek karelik resimdir; overlay son kareyi yayın boyunca gösterir. Altına ne işe yaradığı yazılır
+    const qrText = qr && t({ fontfile: 'f_bold.ttf', textfile: 'qr.txt', expansion: 'none', fontsize: 26, fontcolor: 'white', borderw: 3, bordercolor: 'black@0.6', x: `w-${QR.right + Math.round(qr.size / 2)}-tw/2`, y: QR.top + qr.size + 10 });
     return [
         // expansion=none: yazılarda % gibi işaretler olduğu gibi çıksın ("Yağış %80")
         // Kareler FADE (2) sn'de bir; aralar 25 kare/sn ile doldurulur: fotoğraf değişirken 2 sn yumuşak geçiş,
@@ -285,8 +292,9 @@ function liveFilter({ seconds = 40, motion = true } = {}) {
         t({ fontfile: 'f_bold.ttf', textfile: 'quake.txt', reload: FPS, expansion: 'none', fontsize: 104, fontcolor: '0xFFB02E', borderw: 5, bordercolor: 'black@0.7', x: 108, y: 230 }),
         t({ fontfile: 'f_bold.ttf', textfile: 'quake2.txt', reload: FPS, expansion: 'none', fontsize: 46, line_spacing: 8, fontcolor: 'white', borderw: 4, bordercolor: 'black@0.7', x: 112, y: 372 }),
         // Sağ üst: sıradaki namaz vakti
-        t({ fontfile: 'f_regular.ttf', textfile: 'prayer.txt', reload: FPS, expansion: 'none', fontsize: 36, fontcolor: 'white@0.92', x: 'w-tw-112', y: 88, ...shadow })
-    ].join(',') + '[v]';
+        t({ fontfile: 'f_regular.ttf', textfile: 'prayer.txt', reload: FPS, expansion: 'none', fontsize: 36, fontcolor: 'white@0.92', x: 'w-tw-112', y: 88, ...shadow }),
+        ...(qr ? [qrText] : [])
+    ].join(',') + (qr ? `[yazi];movie=qr.pgm,format=yuv420p[qr];[yazi][qr]overlay=W-w-${QR.right}:${QR.top}:eof_action=repeat[v]` : '[v]');
 }
 
 /**
@@ -303,13 +311,13 @@ function audioFilter() {
  * @param {{ seconds?: number, motion?: boolean, tag?: string }} [o]  bir fotoğrafın süresi, Ken Burns hareketi,
  *   sürecin etiketi (komut satırında görünür: yetim kalan yayın bununla bulunur, bkz. killOrphans)
  */
-function liveArgs({ seconds = 40, motion = true, tag = '' } = {}) {
+function liveArgs({ seconds = 40, motion = true, tag = '', qr = null } = {}) {
     return ['-hide_banner', '-v', 'error', '-nostdin',
         // Filtreler 2 iş parçacığında: makinedeki bütün çekirdeklere bölmek boşa bekleme demekti. Ölçüm (gerçek
         // zamanlı, 1080p25): bütün yayın ~1,7 çekirdek (varsayılanla ~2,0; titreyen zoompan ile ~0,7).
         '-filter_complex_threads', '2',
         '-stream_loop', '-1', '-f', 'concat', '-safe', '0', '-i', 'list.txt',
-        '-filter_complex', liveFilter({ seconds, motion }), '-filter_complex', audioFilter(), '-map', '[v]', '-map', '[a]',
+        '-filter_complex', liveFilter({ seconds, motion, qr }), '-filter_complex', audioFilter(), '-map', '[v]', '-map', '[a]',
         // Görüntü yavaş hareketli fotoğraf: veryfast ile 1,5 Mbit/sn, ultrafast'ın 4 Mbit/sn'sinden daha iyi görünür
         // (ölçüm, SSIM: 0,984 / 0,974) ve ev ağını (Wi-Fi) üçte bir yorar; bedeli ~0,5 işlemci çekirdeği daha.
         '-c:v', 'libx264', '-preset', 'veryfast', '-profile:v', 'main', '-level', '4.0',
@@ -334,6 +342,11 @@ function photoSeconds(v) {
 /** Saat yazısı: "09:05" */
 function clockText(d) {
     return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+/** Telefonda kumandayı açan adres */
+function phoneUrl(ip, port) {
+    return `http://${ip}:${port}/#kumanda`;
 }
 
 class AmbientScreen {
@@ -573,7 +586,7 @@ class AmbientScreen {
         const q = this.now() < this.demoUntil ? { title: 'DENEME · DEPREM 4,6', detail: 'Bu bir denemedir, gerçek deprem değildir.' }
             : this.quakes ? this.quakes.alert() : null;
         this.writeText('quake.txt', q ? q.title : '');
-        this.writeText('quake2.txt', q ? wrapText(q.detail, 70) : '');
+        this.writeText('quake2.txt', q ? wrapText(q.detail, QUAKE_CHARS) : '');
     }
 
     /** Uyarının nasıl göründüğünü 1 dk gösterir. Ekran açık değilse false. */
@@ -662,6 +675,7 @@ class AmbientScreen {
 
         await texts;
         this.writeClock();
+        this.qr = this.writeQr(live, this.tv.localIpFor(tvIp));
 
         const { proc, ready, err } = await this.spawnLive(live);
         if (!ready || this.proc !== proc) {
@@ -683,9 +697,24 @@ class AmbientScreen {
         return this.status();
     }
 
+    /**
+     * Kumandanın adresini karekod olarak yazar (telefonun kamerasıyla okutulunca kumanda açılır).
+     * Şifre karekoda konmaz: panel şifresi varsa telefonda yine sorulur (ekranı gören herkes girmesin).
+     * @returns {{ size: number } | null} kapalıysa ya da bilgisayarın ev ağı adresi yoksa null
+     */
+    writeQr(live, ip) {
+        if (this.config.get('ambientQr') === false || !ip || /^127\./.test(ip)) return null;
+        try {
+            const { buffer, size } = QrCode.toPgm(phoneUrl(ip, this.port), QR.max);
+            fs.writeFileSync(path.join(live, 'qr.pgm'), buffer);
+            fs.writeFileSync(path.join(live, 'qr.txt'), 'Kumanda için okutun');
+            return { size };
+        } catch (e) { this.logger.warn('AMBIENT', `Karekod hazırlanamadı: ${e.message}`); return null; }
+    }
+
     /** Canlı yayın FFmpeg'ini başlatır ve ilk parçaları bekler */
     async spawnLive(live) {
-        const proc = this.spawn('ffmpeg', liveArgs({ seconds: this.seconds || 40, tag: this.tag }), { cwd: live, windowsHide: true });
+        const proc = this.spawn('ffmpeg', liveArgs({ seconds: this.seconds || 40, tag: this.tag, qr: this.qr }), { cwd: live, windowsHide: true });
         this.proc = proc;
         this.exited = new Promise(resolve => { proc.on('close', resolve); proc.on('error', resolve); });
         let err = '';
@@ -817,4 +846,4 @@ function defaultFetchJson(url) {
         .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); });
 }
 
-module.exports = { AmbientScreen, dateLine, skyText, precipKind, weatherIcon, upcomingPrecip, rainChance, wrapText, weatherDetails, findFonts, composeArgs, gradientArgs, concatList, liveFilter, audioFilter, liveArgs, clockText, kenBurns, kenBurnsFilter, photoSeconds, FPS };
+module.exports = { phoneUrl, AmbientScreen, dateLine, skyText, precipKind, weatherIcon, upcomingPrecip, rainChance, wrapText, weatherDetails, findFonts, composeArgs, gradientArgs, concatList, liveFilter, audioFilter, liveArgs, clockText, kenBurns, kenBurnsFilter, photoSeconds, FPS };

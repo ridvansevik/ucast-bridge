@@ -509,3 +509,21 @@ test('yetim yayın: yalnız bu klasörün etiketini taşıyan FFmpeg kapatılır
     assert.strictEqual(await amb.killOrphans({ exec, platform: 'win32' }), 0);
     assert.strictEqual(asked.length, 1);
 });
+
+test('karekod: kumandanın adresi ekrana konur; kapalıysa ya da ağ yoksa konmaz', async (t) => {
+    const { amb, calls } = setup(t);
+    await amb.start('192.168.1.52');
+    const live = calls.find(isLive);
+    const graph = JSON.stringify(live.args || live);
+    assert.ok(graph.includes('movie=qr.pgm'), 'yayında karekod var');
+    const pgm = fs.readFileSync(path.join(amb.liveDir, 'qr.pgm'));
+    assert.deepStrictEqual(pgm, require('../src/QrCode').toPgm('http://192.168.1.10:3999/#kumanda', 264).buffer);
+    assert.strictEqual(amb.file('qr.pgm'), null, 'TV klasöründen indirilemez');
+    assert.strictEqual(amb.writeQr(amb.liveDir, '127.0.0.1'), null);
+    assert.ok(!liveFilter().includes('qr'), 'karekodsuz yayın eskisi gibi');
+
+    const off = setup(t, { conf: { ambientQr: false } });
+    await off.amb.start('192.168.1.52');
+    assert.ok(!fs.existsSync(path.join(off.amb.liveDir, 'qr.pgm')));
+    assert.ok(!JSON.stringify(off.calls.find(isLive)).includes('qr.pgm'));
+});

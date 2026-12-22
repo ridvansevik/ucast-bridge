@@ -258,7 +258,8 @@ const { XtreamRoutes } = require('./src/routes/XtreamRoutes');
 const { EpgRoutes } = require('./src/routes/EpgRoutes');
 const { StatsRoutes } = require('./src/routes/StatsRoutes');
 const { SleepService } = require('./src/services/SleepService');
-const { AmbientScreen } = require('./src/AmbientScreen');
+const { AmbientScreen, phoneUrl } = require('./src/AmbientScreen');
+const QrCode = require('./src/QrCode');
 const { CityPhotos } = require('./src/CityPhotos');
 const { AmbientFeeds } = require('./src/AmbientFeeds');
 const { QuakeWatch } = require('./src/QuakeWatch');
@@ -1779,6 +1780,12 @@ app.post('/api/ambient/start', async (req, res) => {
         if (e.code === 'NO_FONT') return sendError(res, 500, e.message, { code: e.code });
         handleError(res, e, contextOf(req));
     }
+});
+/** Kumandayı telefonda açan karekod (Ayarlar › Telefondan kullanım) */
+app.get('/api/phone-qr.svg', (req, res) => {
+    const ip = tvService.localIpFor(ConfigManager.get('defaultTvIp') || null);
+    res.setHeader('Cache-Control', 'no-store');
+    res.type('image/svg+xml').send(QrCode.toSvg(phoneUrl(ip, PORT)));
 });
 app.post('/api/ambient/quake-demo', (req, res) => {
     if (!ambient.demoQuake()) return sendError(res, 409, 'Boşta ekran açık değil.', { code: 'NOT_ACTIVE', hint: 'Önce kumandadan boşta ekranı TV\'de açın, sonra deneyin.' });

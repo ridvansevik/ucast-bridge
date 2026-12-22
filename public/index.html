@@ -1562,6 +1562,11 @@
             <span class="toggle__track"></span>
             <span><span class="field__label">Döviz ve altın</span><small>Dolar, euro (TCMB) ve gram altın, üstteki bilgi satırında sırayla.</small></span>
           </label>
+          <label class="toggle">
+            <input type="checkbox" id="ambient-qr">
+            <span class="toggle__track"></span>
+            <span><span class="field__label">Kumanda karekodu</span><small>Sağ üstte küçük bir karekod; telefonun kamerasıyla okutunca kumanda açılır. Telefon aynı Wi-Fi'de olmalı. Panel şifresi varsa telefonda sorulur.</small></span>
+          </label>
           <label class="select"><span class="field__label">Takımın <small>· son maç ve sıradaki maç; boşsa gösterilmez</small></span>
             <input type="text" id="ambient-team" class="field__input field__input--boxed" maxlength="60" autocomplete="off" placeholder="ör. Galatasaray, Fenerbahçe, Beşiktaş"></label>
           <label class="toggle">
@@ -1585,7 +1590,8 @@
 
         <section class="settings-section">
           <h3>Telefondan kullanım</h3>
-          <p class="help">Telefon bilgisayarla aynı Wi-Fi'ye bağlıyken bu adresi telefonda açın. Chrome menüsünden <b>"Ana ekrana ekle"</b> derseniz SunGate simgesiyle doğrudan kumanda açılır.</p>
+          <p class="help">Telefon bilgisayarla aynı Wi-Fi'ye bağlıyken karekodu telefonun kamerasıyla okutun ya da bu adresi telefonda açın. Chrome menüsünden <b>"Ana ekrana ekle"</b> derseniz SunGate simgesiyle doğrudan kumanda açılır.</p>
+          <img class="phone-qr" id="phone-qr" alt="Kumandayı telefonda açan karekod" width="180" height="180" hidden>
           <div class="row">
             <div class="field grow"><input type="text" id="phone-url" class="field__input" readonly value="…"></div>
             <button class="btn btn--secondary" id="btn-copy-phone-url" type="button"><svg class="ic"><use href="#i-copy"/></svg><span class="btn__label">Kopyala</span></button>

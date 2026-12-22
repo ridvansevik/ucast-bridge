@@ -4557,6 +4557,7 @@
       $('#ambient-places').value = this.data.ambientPlaces || '';
       $('#ambient-prayer').checked = this.data.ambientPrayer !== false;
       $('#ambient-market').checked = this.data.ambientMarket !== false;
+      $('#ambient-qr').checked = this.data.ambientQr !== false;
       $('#ambient-team').value = this.data.ambientTeam || '';
       $('#quake-alert').checked = this.data.quakeAlert !== false;
       $('#quake-min').value = String(this.data.quakeMin || 3);
@@ -4679,6 +4680,7 @@
         ambientPlaces: $('#ambient-places').value.trim(),
         ambientPrayer: $('#ambient-prayer').checked,
         ambientMarket: $('#ambient-market').checked,
+        ambientQr: $('#ambient-qr').checked,
         ambientTeam: $('#ambient-team').value.trim(),
         quakeAlert: $('#quake-alert').checked,
         quakeMin: Number($('#quake-min').value) || 3,
@@ -4786,7 +4788,10 @@
     },
     renderList() {
       const h = this.last; if (!h) return;
-      $('#phone-url').value = `http://${h.server.localIp}:${h.server.port}/#kumanda`;
+      const phoneUrl = `http://${h.server.localIp}:${h.server.port}/#kumanda`;
+      const qr = $('#phone-qr');
+      if ($('#phone-url').value !== phoneUrl || qr.hidden) { qr.onload = () => { qr.hidden = false; }; qr.onerror = () => { qr.hidden = true; }; qr.src = `/api/phone-qr.svg?${encodeURIComponent(h.server.localIp)}`; }
+      $('#phone-url').value = phoneUrl;
       const encName = { libx264: 'İşlemci (CPU)', nvenc: 'NVIDIA', qsv: 'Intel QuickSync' };
       const chosen = $('#default-encoder').value || Settings.data.defaultEncoder || 'libx264';
       const encOk = chosen === 'libx264' ? true : h.ffmpeg.encoders[chosen];
