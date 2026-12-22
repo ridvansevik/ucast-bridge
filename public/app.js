@@ -2324,6 +2324,7 @@
       const sub = this.subtitleChoice();
       const extra = { ...sub, subSize: $('#local-sub-size').value, subStyle: $('#local-sub-style').value };
       if ($('#local-dialog').checked) extra.dialogBoost = true;
+      if ($('#local-crop').value) extra.crop = $('#local-crop').value;
       // Geçmişten / "İzlemeye devam et"ten açılınca: kayıtlı konum sunucuda bulunur
       if (resume && !startAt) extra.resume = true;
       // Eksi = altyazı daha erken görünür (geç kalan altyazı için), artı = daha geç (sunucuyla aynı yön)
@@ -3115,11 +3116,13 @@
       $('#tr-apply').addEventListener('click', () => this.apply());
     },
     async check(pb) {
-      const key = pb && pb.seekable && pb.resumeKey && isLocalPath(pb.resumeKey) ? pb.resumeKey : null;
-      if (key === this.key) { if (key && this.info) this.render(pb); return; }
+      const key = pb && pb.seekable && pb.resumeKey ? pb.resumeKey : null;
+      if (key === this.key) { if (key) this.render(pb); return; }
       this.key = key; this.info = null;
-      $('#tracks').hidden = true;
+      $('#tracks').hidden = !key;
       if (!key) return;
+      this.render(pb);
+      if (!isLocalPath(key)) return; // internetteki videoda sadece görüntü seçilir
       try {
         const info = await api(`/api/media/info?path=${encodeURIComponent(key)}`, { label: 'Ses/altyazı listesi', quiet: true });
         if (this.key !== key || info.error) return;
@@ -3129,6 +3132,9 @@
     },
     render(pb) {
       const info = this.info;
+      const pic = (pb && pb.picture) || {};
+      if (document.activeElement !== $('#tr-crop') && !$('#tracks').open) $('#tr-crop').value = pic.crop || 'auto';
+      $('#tr-audio-wrap').hidden = $('#tr-sub-wrap').hidden = !info;
       if (!info) return;
       const sel = (pb && pb.tracks) || {};
       const audio = info.audio || [];
@@ -3151,8 +3157,7 @@
         $('#tr-sub').innerHTML = opts.map(o => `<option value="${escapeHtml(o.value)}">${escapeHtml(o.label)}</option>`).join('');
         $('#tr-sub').value = opts.some(o => o.value === cur) ? cur : '';
       }
-      // Değiştirilecek bir şey yoksa (tek ses, altyazı yok) bölüm gizli kalır
-      $('#tracks').hidden = audio.length < 2 && opts.length < 2;
+      $('#tr-sub-wrap').hidden = opts.length < 2;
     },
     async apply() {
       const cur = NowPlaying.current;
@@ -3163,19 +3168,22 @@
         subtitleUrl: opt.kind === 'file' ? opt.path : null,
         subtitleTrack: opt.kind === 'track' ? opt.index : null
       };
+      const crop = $('#tr-crop').value;
       const btn = $('#tr-apply');
       btn.disabled = true;
       Seek.busy = true;
       const at = Math.max(0, Math.round(NowPlaying.position()) - 5); // birkaç sn geriden: cümle kaçmasın
       $('#seek-pos').textContent = `${fmtDuration(at)} konumundan yeni seçimle başlatılıyor… (5–20 sn)`;
       try {
-        const data = await api('/api/seek', { method: 'POST', body: { seconds: at, tracks }, timeout: 190000, label: 'Ses/altyazı değiştirme' });
+        const data = await api('/api/seek', { method: 'POST', body: { seconds: at, crop, ...(this.info ? { tracks } : {}) }, timeout: 190000, label: 'Ses/altyazı değiştirme' });
         Seek.busy = false;
         NowPlaying.set(data.playback);
         $('#tracks').open = false;
-        toast('success', 'Yeni ses/altyazı ile devam ediyor');
+        const pic = (data.playback && data.playback.picture) || {};
+        if (crop === 'fill' && !pic.cropped) toast('info', 'Kesilecek şerit bulunamadı', { text: 'Görüntü zaten ekranı dolduruyor ya da ölçülemedi; film olduğu gibi sürüyor.' });
+        else toast('success', 'Yeni seçimle devam ediyor');
       } catch (err) {
-        toast('error', 'Ses/altyazı değiştirilemedi', { text: err.message, hint: err.hint, logId: LogStore.client.at(-1)?.id });
+        toast('error', 'Seçim uygulanamadı', { text: err.message, hint: err.hint, logId: LogStore.client.at(-1)?.id });
       } finally {
         Seek.busy = false;
         btn.disabled = false;
@@ -4539,6 +4547,7 @@
       $('#prefer-audio').value = this.data.preferAudio || 'tr';
       $('#auto-subtitle').checked = this.data.autoSubtitle !== false;
       $('#auto-resume').checked = this.data.autoResume !== false;
+      $('#black-bars').value = this.data.blackBars || 'auto';
       $('#auto-skip-intro').checked = this.data.autoSkipIntro !== false;
       $('#sponsor-block').checked = this.data.sponsorBlock !== false;
       $('#youtube-subtitles').checked = this.data.youtubeSubtitles === true;
@@ -4669,6 +4678,7 @@
         preferAudio: $('#prefer-audio').value,
         autoSubtitle: $('#auto-subtitle').checked,
         autoResume: $('#auto-resume').checked,
+        blackBars: $('#black-bars').value,
         autoSkipIntro: $('#auto-skip-intro').checked,
         sponsorBlock: $('#sponsor-block').checked,
         youtubeSubtitles: $('#youtube-subtitles').checked,

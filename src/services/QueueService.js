@@ -26,7 +26,7 @@ const { EndWatch } = require('./EndWatch');
 const MAX_ITEMS = 200;
 const isWebUrl = (u) => /^https?:\/\/\S+$/i.test(u);
 /** Önceki gönderimden yeni videoya taşınan ayarlar (dosyaya özgü olanlar: ses/altyazı seçimi taşınmaz) */
-const CARRY = ['tvIp', 'quality', 'encoder', 'preset', 'mode', 'useFfmpeg', 'subSize', 'subStyle', 'dialogBoost'];
+const CARRY = ['tvIp', 'quality', 'encoder', 'preset', 'mode', 'useFfmpeg', 'subSize', 'subStyle', 'dialogBoost', 'crop'];
 
 /** Bağlantıdan / dosya yolundan okunur bir başlık */
 function titleFor(videoUrl) {

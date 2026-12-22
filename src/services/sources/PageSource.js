@@ -61,6 +61,7 @@ class PageSource extends SourceResolver {
             audioIndex: Number.isInteger(Number(audioIndex)) && audioIndex !== '' && audioIndex !== null ? Number(audioIndex) : undefined
         };
         const filmLen = Number(job.duration) > 0 ? Number(job.duration) : sniffDuration;
+        if (!sniffLive && job.cropMode === 'fill') sniffData.crop = await this.cropFor(job, source, { duration: filmLen, key: `${pageUrl}|${targetHeight}`, referer: sniffReferer });
         if (!sniffLive && filmLen > 30) {
             if (await this.tryVod(job, sniffData, filmLen)) {
                 if (!(Number(job.duration) > 0)) job.duration = filmLen;

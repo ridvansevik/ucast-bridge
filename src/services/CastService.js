@@ -16,6 +16,7 @@
  * ile açıklanıp AppError'a çevrilir; böylece HTTP ucu da doğrudan çağıranlar da aynı bilgiyi alır.
  */
 const { AppError } = require('../core/AppError');
+const { MODES: CROP_MODES } = require('../BlackBars');
 
 const STREAM_TYPES = ['hls', 'dash', 'file', 'page'];
 const SUB_STYLES = ['outline', 'box', 'yellow'];
@@ -114,8 +115,10 @@ class CastService {
         if (!(Number.isFinite(audioDelay) && Math.abs(audioDelay) <= 10)) audioDelay = 0;
         audioDelay = Math.round(audioDelay * 100) / 100;
         if (!SUB_STYLES.includes(subStyle)) subStyle = 'outline';
+        // Siyah şeritler: 'auto' | 'fill' (ekranı doldur) | 'off'; verilmediyse ayardaki
+        const crop = CROP_MODES.includes(b.crop) ? b.crop : undefined;
         const castRequest = {
-            videoUrl, subtitleUrl, subtitleTrack, subSize, subStyle, dialogBoost, audioDelay, audioIndex, subDelay, duration, title, quality, preset, referer, streamType,
+            videoUrl, subtitleUrl, subtitleTrack, subSize, subStyle, dialogBoost, audioDelay, audioIndex, subDelay, duration, title, quality, preset, referer, streamType, crop,
             audioLang: audioLang || undefined, audioUrl: audioUrl || undefined, subtitleData: subtitleData || undefined,
             subRate: subRate !== 1 ? subRate : undefined,
             // Ayarlardan tamamlanmamış hali: yeniden gönderilirken o anki ayar geçerli olsun
@@ -137,7 +140,7 @@ class CastService {
         return {
             videoUrl, subtitleUrl, subtitleTrack, subSize, subStyle, dialogBoost, audioDelay, audioIndex, subDelay, encoder,
             startTime, duration, title, tvIp, useFfmpeg, quality, preset, referer, mode, streamType,
-            audioLang, audioUrl, subRate, subtitleData, browserHeaders, fromBrowser: !!browserHeaders,
+            audioLang, audioUrl, subRate, crop, subtitleData, browserHeaders, fromBrowser: !!browserHeaders,
             resumedFrom, castRequest,
             // Canlı yayın takibi: yeni canlı yayın TV'ye yeni komut gönderilmeden açık bağlantıda değiştirilir
             // (TV'de bilgi çubuğu açılmaz). Görüntü hep aynı boyutta kodlanır (kaynaklar arası geçişte kutu bozulmasın).

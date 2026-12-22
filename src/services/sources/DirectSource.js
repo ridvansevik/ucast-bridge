@@ -36,7 +36,7 @@ class DirectSource extends SourceResolver {
         const { referer, localIp, streamType, audioLang, audioIndex, mode, encoder, preset, dialogBoost, audioDelay, fromBrowser,
             localSubtitlePath, imageSubIndex, subSize, subStyle, subDelay, title } = job;
         let { videoUrl, useFfmpeg, audioUrl, startTime, duration, targetHeight, maxrate, bufsize, isLocalFile } = job;
-        let localInfo = null, localPlan = null, vodStarted = null, syncSource = null;
+        let crop = null, localInfo = null, localPlan = null, vodStarted = null, syncSource = null;
 
         // ── HLS (.m3u8) ise: TV'ye uygun tek kaliteyi seç, canlı mı öğren ──
         const isRemote = /^https?:\/\//i.test(videoUrl);
@@ -124,7 +124,9 @@ class DirectSource extends SourceResolver {
                 Logger.warn('SERVER', `Dosya incelenemedi (${e.message}); varsayılan yolla gönderiliyor.`);
             }
             if (localInfo && !(Number(duration) > 0)) duration = localInfo.duration;
+            if (localInfo && localInfo.video) crop = await this.cropFor(job, videoUrl, { duration: Number(duration) });
             localPlan = MediaInfo.planLocal(localInfo, {
+                crop: !!crop,
                 ext: path.extname(videoUrl),
                 burnSubtitle: !!(localSubtitlePath || imageSubIndex !== undefined),
                 audioIndex: hasValue(audioIndex) ? Number(audioIndex) : undefined,
@@ -151,6 +153,14 @@ class DirectSource extends SourceResolver {
             Logger.info('SERVER', 'DASH (.mpd) yayını: TV doğrudan açamadığı için FFmpeg ile dönüştürülecek.');
         }
 
+        // İnternetteki film: yalnız "Ekranı doldur" seçilince bakılır. Film siteleri fazla isteği reddediyor (429);
+        // her filmde beş ayrı yerden okumak oynatmayı bozabilirdi.
+        if (isRemote && !isLive && job.cropMode === 'fill') {
+            if (!(Number(duration) > 0)) duration = (hlsInfo && hlsInfo.duration) || (MediaInfo.remoteDuration ? await MediaInfo.remoteDuration(videoUrl, { referer, isHls: looksHls }) : 0);
+            crop = await this.cropFor(job, hlsInfo ? hlsInfo.variantUrl : videoUrl, { duration: Number(duration), key: `${videoUrl}|${targetHeight}`, referer });
+            if (crop) useFfmpeg = true;
+        }
+
         if (useFfmpeg) {
             const proxyData = {
                 type: 'generic_ffmpeg',
@@ -164,7 +174,8 @@ class DirectSource extends SourceResolver {
                 isLive,
                 subtitle: localSubtitlePath, imageSubIndex, subSize, subStyle,
                 // Yerel dosya: görüntü kopyalanacak mı, kaynak kare hızı (filmler 24 kare; 30'a zorlanmasın)
-                videoCopy: !!(localPlan && localPlan.mode === 'remux') || this.hlsCopyOk(hlsInfo, localPlan || localSubtitlePath || imageSubIndex !== undefined),
+                videoCopy: !!(localPlan && localPlan.mode === 'remux') || this.hlsCopyOk(hlsInfo, localPlan || localSubtitlePath || imageSubIndex !== undefined || crop),
+                crop,
                 isFile: !!localPlan,
                 // (Canlı HLS'te ana listenin FRAME-RATE bilgisi: 50 karelik kanal 30'a düzensiz değil 25'e düzenli iner)
                 sourceFps: (localInfo && localInfo.video && localInfo.video.fps) || (hlsInfo && hlsInfo.chosen && Number(hlsInfo.chosen.fps)) || 0,

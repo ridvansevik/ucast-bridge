@@ -94,6 +94,7 @@ const TV_CONTAINERS = new Set(['.mp4', '.m4v', '.mkv', '.ts', '.mov']);
 function planLocal(info, o) {
     const v = info && info.video;
     if (o.burnSubtitle) return { mode: 'transcode', reason: 'altyazı görüntüye yazılacak' };
+    if (o.crop) return { mode: 'transcode', reason: 'siyah şeritler kırpılıyor' };
     if (o.forceTranscode) return { mode: 'transcode', reason: 'ayarlarda "her zaman dönüştür" seçili' };
     if (!v) return { mode: o.forceFfmpeg ? 'transcode' : 'direct', reason: 'görüntü bilgisi okunamadı' };
     const prof = String(v.profile).toLowerCase();

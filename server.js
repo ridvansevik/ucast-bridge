@@ -279,6 +279,7 @@ const { CastRoutes } = require('./src/routes/CastRoutes');
 const { VodService } = require('./src/services/VodService');
 const { VodRoutes } = require('./src/routes/VodRoutes');
 const { MediaSiteSource } = require('./src/services/sources/MediaSiteSource');
+const { BlackBars } = require('./src/BlackBars');
 const { PageSource } = require('./src/services/sources/PageSource');
 const { DirectSource } = require('./src/services/sources/DirectSource');
 const { CastPipeline } = require('./src/services/CastPipeline');
@@ -763,7 +764,7 @@ const castSources = (() => {
     const env = {
         mediaExtractor, videoSniffer, transcodeEngine, proxyManager, hlsBridge, hlsRelay, vod: vodService, config: ConfigManager, logger: Logger, port: PORT,
         explainError, explainedError, qualityParams, localFileUrl, fmtClock, isPrivateHost: (h) => VideoSniffer.isPrivateHost(h), HlsTools, MediaInfo,
-        deviceCaps
+        deviceCaps, blackBars: new BlackBars({ logger: Logger })
     };
     return { media: new MediaSiteSource(env), page: new PageSource(env), direct: new DirectSource(env) };
 })();

@@ -11,9 +11,9 @@
  *   girdi:  videoUrl, title, duration, startTime, referer, streamType, useFfmpeg, mode, kalite
  *           (targetHeight, maxrate, bufsize), altyazı (localSubtitlePath, imageSubIndex, subSize,
  *           subStyle, subDelay), ses (audioIndex, audioUrl, audioLang, dialogBoost, audioDelay),
- *           encoder, preset, localIp, fromBrowser, preStreams (yt-dlp'nin önceden çözdüğü akışlar)
+ *           cropMode (siyah şerit: 'auto' | 'fill' | 'off'), encoder, preset, localIp, fromBrowser, preStreams (yt-dlp'nin önceden çözdüğü akışlar)
  *   çıktı:  videoUrl (TV'nin açacağı adres), seekable, vodStarted, recordSource / recordReferer,
- *           syncSource (altyazı hizalaması için ses kaynağı), localPlan / localInfo (yerel dosya)
+ *           cropped (şeritler kırpıldı mı), syncSource (altyazı hizalaması için ses kaynağı), localPlan / localInfo (yerel dosya)
  *
  * Kullanıcı hataları AppError olarak fırlatılır (castError).
  *
@@ -24,6 +24,7 @@
  */
 const { AppError } = require('../../core/AppError');
 const DeviceProfile = require('../../DeviceProfile');
+const BlackBars = require('../../BlackBars');
 
 /** Sürekli akışın (pipe) proxy adı: TV http://…/proxy/stream.ts açar */
 const STATIC_STREAM_ID = 'stream.ts';
@@ -70,6 +71,26 @@ class SourceResolver {
         if (!data.smoothLive) return;
         const out = data.interlaced ? Math.round(f.fps * 2) || 50 : Math.round(f.fps) || 0;
         Logger.info('SERVER', `⚽ Akıcı canlı yayın: ${data.interlaced ? `geçmeli kaynak (${f.height || '?'}i) alan alan açılacak` : 'kaynağın kare hızı korunacak'}${out ? `, TV'ye ${out} kare` : ''}.`);
+    }
+
+    /**
+     * Görüntüye gömülü siyah şeritler kırpılacaksa kırpma alanı, yoksa null. Ölçülemeyen film olduğu gibi gider.
+     * Resim altyazıda (Blu-ray PGS) kırpılmaz: o altyazılar çoğu zaman alttaki şeride yazılır, kesilirdi.
+     */
+    async cropFor(job, input, opts) {
+        const { blackBars, logger: Logger } = this.env;
+        const mode = job.cropMode || 'auto';
+        if (!blackBars || mode === 'off' || job.imageSubIndex !== undefined) return null;
+        try {
+            const c = BlackBars.plan(await blackBars.analyze(input, { ...opts, mode }), mode);
+            if (!c) return null;
+            job.cropped = true;
+            Logger.info('CROP', `🔲 ${mode === 'fill' ? 'Ekranı doldur' : 'Siyah şeritler kırpılıyor'}: görüntünün ${c.w}x${c.h} bölümü gösterilecek.`);
+            return c;
+        } catch (e) {
+            Logger.warn('CROP', `Siyah şeritler ölçülemedi: ${e.message}`);
+            return null;
+        }
     }
 
     /** FFmpeg verisini sürekli akış (pipe) olarak yayına koyar, TV adresini döndürür */

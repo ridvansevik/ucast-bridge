@@ -16,6 +16,7 @@ const fs = require('fs');
 const Logger = require('./Logger');
 const MediaHeaders = require('./MediaHeaders');
 const HdrTonemap = require('./HdrTonemap');
+const BlackBars = require('./BlackBars');
 const { HlsRelay } = require('./HlsRelay');
 const os = require('os');
 const ConfigManager = require('./ConfigManager');
@@ -712,6 +713,16 @@ class TranscodeEngine {
             : `${deint}${fpsFilter},` + (data.isFile ? `scale=-2:min(${height}\\,ih)` : `scale=-2:${height}`);
         // Ekran kartında küçültülüp hedef boyutta işlemciye alınır (4K kare hiç kopyalanmaz); gerisi aynı
         if (gpu) vfFilter = `scale_cuda=-2:min(${height}\\,ih):format=${gpu.fmt}:interp_algo=bicubic,hwdownload,format=${gpu.fmt},${deint}${fpsFilter}`;
+        // Siyah şeritler kırpılır, kalan görüntü ekrana sığdırılır (src/BlackBars.js). Altyazı bundan sonra yazılır:
+        // kesilen şeritte kalmaz. Ekran kartı, kırpılınca hedef boyuta denk gelecek kadar küçültür.
+        if (data.crop && !ff) {
+            const fit = BlackBars.fitSize(data.crop, height, !data.isFile);
+            const cut = `${BlackBars.cropFilter(data.crop)},scale=${fit.w}:${fit.h},setsar=1`;
+            const full = (n, part) => Math.round(n / part / 2) * 2;
+            vfFilter = gpu
+                ? `scale_cuda=${full(fit.w, data.crop.box[2])}:${full(fit.h, data.crop.box[3])}:format=${gpu.fmt}:interp_algo=bicubic,hwdownload,format=${gpu.fmt},${deint}${fpsFilter},${cut}`
+                : `${deint}${fpsFilter},${cut}`;
+        }
         // Maç: 25/30 karelik progresif yayına ekran kartıyla ara kare eklenir (küçültmeden sonra: daha az piksel)
         const frucFps = TranscodeEngine.frucFor(data, { smooth, ff, gpu });
         if (frucFps) {

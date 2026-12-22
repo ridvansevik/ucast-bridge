@@ -26,6 +26,7 @@ class ConfigManager {
         preferAudio: 'tr',       // birden fazla ses varsa: 'tr' Türkçe, 'original' orijinal, 'default' dosyanın varsayılanı
         autoSubtitle: true,      // yanındaki / içindeki uygun altyazıyı kendiliğinden seç
         autoResume: true,        // yarım kalan filmi kaldığı yerden aç
+        blackBars: 'auto',       // görüntüye gömülü siyah şeritler: auto (kırp) | fill (ekranı doldur) | off
         autoSkipIntro: true,     // dizi bölümlerinde intro (açılış jeneriği) kendiliğinden atlansın
         tvProfile: null,         // cihaz testi sonucu (src/DeviceProfile.js): TV'nin açtığı ek biçimler
         youtubeSubtitles: false, // YouTube videosuna ayarlardaki dilde YouTube altyazısı eklensin (görüntüye yazılır)
@@ -105,7 +106,7 @@ class ConfigManager {
         let changed = false;
         const pending = {};
         const VALID_KEYS = ['serverPort', 'defaultTvIp', 'defaultQuality', 'defaultEncoder', 'defaultMode', 'useFfmpeg', 'normalizeAudio', 'liveFruc', 'autoUpdateYtdlp', 'recordMaxGb', 'autoNextEpisode', 'youtubeCast',
-            'localMode', 'localQuality', 'preferAudio', 'autoSubtitle', 'autoResume', 'autoSkipIntro', 'sponsorBlock', 'youtubeSubtitles', 'tvProfile', 'tmdbKey', 'libraryFolders',
+            'blackBars', 'localMode', 'localQuality', 'preferAudio', 'autoSubtitle', 'autoResume', 'autoSkipIntro', 'sponsorBlock', 'youtubeSubtitles', 'tvProfile', 'tmdbKey', 'libraryFolders',
             'osKey', 'osUser', 'osPass', 'subtitleLang', 'subtitleAutoFind', 'epgUrl', 'ambientCity', 'ambientAuto', 'ambientSeconds', 'ambientCityPhotos', 'ambientPlaces',
             'ambientPrayer', 'ambientMarket', 'ambientQr', 'ambientTeam', 'liveFollowPrefer', 'liveFollowBlock', 'pcSleepMin', 'quakeAlert', 'quakeMin'];
         
@@ -121,6 +122,7 @@ class ConfigManager {
             }
             if (['useFfmpeg', 'normalizeAudio', 'liveFruc', 'autoUpdateYtdlp', 'autoNextEpisode', 'youtubeCast', 'autoSubtitle', 'autoResume', 'autoSkipIntro', 'sponsorBlock', 'youtubeSubtitles', 'subtitleAutoFind', 'ambientAuto', 'ambientCityPhotos', 'ambientPrayer', 'ambientMarket', 'ambientQr', 'quakeAlert'].includes(key)) finalValue = value === true || value === 'true';
             if (key === 'localMode' && !['', 'direct', 'vod', 'transcode'].includes(value)) throw new Error(`Geçersiz dosya gönderim yöntemi: ${value}`);
+            if (key === 'blackBars' && !['auto', 'fill', 'off'].includes(value)) throw new Error(`Geçersiz siyah şerit ayarı: ${value}`);
             if (key === 'localQuality' && !['', '1080p', '720p', '480p'].includes(value)) throw new Error(`Geçersiz dosya kalitesi: ${value}`);
             if (key === 'preferAudio' && !['tr', 'original', 'default'].includes(value)) throw new Error(`Geçersiz ses tercihi: ${value}`);
             if (key === 'defaultTvIp') {

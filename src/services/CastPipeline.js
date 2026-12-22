@@ -53,7 +53,7 @@ class CastPipeline {
         const { tv, logger: Logger, config: ConfigManager, qualityParams } = this.env;
         let { videoUrl, subSize, subDelay, startTime, title, tvIp, useFfmpeg } = request;
         const { subtitleUrl, subtitleTrack, subStyle, dialogBoost, audioDelay, audioIndex, encoder, duration, quality, preset, referer, mode, streamType,
-            audioLang, audioUrl, subRate, fromBrowser, browserHeaders, resumedFrom, castRequest, seamless } = request;
+            audioLang, audioUrl, subRate, crop, fromBrowser, browserHeaders, resumedFrom, castRequest, seamless } = request;
         let { subtitleData } = request;
         this.applyBrowserHeaders(browserHeaders);
 
@@ -90,7 +90,7 @@ class CastPipeline {
         const job = {
             videoUrl, title, duration, startTime, referer, streamType, audioUrl, audioLang, audioIndex, useFfmpeg, mode, encoder, preset,
             targetHeight, maxrate, bufsize, localSubtitlePath: subs.path, imageSubIndex: subs.imageSubIndex, subSize, subStyle, subDelay,
-            dialogBoost, audioDelay, fromBrowser, localIp, preStreams, isLocalFile, seamless: !!seamless, swapped: false,
+            dialogBoost, audioDelay, cropMode: crop || ConfigManager.get('blackBars') || 'auto', cropped: false, fromBrowser, localIp, preStreams, isLocalFile, seamless: !!seamless, swapped: false,
             // Kayıt için: canlı yayının asıl adresi (TV'ye giden yerel adres değil). Sadece canlıysa dolar.
             seekable: false, vodStarted: null, recordSource: null, recordReferer: referer, syncSource: null, localPlan: null, localInfo: null
         };
@@ -109,6 +109,7 @@ class CastPipeline {
         if (!tvIp || tvIp === BROADCAST) {
             warnings.push('TV adresi bilinmediği için komut ağdaki tüm cihazlara gönderildi. Ayarlar\'dan TV IP adresini kaydedin.');
         }
+        if (crop === 'fill' && !job.cropped) warnings.push('Ekranı doldur: bu videoda kesilecek şerit bulunamadı ya da ölçülemedi, görüntü olduğu gibi gönderildi.');
         this.env.afterPlay(); // video açıldıysa slayt gösterisi TV'yi ele geçirmeye devam etmesin
         this.startPlayback({ job, tvIp, resumedFrom, castRequest, localSubtitlePath: subs.path, subRate });
 
@@ -350,6 +351,8 @@ class CastPipeline {
             seekable,
             // Yerel dosya nasıl gönderildi (doğrudan / kopyalama / dönüştürme) ve neden
             delivery: localPlan || undefined,
+            // Siyah şerit seçimi ve gerçekten kırpıldı mı (kumandadaki "Görüntü" seçimi)
+            picture: { crop: job.cropMode, cropped: job.cropped },
             startOffset: startTime,           // videonun kaçıncı saniyesinden başlatıldı
             duration: Number(duration) > 0 ? Math.floor(Number(duration)) : 0, // biliniyorsa toplam süre (sn)
             vodId: vodStarted ? vodStarted.id : undefined, // TV kendi kumandasıyla sararsa konum düzeltilir

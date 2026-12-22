@@ -752,6 +752,9 @@
               <label class="select" title="Dudak hareketi ile ses uyuşmuyorsa: ses geç geliyorsa eksi (−0,5), erken geliyorsa artı (0,5). En fazla ±10 sn. Ses işlendiği için dosya doğrudan değil kopyalanarak gönderilir."><span class="field__label">Ses kayması <small>(sn)</small></span>
                 <input type="text" id="local-audio-delay" class="field__input field__input--boxed" inputmode="decimal" placeholder="0 · ses geç geliyorsa −0,5" autocomplete="off" spellcheck="false">
               </label>
+              <label class="select" title="Ekranı doldur: üstü altı siyah sinema filminde görüntü büyütülür, iki yandan biraz kesilir. Görüntü yeniden kodlanır."><span class="field__label">Görüntü</span>
+                <select id="local-crop" class="field__input field__input--boxed"><option value="">Ayardaki gibi</option><option value="auto">Siyah şeritleri kırp</option><option value="fill">Ekranı doldur (kenarlar kesilir)</option><option value="off">Olduğu gibi</option></select>
+              </label>
               <label class="check local-opts__check" title="5.1 seste konuşmaları orta kanaldan öne alır; stereo seste konuşma seslerini yükseltir, patlama ile fısıltı arasındaki farkı azaltır. Ses işlendiği için dosya doğrudan değil kopyalanarak gönderilir."><input type="checkbox" id="local-dialog"> Konuşmaları netleştir</label>
             </div>
           </details>
@@ -1081,12 +1084,14 @@
             <button class="seek__btn seek__btn--go" type="submit">Git</button>
           </form>
           <details class="tracks" id="tracks" hidden>
-            <summary class="tracks__sum">Ses / altyazı değiştir</summary>
+            <summary class="tracks__sum">Ses / altyazı / görüntü değiştir</summary>
             <div class="tracks__body">
               <label class="tracks__row" id="tr-audio-wrap"><span>Ses</span>
                 <select id="tr-audio" class="field__input field__input--boxed" aria-label="Ses dili"></select></label>
-              <label class="tracks__row"><span>Altyazı</span>
+              <label class="tracks__row" id="tr-sub-wrap"><span>Altyazı</span>
                 <select id="tr-sub" class="field__input field__input--boxed" aria-label="Altyazı"></select></label>
+              <label class="tracks__row"><span>Görüntü</span>
+                <select id="tr-crop" class="field__input field__input--boxed" aria-label="Görüntü"><option value="auto">Siyah şeritleri kırp</option><option value="fill">Ekranı doldur (kenarlar kesilir)</option><option value="off">Olduğu gibi</option></select></label>
               <button class="seek__btn seek__btn--go" id="tr-apply" type="button" title="Film bulunduğu dakikadan yeni seçimle devam eder">Uygula</button>
             </div>
           </details>
@@ -1450,6 +1455,9 @@
                 <option value="original">Orijinal dil</option>
                 <option value="default">Dosyanın varsayılanı</option>
               </select>
+            </label>
+            <label class="select"><span class="field__label">Görüntüye gömülü siyah şeritler</span>
+              <select id="black-bars" title="Bazı eski filmler ekranın ortasında dört yanı siyah küçük bir görüntü olarak gelir; bu şeritler bulunup görüntü büyütülür. &quot;Ekranı doldur&quot; üstü altı siyah sinema filmlerini de büyütür ama iki yandan biraz keser. Film sitelerinde ve doğrudan bağlantılarda şeritlere yalnız &quot;Ekranı doldur&quot; seçiliyken bakılır."><option value="auto">Siyah şeritleri kırp</option><option value="fill">Ekranı doldur (kenarlar kesilir)</option><option value="off">Olduğu gibi</option></select>
             </label>
           </div>
           <label class="toggle">

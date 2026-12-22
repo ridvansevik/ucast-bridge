@@ -57,8 +57,12 @@ class MediaSiteSource extends SourceResolver {
                 const h = Number(targetHeight) > 0 ? Math.min(Number(targetHeight), 1080) : 720;
                 mediaData.fixedFrame = { w: Math.round((h * 16) / 9 / 2) * 2, h, fps: 30 };
             }
+            // Gömülü siyah şeritler (eski filmler). Anahtar sayfa adresi: yt-dlp'nin verdiği adres her seferinde değişir
+            if (!mediaLive && !streams.audioOnly) {
+                mediaData.crop = await this.cropFor(job, streams.video, { duration: Number(job.duration), key: `${job.videoUrl}|${targetHeight}`, referer: mediaData.referer });
+            }
             // Kutunun açabildiği H.264 ise görüntü kopyalanır (altyazı yazılmayacaksa)
-            if (!mediaData.fixedFrame && !localSubtitlePath && imageSubIndex === undefined && !streams.audioOnly && MediaInfo.remoteCopyOk(streams, this.env.deviceCaps ? this.env.deviceCaps() : {})) {
+            if (!mediaData.fixedFrame && !mediaData.crop && !localSubtitlePath && imageSubIndex === undefined && !streams.audioOnly && MediaInfo.remoteCopyOk(streams, this.env.deviceCaps ? this.env.deviceCaps() : {})) {
                 mediaData.videoCopy = true;
                 Logger.info('SERVER', `🎞️ Görüntü kopyalanacak (${streams.vcodec}, ${streams.height}p): yeniden kodlama yok.`);
             }

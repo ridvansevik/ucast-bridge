@@ -3,6 +3,7 @@
  *   { seconds: 2700 }  → 45. dakikaya git
  *   { delta: -600 }    → bulunulan yerden 10 dk geri
  *   { tracks: { audioIndex, subtitleTrack, subtitleUrl } } → aynı yerden yeni seçimle
+ *   { crop: 'fill' }   → aynı yerden, siyah şeritler kırpılıp ekran doldurularak ('auto', 'off')
  *
  * Hizmetler: 'seek' SeekService
  */

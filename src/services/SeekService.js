@@ -10,6 +10,7 @@
  * Kullananlar: POST /api/seek (src/routes/SeekRoutes.js), intro atlama, YouTube "Yansıt".
  */
 const { AppError } = require('../core/AppError');
+const { MODES: CROP_MODES } = require('../BlackBars');
 
 function fmtClock(sec) {
     sec = Math.max(0, Math.floor(sec));
@@ -47,8 +48,9 @@ class SeekService {
     }
 
     /**
-     * @param {{ seconds?: number, delta?: number, tracks?: object }} body
-     *   seconds: gidilecek saniye; delta: bulunulan yerden ileri/geri (sn); tracks: yeni ses / altyazı
+     * @param {{ seconds?: number, delta?: number, tracks?: object, crop?: 'auto'|'fill'|'off' }} body
+     *   seconds: gidilecek saniye; delta: bulunulan yerden ileri/geri (sn); tracks: yeni ses / altyazı;
+     *   crop: siyah şerit seçimi (src/BlackBars.js)
      * @returns {Promise<{ success: true, positionSec: number, fast?: true, playback: object }>}
      * @throws {AppError} SEEK_UNSUPPORTED, BAD_INPUT, gönderme hataları
      */
@@ -65,6 +67,8 @@ class SeekService {
         // Ses dili / altyazı değiştirme: aynı film, aynı dakikadan, yeni seçimle (kodlama değiştiği için
         // hazır parçalar kullanılamaz; film o noktadan yeniden hazırlanır)
         const trackOverride = this.parseTracks(body.tracks);
+        if (body.crop !== undefined && !CROP_MODES.includes(body.crop)) throw new AppError('BAD_INPUT', 'Görüntü seçimi anlaşılamadı.');
+        const cropOverride = body.crop;
         let target = body.delta !== undefined ? playback.position(pb) + Number(body.delta) : Number(body.seconds);
         if (!Number.isFinite(target)) throw new AppError('BAD_INPUT', 'Gidilecek süre anlaşılamadı.', { hint: 'Dakika olarak (45) veya saat:dakika (1:20) biçiminde yazın.' });
         target = Math.max(0, Math.floor(target));
@@ -73,13 +77,13 @@ class SeekService {
         }
         if (target >= 24 * 3600) throw new AppError('BAD_INPUT', 'Süre çok büyük.');
 
-        if (!trackOverride) {
+        if (!trackOverride && !cropOverride) {
             const fast = await this.fastSeek(pb, target);
             if (fast) return fast;
         }
         this.logger.info('SERVER', `⏩ ${fmtClock(target)} konumuna gidiliyor: ${pb.title}`);
         // Elle göndermeyle birebir aynı yol (zamanlı yayın da böyle yapar)
-        await this.cast.cast({ ...last, ...(trackOverride || {}), ...(trackOverride ? { useFfmpeg: true } : {}), startTime: target });
+        await this.cast.cast({ ...last, ...(trackOverride || {}), ...(trackOverride ? { useFfmpeg: true } : {}), ...(cropOverride ? { crop: cropOverride } : {}), startTime: target });
         return { success: true, positionSec: target, playback: playback.view() };
     }
 
