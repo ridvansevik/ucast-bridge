@@ -204,13 +204,16 @@ const Auth = {
     }
 };
 Auth.load();
+// Misafir modu: şifreyi bilmeyen telefon karekodla yalnız küçük kumandaya ulaşır (src/GuestAccess.js)
+const { GuestAccess } = require('./src/GuestAccess');
+const guests = new GuestAccess({ file: Paths.data('misafir.json'), pinEnabled: () => Auth.enabled });
 // TV'nin (şifre giremeyen cihaz) okuduğu adresler ve giriş sayfası: şifre sorulmaz.
 // Bunlar ya imzalı/rastgele adreslerdir (stream-local, down, media, kayıt) ya da sadece o an
 // TV'ye gönderilen yayını verir (proxy, hls).
 // /relay/: FFmpeg'in film sitesine aracısı; kendisi sadece bu bilgisayardan gelen isteği kabul eder
 const AUTH_FREE = [/^\/proxy\//, /^\/hls\//, /^\/relay\//, /^\/vod\//, /^\/down\//, /^\/media\//, /^\/api\/stream-local$/, /^\/api\/dvb\/stream\//,
-    /^\/api\/torrent\/stream\//, /^\/api\/dvb\/playlist\.m3u$/, /^\/dvb\//, /^\/api\/health$/, /^\/api\/login$/, /^\/giris$/,
-    /^\/(app\.js|style\.css|giris\.js|i18n\/(en|i18n)\.js|favicon\.ico|loading\.mp4|manifest\.webmanifest|icon[\w-]*\.(png|svg)|SunGate-Mobil\.apk)$/];
+    /^\/api\/torrent\/stream\//, /^\/api\/dvb\/playlist\.m3u$/, /^\/dvb\//, /^\/api\/health$/, /^\/api\/login$/, /^\/giris$/, /^\/misafir$/,
+    /^\/(app\.js|style\.css|giris\.js|misafir\.js|i18n\/(en|i18n)\.js|favicon\.ico|loading\.mp4|manifest\.webmanifest|icon[\w-]*\.(png|svg)|SunGate-Mobil\.apk)$/];
 const SubtitlePrep = require('./src/SubtitlePrep');
 const MediaInfo = require('./src/MediaInfo');
 const { IntroStore } = require('./src/IntroDetect');
@@ -264,6 +267,7 @@ const { CityPhotos } = require('./src/CityPhotos');
 const { AmbientFeeds } = require('./src/AmbientFeeds');
 const { QuakeWatch } = require('./src/QuakeWatch');
 const { FavoritesRoutes } = require('./src/routes/FavoritesRoutes');
+const { GuestRoutes } = require('./src/routes/GuestRoutes');
 const { ScheduleRoutes } = require('./src/routes/ScheduleRoutes');
 const { CatalogRoutes } = require('./src/routes/CatalogRoutes');
 const { RecsRoutes } = require('./src/routes/RecsRoutes');
@@ -356,10 +360,12 @@ app.use((req, res, next) => {
     }
     // Panel şifresi açıksa: giriş yapılmamış ev ağı cihazı sadece TV adreslerine ve giriş sayfasına ulaşır
     if (Auth.enabled && !AUTH_FREE.some(re => re.test(req.path)) && !Auth.ok(req)) {
+        const guest = guests.ok(req);
+        if (guest && GuestAccess.allows(req.path)) return next();
         if (req.path.startsWith('/api/')) {
             return sendError(res, 401, 'Panel şifresi gerekiyor.', { code: 'AUTH_REQUIRED', hint: 'Giriş sayfasından şifreyi girin.' });
         }
-        if (req.method === 'GET' && (req.path === '/' || /\.html?$/.test(req.path))) return res.redirect(302, '/giris');
+        if (req.method === 'GET' && (req.path === '/' || /\.html?$/.test(req.path))) return res.redirect(302, guest ? '/misafir' : '/giris');
         return res.status(401).send('Şifre gerekiyor');
     }
     next();
@@ -1687,6 +1693,14 @@ const favorites = appContext.register('favorites', new FavoritesStore());
 appContext.register('scheduler', scheduler);
 new FavoritesRoutes(appContext).mount(app);
 
+// API: Misafir modu — src/routes/GuestRoutes.js
+appContext.register('guests', guests);
+appContext.register('panel', {
+    isOwner: (req) => Auth.ok(req), port: PORT, page: path.join(__dirname, 'public', 'misafir.html'),
+    localIp: () => tvService.localIpFor(ConfigManager.get('defaultTvIp') || null)
+});
+new GuestRoutes(appContext).mount(app);
+
 // ═══════════════════════════════════════════════
 // Uyku zamanlayıcısı (src/services/SleepService.js) + zamanlı yayın uçları (src/routes/ScheduleRoutes.js)
 // ═══════════════════════════════════════════════
@@ -1755,6 +1769,7 @@ const ambient = appContext.register('ambient', new AmbientScreen({
     cityPhotos,
     feeds: ambientFeeds,
     quakes,
+    guests,
     tv: tvService, playback: playbackService, port: PORT, config: ConfigManager, logger: Logger,
     info: ambientInfo
 }));

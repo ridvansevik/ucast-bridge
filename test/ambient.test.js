@@ -522,6 +522,10 @@ test('karekod: kumandanın adresi ekrana konur; kapalıysa ya da ağ yoksa konma
     assert.strictEqual(amb.writeQr(amb.liveDir, '127.0.0.1'), null);
     assert.ok(!liveFilter().includes('qr'), 'karekodsuz yayın eskisi gibi');
 
+    amb.guests = { active: true, url: (ip, port) => `http://${ip}:${port}/misafir?k=${'a'.repeat(22)}` };
+    assert.ok(amb.writeQr(amb.liveDir, '192.168.100.100').size <= 264, 'misafir adresi de sığar');
+    assert.strictEqual(fs.readFileSync(path.join(amb.liveDir, 'qr.txt'), 'utf8'), 'Misafir kumandası');
+
     const off = setup(t, { conf: { ambientQr: false } });
     await off.amb.start('192.168.1.52');
     assert.ok(!fs.existsSync(path.join(off.amb.liveDir, 'qr.pgm')));

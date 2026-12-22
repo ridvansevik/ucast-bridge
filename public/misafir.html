@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SunGate — Misafir kumandası</title>
+<style>
+  :root { --bg: #0f1115; --surface: #171a21; --border: #2a2f3a; --text: #eef0f4; --muted: #9aa0ae; --accent: #ff8a3d; --err: #ff7b7b; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 480px; margin: 0 auto; padding: 20px 16px 32px; display: flex; flex-direction: column; gap: 16px; }
+  h1 { margin: 0; font-size: 1.2rem; display: flex; align-items: center; gap: 10px; }
+  h1 span { width: 12px; height: 12px; border-radius: 50%; background: var(--accent); }
+  h2 { margin: 0 0 8px; font-size: .95rem; color: var(--muted); font-weight: 600; }
+  section { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 16px; }
+  .now { font-size: 1.05rem; font-weight: 600; overflow-wrap: anywhere; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .grid .wide { grid-column: 1 / -1; background: var(--accent); color: #1a0d03; border-color: transparent; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  button { min-height: 56px; border: 1px solid var(--border); border-radius: 12px; background: #1d212a; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; padding: 8px; }
+  button:active { transform: scale(.98); }
+  button:disabled { opacity: .5; }
+  button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  input { width: 100%; height: 46px; border-radius: 12px; border: 1px solid #3a4150; background: #1d212a; color: var(--text); font: inherit; padding: 0 14px; margin-bottom: 10px; }
+  .list { display: flex; flex-direction: column; gap: 8px; max-height: 50vh; overflow: auto; }
+  .list button { min-height: 48px; text-align: left; padding: 8px 14px; font-weight: 500; overflow-wrap: anywhere; flex-shrink: 0; }
+  .list button[aria-current="true"] { border-color: var(--accent); }
+  .msg { min-height: 1.5em; margin: 0; font-size: .9rem; color: var(--muted); }
+  .msg.err { color: var(--err); }
+  a { color: var(--muted); font-size: .9rem; align-self: center; padding: 8px; }
+</style>
+</head>
+<body>
+<main>
+  <h1><span></span>Misafir kumandası</h1>
+  <section>
+    <h2>TV'de</h2>
+    <div class="now" id="now">…</div>
+  </section>
+  <section class="grid" id="keys">
+    <button class="wide" id="playpause" type="button" disabled>Duraklat</button>
+    <button type="button" data-key="volume_down">Ses −</button>
+    <button type="button" data-key="mute">Sessiz</button>
+    <button type="button" data-key="volume_up">Ses +</button>
+  </section>
+  <section id="sat" hidden>
+    <h2>Uydu kanalı</h2>
+    <div class="two">
+      <button type="button" data-key="channel_down">Önceki kanal</button>
+      <button type="button" data-key="channel_up">Sonraki kanal</button>
+    </div>
+  </section>
+  <section id="channels" hidden>
+    <h2>Kanallar</h2>
+    <input id="q" type="search" placeholder="Kanal ara" aria-label="Kanal ara" autocomplete="off" hidden>
+    <div class="list" id="list"></div>
+  </section>
+  <p class="msg" id="msg" role="status"></p>
+  <a href="/giris">Panel şifresiyle gir</a>
+</main>
+<script src="i18n/en.js"></script>
+<script src="i18n/i18n.js"></script>
+<script src="misafir.js"></script>
+</body>
+</html>

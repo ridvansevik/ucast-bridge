@@ -704,10 +704,12 @@ class AmbientScreen {
      */
     writeQr(live, ip) {
         if (this.config.get('ambientQr') === false || !ip || /^127\./.test(ip)) return null;
+        // Misafir modu açıksa ekrandaki karekod misafir kumandasını açar (panel sahibinin telefonunda tam kumandayı)
+        const guest = !!(this.guests && this.guests.active);
         try {
-            const { buffer, size } = QrCode.toPgm(phoneUrl(ip, this.port), QR.max);
+            const { buffer, size } = QrCode.toPgm(guest ? this.guests.url(ip, this.port) : phoneUrl(ip, this.port), QR.max);
             fs.writeFileSync(path.join(live, 'qr.pgm'), buffer);
-            fs.writeFileSync(path.join(live, 'qr.txt'), 'Kumanda için okutun');
+            fs.writeFileSync(path.join(live, 'qr.txt'), guest ? 'Misafir kumandası' : 'Kumanda için okutun');
             return { size };
         } catch (e) { this.logger.warn('AMBIENT', `Karekod hazırlanamadı: ${e.message}`); return null; }
     }

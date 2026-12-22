@@ -10,7 +10,7 @@
  *   node scripts/i18n-extract.js            → eksik çevirileri yazar
  *   node scripts/i18n-extract.js --all      → bütün adayları yazar
  *
- * Kapsam: public/index.html, public/giris.html, public/app.js, public/giris.js (metinler) ve
+ * Kapsam: public/index.html, public/giris.html, public/app.js, public/giris.js, public/misafir.* (metinler) ve
  * sunucunun panele döndürdüğü hata/ipucu metinleri (src/**, server.js).
  */
 'use strict';
@@ -207,16 +207,16 @@ function collect() {
     const all = new Map();
     const add = (m) => { for (const [k, v] of m) if (!all.has(k)) all.set(k, v); };
     const rel = (f) => path.relative(ROOT, f).replace(/\\/g, '/');
-    for (const f of ['public/index.html', 'public/giris.html']) add(htmlKeys(fs.readFileSync(path.join(ROOT, f), 'utf8'), f));
+    for (const f of ['public/index.html', 'public/giris.html', 'public/misafir.html']) add(htmlKeys(fs.readFileSync(path.join(ROOT, f), 'utf8'), f));
     // Türkçe kelime dağarcığı: Türkçe harf içeren metinlerde geçen kelimeler (İngilizcede de olanlar hariç)
     const vocab = new Set();
     const jsTr = new Map();
-    for (const f of ['public/app.js', 'public/giris.js']) for (const [k, v] of jsKeys(fs.readFileSync(path.join(ROOT, f), 'utf8'), f)) jsTr.set(k, v);
+    for (const f of ['public/app.js', 'public/giris.js', 'public/misafir.js']) for (const [k, v] of jsKeys(fs.readFileSync(path.join(ROOT, f), 'utf8'), f)) jsTr.set(k, v);
     for (const k of [...all.keys(), ...jsTr.keys()]) if (TR_CHARS.test(k)) for (const w of words(k)) vocab.add(w);
     for (const w of ['video', 'film', 'link', 'torrent', 'youtube', 'iptv', 'xtream', 'ffmpeg', 'pipe', 'hls', 'subtitle', 'internet', 'archive', 'netflix', 'chrome', 'windows', 'node', 'auto', 'mono', 'stereo', 'intro', 'magnet', 'proxy', 'yts', 'imdb', 'tmdb', 'trt', 'spor', 'live', 'vod', 'series', 'catchup', 'pin', 'enter', 'escape', 'baslat', 'bat']) vocab.delete(w);
     for (const w of [...vocab]) if (w.length >= 5) vocab.add(`~${w.slice(0, 5)}`);
     for (const w of ['tamam', 'toplam', 'seri', 'dene', 'kayde', 'silin']) vocab.add(w.length >= 5 ? `~${w.slice(0, 5)}` : w);
-    for (const f of ['public/app.js', 'public/giris.js']) add(jsKeys(fs.readFileSync(path.join(ROOT, f), 'utf8'), f, vocab));
+    for (const f of ['public/app.js', 'public/giris.js', 'public/misafir.js']) add(jsKeys(fs.readFileSync(path.join(ROOT, f), 'utf8'), f, vocab));
     for (const f of [path.join(ROOT, 'server.js'), ...walk(path.join(ROOT, 'src'))]) add(serverKeys(fs.readFileSync(f, 'utf8'), rel(f)));
     return all;
 }

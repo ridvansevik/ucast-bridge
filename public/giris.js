@@ -1,4 +1,5 @@
 // Panel şifresi giriş sayfası
+if (new URLSearchParams(location.search).get('misafir')) document.getElementById('err').textContent = 'Misafir karekodunun süresi dolmuş ya da yenilenmiş. TV\'deki karekodu yeniden okutun.';
 document.getElementById('f').addEventListener('submit', async (e) => {
   e.preventDefault();
   const btn = document.getElementById('go'), err = document.getElementById('err');

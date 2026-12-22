@@ -1565,7 +1565,7 @@
           <label class="toggle">
             <input type="checkbox" id="ambient-qr">
             <span class="toggle__track"></span>
-            <span><span class="field__label">Kumanda karekodu</span><small>Sağ üstte küçük bir karekod; telefonun kamerasıyla okutunca kumanda açılır. Telefon aynı Wi-Fi'de olmalı. Panel şifresi varsa telefonda sorulur.</small></span>
+            <span><span class="field__label">Kumanda karekodu</span><small>Sağ üstte küçük bir karekod; telefonun kamerasıyla okutunca kumanda açılır (misafir modu açıksa misafir kumandası). Telefon aynı Wi-Fi'de olmalı. Panel şifresi varsa telefonda sorulur.</small></span>
           </label>
           <label class="select"><span class="field__label">Takımın <small>· son maç ve sıradaki maç; boşsa gösterilmez</small></span>
             <input type="text" id="ambient-team" class="field__input field__input--boxed" maxlength="60" autocomplete="off" placeholder="ör. Galatasaray, Fenerbahçe, Beşiktaş"></label>
@@ -1611,6 +1611,20 @@
           <div class="row">
             <button class="btn btn--ghost btn--sm" id="sec-clear" type="button" hidden>Şifreyi kaldır</button>
             <button class="btn btn--ghost btn--sm" id="sec-logout" type="button" hidden>Bu cihazda çıkış yap</button>
+          </div>
+          <label class="toggle">
+            <input type="checkbox" id="guest-on">
+            <span class="toggle__track"></span>
+            <span><span class="field__label">Misafir modu</span><small>Boşta ekrandaki karekod misafire yalnız küçük bir kumanda açar: duraklatma ve ses. Dosyalara, ayarlara ve panele ulaşamaz. Panel şifresi gerekir; giriş 24 saat geçerlidir. Bu seçenekler hemen kaydedilir.</small></span>
+          </label>
+          <div id="guest-box" class="settings-section" hidden>
+            <label class="toggle">
+              <input type="checkbox" id="guest-channels">
+              <span class="toggle__track"></span>
+              <span><span class="field__label">Misafir kanal değiştirebilsin</span><small>Favori kanallarınızı görür ve açabilir; o sırada oynayan yayın kapanır.</small></span>
+            </label>
+            <img class="phone-qr" id="guest-qr" alt="Misafir kumandasını açan karekod" width="180" height="180">
+            <div class="row"><button class="btn btn--ghost btn--sm" id="guest-reset" type="button">Karekodu yenile, misafirleri çıkar</button></div>
           </div>
         </section>
 

@@ -5513,6 +5513,7 @@
     },
     async load() {
       try { const r = await api('/api/security', { quiet: true }); this.render(r.security); } catch { }
+      Guest.load();
     },
     render(s) {
       const st = $('#sec-status');
@@ -5527,11 +5528,39 @@
         const r = await api('/api/security', { method: 'POST', body: { pin }, label: 'Panel şifresi' });
         $('#sec-pin').value = '';
         this.render(r.security);
+        Guest.load();
         toast('success', pin ? 'Panel şifresi kaydedildi' : 'Panel şifresi kaldırıldı');
       } catch { /* api toast gösterir */ }
     }
   };
   Security.init();
+
+  // Misafir modu (Ayarlar › Güvenlik): seçenekler hemen kaydedilir
+  const Guest = {
+    init() {
+      $('#guest-on').addEventListener('change', (e) => this.set({ on: e.target.checked }, e.target.checked ? 'Misafir modu açıldı' : 'Misafir modu kapatıldı'));
+      $('#guest-channels').addEventListener('change', (e) => this.set({ channels: e.target.checked }, 'Misafir ayarı kaydedildi'));
+      $('#guest-reset').addEventListener('click', () => this.set({ reset: true }, 'Karekod yenilendi, misafirler çıkarıldı'));
+    },
+    async load() {
+      try { this.render((await api('/api/security/guest', { quiet: true })).guest); } catch { }
+    },
+    render(g) {
+      $('#guest-on').checked = g.active;
+      $('#guest-box').hidden = !g.active;
+      $('#guest-channels').checked = g.channels;
+      if (g.active) $('#guest-qr').src = `/api/security/guest-qr.svg?${Date.now()}`;
+    },
+    async set(body, done) {
+      try {
+        this.render((await api('/api/security/guest', { method: 'POST', body, label: 'Misafir modu' })).guest);
+        // TV'deki karekod yayının içine çizilir: açık ekran eskisini göstermeye devam eder
+        const stale = body.channels === undefined && Health.last && Health.last.ambient && Health.last.ambient.active;
+        toast('success', done, stale ? { text: 'TV\'deki karekodun değişmesi için boşta ekranı kapatıp açın.' } : {});
+      } catch { this.load(); /* api toast gösterir */ }
+    }
+  };
+  Guest.init();
 
   // Sekme arka plandan dönünce durumu hemen tazele
   document.addEventListener('visibilitychange', () => { if (!document.hidden) Health.check(); });
