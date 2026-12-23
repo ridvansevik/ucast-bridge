@@ -134,3 +134,24 @@ test('/vod/:id/… uçları: liste, dakikaya git listesi, parça, biten oturum',
         assert.strictEqual(r.status, 404);
     } finally { await new Promise(r => server.close(r)); }
 });
+
+test('yerel dosya: ilk parça yazılmaya başlayınca film hazır sayılır; internet videosunda bitmesi beklenir', async () => {
+    const os = require('os'), nodePath = require('path');
+    const dir = nodePath.join(os.tmpdir(), 'vodbegun-test');
+    const calls = [];
+    let ok = true;
+    class S {
+        constructor() { this.id = 'x'; this.first = 0; }
+        async begun(i) { calls.push('begun' + i); return ok; }
+        async segment(i) { calls.push('segment' + i); return 'f.ts'; }
+        stop() { }
+    }
+    const quietLog = { info() { }, success() { }, warn() { } };
+    const v = new VodService({ Session: S, engine: { getHlsDir: () => dir }, port: 1, logger: quietLog });
+    await v.start({ isFile: true }, { duration: 60, localIp: 'h' });
+    await v.start({}, { duration: 60, localIp: 'h' });
+    assert.deepStrictEqual(calls, ['begun0', 'segment0']);
+    ok = false; // kodlayıcı görüntü veremedi: sürekli akışa düşülebilsin
+    await assert.rejects(v.start({ isFile: true }, { duration: 60, localIp: 'h' }), /ilk parçası/);
+    assert.strictEqual(v.current, null);
+});

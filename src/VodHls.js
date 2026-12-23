@@ -24,6 +24,7 @@ const SEGMENT_SEC = 6;
 const LOOKAHEAD = 4;          // çalışan FFmpeg'in bu kadar parça ilerisi istenirse beklenir, yeniden başlatılmaz
 const KEEP_BEHIND = 60;       // izlenen yerin 6 dakika gerisindeki parçalar silinir (disk dolmasın)
 const WAIT_MS = 60000;
+const POLL_MS = 40;            // beklenen parça hazır mı diye bakma aralığı (liste küçük bir metin dosyası)
 const IDLE_MS = 180000;       // 3 dk parça istenmezse kodlayıcı durdurulur
 // Site bir parçayı vermeyince (çoğu zaman 429) FFmpeg ~11 kez beklemeden deneyip o parçayı atlıyor ve boşluğu
 // donmuş kareyle dolduruyor: film ileri sıçrıyor. Bu satır görülünce kodlayıcı durdurulur, beklenip o noktadan
@@ -307,7 +308,7 @@ class VodSession {
         const proc = spawn('ffmpeg', args, { windowsHide: true });
         const TE = this.engine.constructor;
         TE._activeProcesses.add(proc);
-        const run = { no, proc, start: i, next: i, exited: false, code: null, list: path.join(this.dir, `r${no}.csv`), gpu: args.includes('-hwaccel') };
+        const run = { no, proc, start: i, next: i, exited: false, code: null, list: path.join(this.dir, `r${no}.csv`), gpu: args.includes('-hwaccel_output_format'), auto: args.includes('-hwaccel') };
         this.run = run;
         proc.on('error', (err) => {
             TE._activeProcesses.delete(proc);
@@ -320,6 +321,7 @@ class VodSession {
         proc.stderr.on('data', (c) => {
             const text = tail + c;
             tail = text.slice(-200);
+            if (run.auto && TE.GPU_FAIL_RE.test(text)) run.gpuFailed = true;
             if (DENIED_RE.test(text)) { tail = ''; this._onDenied(run); return; }
             if (SKIP_RE.test(text)) { tail = ''; this._onSkip(run); }
         });
@@ -330,8 +332,11 @@ class VodSession {
             run.exited = true;
             if (code !== 0 && code !== 255 && code !== null && this.run === run) {
                 this.stats.crashes++;
-                // Ekran kartıyla çözme bu dosyada hiç parça çıkaramadıysa bir daha denenmez: yeniden başlatma işlemciyle olur
-                if (run.gpu && run.next === run.start) TE.noteGpuDecodeFailure();
+                // Ekran kartıyla çözme hiç parça çıkaramadıysa bu filmde bir daha denenmez: yeniden başlatma işlemciyle olur
+                if (run.gpuFailed || (run.gpu && run.next === run.start)) {
+                    this.data = { ...this.data, noGpuDecode: true };
+                    Logger.warn('FFMPEG', '🎮 Ekran kartıyla çözme bu filmde çalışmadı; film işlemciyle hazırlanıyor.');
+                }
                 Logger.warn('VOD', `Film kodlayıcısı ${i}. parçadan başladıktan sonra kapandı (${TE._describeExit(code)}).`);
             }
         });
@@ -379,7 +384,7 @@ class VodSession {
         const deadline = Date.now() + WAIT_MS + (this._held(i) ? this.holdUntil - Date.now() : 0);
         let restarted = false;
         while (!this.closed && Date.now() < deadline) {
-            await new Promise(r => setTimeout(r, 200));
+            await new Promise(r => setTimeout(r, POLL_MS));
             this._scan();
             f = ready();
             if (f) { this._prune(i); this.stats.served.add(i); return f; }
@@ -397,6 +402,24 @@ class VodSession {
             }
         }
         return null;
+    }
+
+    /**
+     * Parçanın hazırlanmaya başladığı an: kodlayıcı dosyaya görüntü yazmaya başlayınca true. Yerel dosyada parça
+     * bundan sonra yarım saniye kadar içinde biter; TV'ye komut o sırada gider (açılış kısalır). TV parçayı erken
+     * isterse segment() bitmesini bekler. Kodlayıcı görüntü veremeden kapanırsa karar segment()'e kalır (yeniden dener).
+     * @param {number} i
+     * @returns {Promise<boolean>}
+     */
+    async begun(i) {
+        if (!this._inWindow(i)) this._startRun(i);
+        const run = this.run, file = path.join(this.dir, `r${run.no}_${String(i).padStart(5, '0')}.ts`);
+        const deadline = Date.now() + WAIT_MS;
+        while (!this.closed && !run.exited && Date.now() < deadline) {
+            try { if (fs.statSync(file).size > 0) return true; } catch (e) { /* henüz yok */ }
+            await new Promise(r => setTimeout(r, POLL_MS));
+        }
+        return !this.closed && !!(await this.segment(i));
     }
 
     /** Hazır parça veriliyorsa ama kodlayıcı durmuşsa (ör. sarıp geri dönülünce) önden üretmeyi sürdür */

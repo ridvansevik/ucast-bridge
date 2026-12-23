@@ -94,7 +94,8 @@ class VodService {
             onSeek: (sec) => this.onSeek(s, sec)
         });
         this._session = s;
-        const first = await s.segment(s.first);
+        // Yerel dosyada ilk parçanın bitmesi beklenmez: TV komutları giderken parça tamamlanır
+        const first = data.isFile && typeof s.begun === 'function' ? await s.begun(s.first) : await s.segment(s.first);
         if (!first || this._session !== s) {
             if (this._session === s) this.stop();
             throw new Error('Filmin ilk parçası hazırlanamadı.');

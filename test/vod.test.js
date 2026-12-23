@@ -138,7 +138,7 @@ test('NVIDIA kodlayıcı: film ve canlı yayında yeni nesil kalite ayarı (kart
     TranscodeEngine._nvencHq = true;
     let a = e._buildArgs(film);
     assert.deepStrictEqual([val(a, '-preset'), val(a, '-tune'), val(a, '-cq'), val(a, '-b:v'), val(a, '-maxrate')], ['p5', 'hq', '23', '0', '2000k']);
-    assert.ok(a.includes('-temporal_aq') && a.includes('-spatial_aq'));
+    assert.ok(a.includes('-temporal-aq') && a.includes('-spatial-aq'));
     assert.equal(val(a, '-b_ref_mode'), 'disabled');
     assert.equal(a.includes('-crf'), false);                      // crf x264'e özgü
     // Canlı yayın da aynı ayarla (ölçümde daha net, açılış daha geç değil)

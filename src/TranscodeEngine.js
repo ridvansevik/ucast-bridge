@@ -129,7 +129,8 @@ class TranscodeEngine {
      * bit hızına göre 720p'de +0.7 dB, 1080p'de +0.3 dB SSIM; 720p'de x264 veryfast'tan da iyi, işlemci ~1/4.
      * Bit hızı kalite hedefiyle (cq) belirlenir, tavanı yine maxrate'tir.
      */
-    static NVENC_HQ = ['-tune', 'hq', '-rc', 'vbr', '-cq', '23', '-spatial_aq', '1', '-temporal_aq', '1', '-rc-lookahead', '20'];
+    // (Tireli yazılış: FFmpeg 9 alt çizgiliyi tanımaz, 7 ikisini de tanır)
+    static NVENC_HQ = ['-tune', 'hq', '-rc', 'vbr', '-cq', '23', '-spatial-aq', '1', '-temporal-aq', '1', '-rc-lookahead', '20'];
     static _ffmpegAvailable = null;
 
     // ── Maçlarda ara kare ekleme (FFmpeg 9.1+ fruc_vulkan, NVIDIA optik akış) ──
@@ -336,32 +337,50 @@ class TranscodeEngine {
         });
     }
 
+    /** Ekran kartı 4K kareyi hedefin bu kadar katına indirir, son adımı işlemcinin süzgeçli küçültmesi yapar */
+    static GPU_PRESCALE = 1.5;
+
     /**
-     * Bilgisayardaki dosyada görüntü ekran kartıyla mı çözülüp küçültülsün? 4K / HEVC filmde işlemcinin en
-     * ağır işi çözme ve 4K kareyi küçültmektir: ekran kartında ~3 kat hızlı, işlemciye ~5 kat az yük.
+     * Biçimi bilinen dosyada kareler ekran kartında kalsın mı (işlemciye filtre zincirinin başında inerler; çözücü
+     * beklemediği için sadece -hwaccel cuda'dan ~%30 hızlı) ve 4K'da orada ön küçültmeden geçsin mi (pre)?
+     * 4K karenin tamamını işlemciye indirip küçültmek ağırdır. Ama scale_cuda küçültürken yumuşatma süzgeci uygulamaz: 4K → 720p tek adımda ince
+     * desenler bozulup titriyor, kodlayıcı da bu titremeye bit harcıyordu. Kart hedefin 1,5 katına indirir (bu
+     * oranda bozulma az), gerisini işlemci yapar. Fotoğraf ayrıntılı 4K denemede 720p VMAF 88,6 → 90,8, veri yarısı.
+     * Daha küçük kaynakta ön küçültme yapılmaz: 1080p → 720p'yi kart yapınca VMAF 74 → 67 düşüyordu.
      * Sadece kod çözücünün kesin açtığı biçimler (H.264 / HEVC / VP9, 4:2:0, 8 ya da 10 bit) ve film
      * (VOD) modu: hata olursa VodHls kodlayıcıyı işlemciyle yeniden başlatır.
-     * @returns {{ fmt: string }|null} fmt: ekran kartından alınan kare biçimi
+     * @returns {{ fmt: string, pre: boolean }|null} fmt: ekran kartından alınan kare biçimi
      */
     static gpuDecodeFor(data, height) {
         const v = data && data.srcVideo;
-        if (TranscodeEngine._gpuDecode !== true || !v || !data.isFile || !data.vod || data.videoCopy) return null;
+        if (TranscodeEngine._gpuDecode !== true || !v || !data.isFile || !data.vod || data.videoCopy || data.noGpuDecode) return null;
         if (data.imageSubIndex !== undefined && data.imageSubIndex !== null && data.imageSubIndex !== '') return null;
         const pix = String(v.pixFmt || '');
         const ok = (v.codec === 'h264' && /^yuvj?420p$/.test(pix))
             || ((v.codec === 'hevc' || v.codec === 'vp9') && /^yuv420p(10le)?$/.test(pix));
         if (!ok) return null;
-        // 1080p ve altı H.264'ü işlemci zaten rahat çözer; kazanç küçültme ve ağır kodekte
-        if (v.codec === 'h264' && !(Number(v.height) > height)) return null;
-        return { fmt: /10le$/.test(pix) ? 'p010le' : 'nv12' };
+        if (!TranscodeEngine.gpuAutoDecode(data, height)) return null;
+        // Siyah şerit kırpılacaksa kare kırpmadan önce daha büyük olmalı: ön küçültmeye yer kalmıyorsa yapılmaz
+        const full = data.crop ? BlackBars.fitSize(data.crop, height, false).h / data.crop.box[3] : height;
+        return { fmt: /10le$/.test(pix) ? 'p010le' : 'nv12', pre: Number(v.height) > full * TranscodeEngine.GPU_PRESCALE };
     }
 
-    /** Ekran kartıyla çözme bir dosyada çalışmadıysa: bu açılışta bir daha denenmez */
-    static noteGpuDecodeFailure() {
-        if (TranscodeEngine._gpuDecode === false) return;
-        TranscodeEngine._gpuDecode = false;
-        Logger.warn('FFMPEG', '🎮 Ekran kartıyla çözme bu dosyada çalışmadı; film işlemciyle hazırlanıyor (sunucu yeniden başlayana kadar ekran kartı kullanılmayacak).');
+    /**
+     * Sadece çözme ekran kartında (-hwaccel cuda): çözülen kare işlemciye iner, filtreler değişmez. Çıkan görüntü
+     * işlemciyle çözülenle birebir aynıdır; 1080p H.264'te işlemci yükü yarıya iner, ilk görüntü daha çabuk gelir.
+     * Kartın açamadığı biçimde FFmpeg kendiliğinden işlemciyle çözer; bu yüzden biçimi bilinmeyen internet videosunda
+     * ve canlı yayında da kullanılır. Kodlama işlemcideyse kart yalnız bunun için uyandırılmaz (açılış uzardı);
+     * ağır biçim (HEVC / VP9) ve küçültülecek dosya hariç.
+     */
+    static gpuAutoDecode(data, height) {
+        if (TranscodeEngine._gpuDecode !== true || !data || data.videoCopy || data.slate || data.audioOnly || data.noGpuDecode) return false;
+        if (data.encoder === 'nvenc' && TranscodeEngine._encoderSupport.nvenc !== false) return true;
+        const v = data.isFile && data.vod && data.srcVideo;
+        return !!v && (v.codec === 'hevc' || v.codec === 'vp9' || (v.codec === 'h264' && Number(v.height) > height));
     }
+
+    /** Ekran kartı kullanılamadığında (sürücü, bellek) FFmpeg'in yazdığı satırlar */
+    static GPU_FAIL_RE = /Device (?:creation|setup) failed|CUDA_ERROR|cuvid\w+ .*failed|Cannot load nvcuvid|No device available for decoder/i;
 
     /**
      * Canlı yayının kaynağı bitti mi? Biten HLS yayınında liste #EXT-X-ENDLIST ile kapanır ve toplam süre
@@ -439,7 +458,7 @@ class TranscodeEngine {
         TranscodeEngine._nvencHq = nvenc ? await TranscodeEngine._testEncoder('h264_nvenc', ['-preset', 'p5', ...TranscodeEngine.NVENC_HQ, '-b:v', '0']) : false;
         // NVIDIA kartı varsa çözme de denenir (kodlayıcı hangisi seçilirse seçilsin işe yarar)
         TranscodeEngine._gpuDecode = nvenc ? await TranscodeEngine._testGpuDecode() : false;
-        if (TranscodeEngine._gpuDecode) Logger.info('FFMPEG', '🎮 4K / HEVC dosyalar ekran kartıyla çözülüp küçültülecek (işlemci daha az yorulur).');
+        if (TranscodeEngine._gpuDecode) Logger.info('FFMPEG', '🎮 Görüntüler ekran kartıyla çözülecek (işlemci daha az yorulur).');
         if (nvenc) await TranscodeEngine.probeFruc(); else TranscodeEngine._fruc = false;
         Logger.info('FFMPEG', `🔧 Encoder desteği → NVIDIA (nvenc): ${nvenc ? '✅' : '❌'}, Intel (qsv): ${qsv ? '✅' : '❌'}, CPU (libx264): ${libx ? '✅' : '❌'}`);
         return TranscodeEngine._encoderSupport;
@@ -644,9 +663,10 @@ class TranscodeEngine {
             args.push('-ss', String(data.startTime));
         }
 
-        // 4K / HEVC dosya: ekran kartı çözer, kareler ekran kartında kalır (küçültme de orada yapılır)
+        // Ekran kartı çözer. 4K dosyada kareler kartta kalır (ön küçültme de orada yapılır), diğerlerinde işlemciye iner
         const gpu = TranscodeEngine.gpuDecodeFor(data, data.height || this.height);
         if (gpu) args.push('-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda');
+        else if (TranscodeEngine.gpuAutoDecode(data, data.height || this.height)) args.push('-hwaccel', 'cuda');
         // Bekleme ekranı (canlı yayın takibi): FFmpeg'in kendi ürettiği görüntü, gerçek zaman hızında
         if (data.slate) args.push('-re', '-f', 'lavfi');
         args.push('-i', data.video);
@@ -712,17 +732,21 @@ class TranscodeEngine {
         let vfFilter = ff
             ? `${deint}${fpsFilter},scale=${ff.w}:${ff.h}:force_original_aspect_ratio=decrease,pad=${ff.w}:${ff.h}:(ow-iw)/2:(oh-ih)/2,setsar=1`
             : `${deint}${fpsFilter},` + (data.isFile ? `scale=-2:min(${height}\\,ih)` : `scale=-2:${height}`);
-        // Ekran kartında küçültülüp hedef boyutta işlemciye alınır (4K kare hiç kopyalanmaz); gerisi aynı
-        if (gpu) vfFilter = `scale_cuda=-2:min(${height}\\,ih):format=${gpu.fmt}:interp_algo=bicubic,hwdownload,format=${gpu.fmt},${deint}${fpsFilter}`;
+        // Ekran kartındaki kare önce işlemciye iner. 4K: ekran kartında hedefin 1,5 katına küçültülüp işlemciye alınır, son adım süzgeçli küçültmedir. Geçmeli
+        // düzeltme en sonda (4K geçmeli olmaz): küçük karede daha ucuz. HDR'de renk tablosu 10 bit ister, 8 bite inilmez.
+        const pre = (n) => Math.round(n * TranscodeEngine.GPU_PRESCALE / 2) * 2;
+        const down = gpu && `hwdownload,format=${gpu.fmt}`;
+        const to8 = data.hdr ? '' : ',format=yuv420p';
+        if (gpu && !gpu.pre) vfFilter = `${down},${vfFilter}`;
+        else if (gpu) vfFilter = `scale_cuda=-2:${pre(height)}:format=${gpu.fmt}:interp_algo=lanczos,${down},scale=-2:${height}${to8},${deint}${fpsFilter}`;
         // Siyah şeritler kırpılır, kalan görüntü ekrana sığdırılır (src/BlackBars.js). Altyazı bundan sonra yazılır:
-        // kesilen şeritte kalmaz. Ekran kartı, kırpılınca hedef boyuta denk gelecek kadar küçültür.
+        // kesilen şeritte kalmaz. Ekran kartı, kırpılınca hedefin 1,5 katına denk gelecek kadar küçültür.
         if (data.crop && !ff) {
             const fit = BlackBars.fitSize(data.crop, height, !data.isFile);
             const cut = `${BlackBars.cropFilter(data.crop)},scale=${fit.w}:${fit.h},setsar=1`;
-            const full = (n, part) => Math.round(n / part / 2) * 2;
-            vfFilter = gpu
-                ? `scale_cuda=${full(fit.w, data.crop.box[2])}:${full(fit.h, data.crop.box[3])}:format=${gpu.fmt}:interp_algo=bicubic,hwdownload,format=${gpu.fmt},${deint}${fpsFilter},${cut}`
-                : `${deint}${fpsFilter},${cut}`;
+            vfFilter = gpu && gpu.pre
+                ? `scale_cuda=${pre(fit.w / data.crop.box[2])}:${pre(fit.h / data.crop.box[3])}:format=${gpu.fmt}:interp_algo=lanczos,${down},${cut}${to8},${deint}${fpsFilter}`
+                : `${gpu ? `${down},` : ''}${deint}${fpsFilter},${cut}`;
         }
         // Maç: 25/30 karelik progresif yayına ekran kartıyla ara kare eklenir (küçültmeden sonra: daha az piksel)
         const frucFps = TranscodeEngine.frucFor(data, { smooth, ff, gpu });
@@ -1133,7 +1157,12 @@ class TranscodeEngine {
 
             proc.stderr.on('data', TranscodeEngine._watchStderr(restarts ? `Yayın (yeniden bağlantı ${restarts})` : 'Yayın'));
             let denied = false; // site adresi reddetti (süresi dolmuş): yeniden bağlanmadan önce yenisi alınır
-            proc.stderr.on('data', (c) => { if (DENIED_RE.test(String(c))) denied = true; });
+            let gpuFailed = false; // ekran kartı bu yayında çözemedi: sonraki bağlantıda işlemciyle çözülür
+            proc.stderr.on('data', (c) => {
+                const s = String(c);
+                if (DENIED_RE.test(s)) denied = true;
+                if (TranscodeEngine.GPU_FAIL_RE.test(s)) gpuFailed = true;
+            });
 
             proc.on('close', (code) => {
                 TranscodeEngine._activeProcesses.delete(proc);
@@ -1149,6 +1178,12 @@ class TranscodeEngine {
                 if (!produced && code !== 0 && TranscodeEngine.binFor(ffmpegArgs) !== 'ffmpeg') {
                     TranscodeEngine.noteFrucFailure();
                     ffmpegArgs = this._buildArgs(currentData);
+                }
+                if (gpuFailed && !currentData.noGpuDecode && ffmpegArgs.includes('-hwaccel')) {
+                    Logger.warn('FFMPEG', '🎮 Ekran kartı bu yayını çözemedi; işlemciyle devam ediliyor.');
+                    currentData = { ...currentData, noGpuDecode: true };
+                    ffmpegArgs = this._buildArgs(currentData);
+                    if (!produced && !isLive) { start(); return; }
                 }
                 // Bekleme ekranı kendiliğinden kapandı (beklenmez): bağlantı biter
                 if (holding) { Logger.warn('FFMPEG', `Bekleme ekranı kapandı (${TranscodeEngine._describeExit(code)}).`); finish(); return; }
@@ -1312,7 +1347,7 @@ class TranscodeEngine {
                 clearTimeout(timeout);
                 Logger.success('FFMPEG', '✅ HLS yayını hazır! İlk segment oluşturuldu.');
                 resolve(this._hlsDir);
-            }, 500);
+            }, 50);
 
             proc.on('close', (code) => {
                 clearInterval(checkInterval);
