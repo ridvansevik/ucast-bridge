@@ -1520,3 +1520,33 @@ select:focus { border-color: var(--accent); outline: none; }
 .follow__empty { padding: 4px 2px; font-size: 0.82rem; }
 .follow__prefs { margin-top: 12px; }
 .follow__prefs .field { margin-bottom: 8px; display: block; }
+
+/* Zaman makinesi (ana sayfa) */
+.tm { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 22px; padding: 18px; border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--border); }
+.tm.is-active { border-color: rgba(255, 138, 61, 0.45); }
+.tm__set {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 142px;
+  border: 9px solid #4a3527; border-radius: 24px / 28px; color: #f6ead2; text-shadow: 0 0 14px rgba(255, 200, 120, 0.45);
+  background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.28) 0 1px, transparent 1px 4px), radial-gradient(circle at 50% 45%, #2f5a63, #10232a 78%);
+}
+.tm__set b { font-size: 2.9rem; line-height: 1; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; }
+.tm__set small { margin-top: 6px; font-size: 0.86rem; opacity: 0.8; }
+.tm__body { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.tm__head { display: flex; align-items: baseline; gap: 12px; }
+.tm__head h2 { font-size: 1.15rem; font-weight: 700; margin: 0; }
+.tm__state { color: var(--accent); font-size: 0.86rem; }
+.tm__help { margin: 0; color: var(--text-2); font-size: 0.92rem; }
+.tm__now { min-width: 0; font-size: 0.95rem; }
+.tm__now b { color: var(--accent); font-size: 0.78rem; letter-spacing: 0.05em; margin-right: 4px; }
+.tm__now small { display: block; margin-top: 4px; color: var(--muted); font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tm__dial { display: flex; align-items: center; gap: 10px; }
+.tm__dial input { flex: 1; min-width: 0; height: 28px; accent-color: var(--accent); margin: 0; }
+.tm__dial .btn { width: 40px; padding: 0; font-size: 1.1rem; }
+.tm__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.tm__crt { font-size: 0.88rem; color: var(--text-2); margin-left: auto; }
+@media (max-width: 640px) {
+  .tm { grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 14px; }
+  .tm__set { min-height: 108px; }
+  .tm__crt { margin-left: 0; }
+  .tm__actions .btn { flex: 1 1 auto; }
+}

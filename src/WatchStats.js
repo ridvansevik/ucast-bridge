@@ -29,7 +29,8 @@ function dayKey(ms) {
 /** Oynatılan şeyden { key, title, kind } çıkarır */
 function classify(pb) {
     const src = pb.resumeKey || pb.sourceUrl || pb.videoUrl || '';
-    const title = String(pb.title && pb.title !== 'SunGate Video' ? pb.title : '').trim();
+    // Zaman makinesi: her program ayrı sayılmaz, kanal tek yayındır
+    const title = String(pb.channelTitle || (pb.title && pb.title !== 'SunGate Video' ? pb.title : '') || '').trim();
     if (pb.recordable || (!pb.seekable && !pb.duration && isLink(src))) {
         const name = title || 'Canlı yayın';
         return { key: 'canli|' + name.toLocaleLowerCase('tr'), title: name, kind: 'canli' };

@@ -270,6 +270,9 @@ const { AmbientFeeds } = require('./src/AmbientFeeds');
 const { QuakeWatch } = require('./src/QuakeWatch');
 const { FavoritesRoutes } = require('./src/routes/FavoritesRoutes');
 const { GuestRoutes } = require('./src/routes/GuestRoutes');
+const { TimeMachine } = require('./src/TimeMachine');
+const { TimeMachineCatalog } = require('./src/TimeMachineCatalog');
+const { TimeMachineRoutes } = require('./src/routes/TimeMachineRoutes');
 const { ScheduleRoutes } = require('./src/routes/ScheduleRoutes');
 const { CatalogRoutes } = require('./src/routes/CatalogRoutes');
 const { RecsRoutes } = require('./src/routes/RecsRoutes');
@@ -1820,6 +1823,20 @@ app.post('/api/ambient/stop', async (req, res) => {
     res.json({ success: true, ambient: ambient.status() });
 });
 
+// Zaman makinesi (src/TimeMachine.js): seçilen yılın televizyonu, kesintisiz kanal
+const timeMachine = appContext.register('timeMachine', new TimeMachine({
+    workDir: Paths.data('gecici', 'zaman'),
+    catalog: new TimeMachineCatalog({ search: (q) => mediaExtractor.find(q), file: Paths.data('gecici', 'zaman', 'arsiv.json'), logger: Logger }),
+    resolve: async (url) => {
+        const opts = { referer: '', maxHeight: 720 };
+        const { streams, dead } = await castSources.media.openable(await mediaExtractor.resolve(url, opts), url, opts);
+        if (dead || streams.isLive || streams.audioOnly) throw new Error(dead ? `HTTP ${dead}` : 'kayıtlı video değil');
+        return { video: castSources.media.fast(streams.video), audio: castSources.media.fast(streams.audio) };
+    },
+    tv: tvService, playback: playbackService, port: PORT, burst: () => TranscodeEngine.supportsReadRate(), logger: Logger
+}));
+new TimeMachineRoutes(appContext).mount(app);
+
 // Ayarlardan açıldıysa: bilgisayardaki film sonuna kadar oynayıp bitince (sonraki bölüm / sıra açılmadıysa)
 // 1 dk sonra boşta ekran açılır. Sadece TV'nin son parçayı gerçekten istediği filmlerde (VOD): TV'nin kendi
 // kumandasıyla çıkılıp uydu kanalına geçildiyse onun üstüne açılmasın.
@@ -1908,6 +1925,7 @@ app.get('/api/health', (req, res) => {
         recording: recorder.status(),
         slideshow: SlideShow.status(),
         ambient: ambient.status(),
+        timeMachine: timeMachine.status(),
         quake: quakes.alert(),
         favoritesVersion: favorites.version,
         queueVersion: queueService.version,

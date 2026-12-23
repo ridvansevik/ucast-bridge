@@ -124,6 +124,18 @@ class MediaExtractor {
     }
 
     /**
+     * YouTube araması, süzmeden (zaman makinesi). lang=tr: başlıklar çevrilmeden, özgün Türkçe adıyla gelir.
+     * @returns {Promise<Array<{ id: string, title: string, channel: string, duration: number }>>}
+     */
+    async find(query, { limit = 25 } = {}) {
+        const { stdout } = await execFileAsync(this.ytDlpPath,
+            ['--flat-playlist', '--no-warnings', '--extractor-args', 'youtube:lang=tr', '-J', `ytsearch${limit}:${query}`],
+            { encoding: 'utf-8', timeout: 45000, windowsHide: true, maxBuffer: 20 * 1024 * 1024 });
+        return (JSON.parse(stdout).entries || []).filter(e => e && /^[A-Za-z0-9_-]{11}$/.test(e.id) && e.duration)
+            .map(e => ({ id: e.id, title: e.title || '', channel: e.channel || e.uploader || '', duration: Number(e.duration) }));
+    }
+
+    /**
      * YouTube oynatma listesinin / Mix'in videoları (indirmeden, yalnız liste: --flat-playlist).
      * @param {string} url  watch?v=…&list=… (Mix'te sıra o videodan başlar) ya da playlist?list=…
      * @param {{ limit?: number }} [opts]

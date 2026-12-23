@@ -4375,6 +4375,84 @@
 
   // ── Uyku zamanlayıcısı (sunucuda çalışır; bu sadece görüntü ve kontrol) ──
   // ── Boşta ekran: TV'de saat, hava durumu, fotoğraflar (sunucuda üretilen canlı yayın) ──
+  // Zaman makinesi (src/TimeMachine.js): seçilen yılın televizyonu
+  const TimeMachineUI = {
+    st: { active: false }, touched: false, busy: false,
+    DECADES: { 1960: "60'lar", 1970: "70'ler", 1980: "80'ler", 1990: "90'lar", 2000: "2000'ler", 2010: "2010'lar" },
+    init() {
+      const range = $('#tm-range');
+      try {
+        const y = Number(localStorage.getItem('sungate-tm-year'));
+        if (y >= Number(range.min) && y <= Number(range.max)) range.value = String(y);
+        $('#tm-crt').checked = localStorage.getItem('sungate-tm-crt') !== '0';
+      } catch (e) { /* gizli pencere */ }
+      range.addEventListener('input', () => { this.touched = true; this.render(); });
+      const step = (d) => { range.value = String(Number(range.value) + d); this.touched = true; this.render(); };
+      $('#tm-minus').addEventListener('click', () => step(-1));
+      $('#tm-plus').addEventListener('click', () => step(1));
+      $('#tm-random').addEventListener('click', () => {
+        // Arşivin en dolu olduğu yıllar
+        let y; do { y = 1974 + Math.floor(Math.random() * 35); } while (y === Number(range.value));
+        range.value = String(y);
+        this.go();
+      });
+      $('#tm-go').addEventListener('click', () => this.go());
+      $('#tm-crt').addEventListener('change', () => {
+        try { localStorage.setItem('sungate-tm-crt', $('#tm-crt').checked ? '1' : '0'); } catch (e) { /* gizli pencere */ }
+        if (this.st.active) this.go(this.st.year);
+      });
+      $('#tm-skip').addEventListener('click', () => this.post('next', undefined, 'Sıradaki programa geçiliyor'));
+      $('#tm-stop').addEventListener('click', async () => { if (await this.post('stop')) NowPlaying.set(null); });
+      this.render();
+    },
+    async go(year = Number($('#tm-range').value)) {
+      try { localStorage.setItem('sungate-tm-year', String(year)); } catch (e) { /* gizli pencere */ }
+      this.touched = true;
+      const was = this.st.active;
+      if (await this.post('start', { year, crt: $('#tm-crt').checked, tvIp: Settings.tvIp() || undefined }, was ? 'Kanal değişiyor' : "Zaman makinesi TV'de açıldı")) {
+        this.touched = false;
+        this.render();
+        Health.check(true);
+      }
+    },
+    async post(what, body, done) {
+      if (this.busy) return false;
+      this.busy = what;
+      this.render();
+      try {
+        const res = await api(`/api/timemachine/${what}`, { method: 'POST', body, timeout: 90000, label: 'Zaman makinesi' });
+        this.st = res.timeMachine;
+        if (done) toast('success', done, what === 'start' && !this.st.now ? {} : { text: "TV'de birkaç saniye içinde görünür." });
+        return true;
+      } catch (err) {
+        toast('error', 'Zaman makinesi çalıştırılamadı', { text: err.message, hint: err.hint });
+        return false;
+      } finally { this.busy = false; this.render(); }
+    },
+    sync(st) { if (!st || this.busy) return; this.st = st; this.render(); },
+    render() {
+      const { st } = this, on = !!st.active, range = $('#tm-range');
+      // Yıl başka cihazdan değiştiyse kadran da ona gelir; kullanıcı çevirdiyse dokunulmaz
+      if (on && !this.touched) range.value = String(st.year);
+      const y = Number(range.value);
+      $('#tm-year').textContent = String(y);
+      $('#tm-decade').textContent = this.DECADES[Math.floor(y / 10) * 10] || '';
+      $('#tm').classList.toggle('is-active', on);
+      $('#tm-state').textContent = this.busy === 'start' || st.starting || st.changing ? 'Arşiv taranıyor…' : on ? `Yayında · ${st.year}` : '';
+      $('#tm-help').hidden = on;
+      $('#tm-now').hidden = !on || !st.now;
+      if (on && st.now) {
+        $('#tm-now-kind').textContent = st.now.kind;
+        $('#tm-now-title').textContent = st.now.title;
+        $('#tm-next').textContent = st.next && st.next.length ? t('Sırada: {0}', st.next.map(v => v.title).join('  ·  ')) : '';
+      }
+      $('#tm-go-label').textContent = on && y !== st.year ? 'Bu yıla git' : on ? 'Yayında' : "TV'de aç";
+      for (const id of ['tm-go', 'tm-random', 'tm-skip', 'tm-stop', 'tm-crt']) $(`#${id}`).disabled = !!this.busy;
+      if (on && y === st.year) $('#tm-go').disabled = true;
+      $('#tm-skip').hidden = $('#tm-stop').hidden = !on;
+    }
+  };
+
   const AmbientUI = {
     state: { active: false },
     init() {
@@ -4732,6 +4810,7 @@
         this.renderChip();
         SlideUI.sync(this.last.slideshow);
         AmbientUI.sync(this.last.ambient);
+        TimeMachineUI.sync(this.last.timeMachine);
         AmbientUI.quake(this.last.quake);
         // Kayıt durumu (başka cihazdan başlatılmış/bitmiş olabilir)
         const rec = this.last.recording || { active: false };
@@ -5292,6 +5371,7 @@
   FreeFilms.init();
   Sleep.init();
   AmbientUI.init();
+  TimeMachineUI.init();
   // ── Canlı yayın takibi (X): yayın bitince aynı aramayla sıradaki canlı yayın ──
   const FollowUI = {
     data: null,

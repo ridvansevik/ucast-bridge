@@ -147,6 +147,27 @@
         </form>
         <div class="status home-status" id="home-status" role="status" aria-live="polite" hidden></div>
 
+        <section class="tm" id="tm">
+          <div class="tm__set" aria-hidden="true"><b id="tm-year">1987</b><small id="tm-decade">80'ler</small></div>
+          <div class="tm__body">
+            <div class="tm__head"><h2>Zaman makinesi</h2><span class="tm__state" id="tm-state"></span></div>
+            <p class="tm__help" id="tm-help">Bir yıl seç; TV o yılın reklamları, haberleri, maçları ve şarkılarıyla kesintisiz bir kanala dönüşsün.</p>
+            <div class="tm__now" id="tm-now" hidden><b id="tm-now-kind"></b> <span id="tm-now-title"></span><small id="tm-next"></small></div>
+            <div class="tm__dial">
+              <button class="btn btn--secondary btn--sm" type="button" id="tm-minus" aria-label="Bir yıl geri">−</button>
+              <input type="range" id="tm-range" min="1968" max="2015" step="1" value="1987" aria-label="Yıl">
+              <button class="btn btn--secondary btn--sm" type="button" id="tm-plus" aria-label="Bir yıl ileri">+</button>
+            </div>
+            <div class="tm__actions">
+              <button class="btn btn--primary" type="button" id="tm-go"><svg class="ic"><use href="#i-tv"/></svg><span class="btn__label" id="tm-go-label">TV'de aç</span></button>
+              <button class="btn btn--secondary" type="button" id="tm-random"><span class="btn__label">Şansıma</span></button>
+              <button class="btn btn--secondary" type="button" id="tm-skip" hidden><span class="btn__label">Sıradaki program</span></button>
+              <button class="btn btn--ghost" type="button" id="tm-stop" hidden><span class="btn__label">Kapat</span></button>
+              <label class="toggle tm__crt"><input type="checkbox" id="tm-crt" checked><span class="toggle__track"></span><span>Eski TV görüntüsü</span></label>
+            </div>
+          </div>
+        </section>
+
         <section class="shelf queue" id="shelf-queue" hidden>
           <div class="shelf__head">
             <h2>İzleme sırası <small id="queue-count"></small></h2>
