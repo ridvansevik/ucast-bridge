@@ -637,13 +637,16 @@ class TranscodeEngine {
         const headersFor = (url) => (HlsRelay.isRelayUrl(url) ? { 'User-Agent': hdr['User-Agent'] } : MediaHeaders.merge(hdr, url));
         const browserHeaders = MediaHeaders.toFfmpeg(isHttp(data.video) ? headersFor(data.video) : hdr);
 
+        // Canlı HLS'te -reconnect_streamed verilmez: ara kare için kullanılan yeni FFmpeg (9.x) TRT 1, TRT Spor gibi
+        // kanallarda ilk parçanın sonunda takılıyor, hiç görüntü gelmiyordu. Yarım kalan parçayı -seg_max_retry ister.
+        const reconnectStreamed = (isHls) => (data.isLive && isHls ? [] : ['-reconnect_streamed', '1']);
         // Eğer video bir ağ akışı ise kopmaları önlemek için reconnect ekle ve HTTP başlıklarını bas
         if (isHttp(data.video)) {
             args.push(
                 '-headers', browserHeaders,
                 '-rw_timeout', HlsRelay.isRelayUrl(data.video) ? '75000000' : '15000000', // 15 sn; film aracısında 75 sn (aracı bekleyip yeniden dener)
                 '-reconnect', '1', 
-                '-reconnect_streamed', '1', 
+                ...reconnectStreamed(data.isHls || data.video.includes('m3u8')),
                 '-reconnect_delay_max', '5'
             );
             // Canlı yayın: sunucuya bağlanırken zaman aşımı olursa (X'in görüntü sunucusunda "Error -138") FFmpeg
@@ -685,7 +688,7 @@ class TranscodeEngine {
                     '-headers', MediaHeaders.toFfmpeg(headersFor(data.audio)),
                     '-rw_timeout', HlsRelay.isRelayUrl(data.audio) ? '75000000' : '15000000', // 15 sn; film aracısında 75 sn
                     '-reconnect', '1', 
-                    '-reconnect_streamed', '1', 
+                    ...reconnectStreamed(data.audioIsHls || data.audio.includes('m3u8')),
                     '-reconnect_delay_max', '5'
                 );
             }
