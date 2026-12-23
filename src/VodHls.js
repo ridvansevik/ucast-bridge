@@ -302,7 +302,9 @@ class VodSession {
             list: path.join(this.dir, `r${no}.csv`),
             startNumber: i,
             offset: Math.round(ss * 1000) / 1000,
-            times: this.starts.slice(i + 1).map(t => t - start),
+            // Kopyalamada 10 ms erken: saniyeler milisaniyeye yuvarlı, yukarı yuvarlanınca kare sınırı kıl payı kaçırıyor ve
+            // parça bir sonraki anahtar kareye kadar uzuyordu (listede 10,4 sn, gerçekte 15,9)
+            times: this.starts.slice(i + 1).map(t => t - start - (this.copy ? 0.01 : 0)),
             readRate: 3
         });
         const proc = spawn('ffmpeg', args, { windowsHide: true });

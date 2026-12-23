@@ -110,6 +110,10 @@ class MediaSiteSource extends SourceResolver {
                 const h = Number(targetHeight) > 0 ? Math.min(Number(targetHeight), 1080) : 720;
                 mediaData.fixedFrame = { w: Math.round((h * 16) / 9 / 2) * 2, h, fps: 30 };
             }
+            // Anahtar kareler (görüntü kopyalanırsa): sarınca ses görüntüyle birlikte başlasın. Diğer ölçümlerle aynı anda okunur
+            const { segmentIndex } = this.env;
+            const keyframes = !mediaLive && streams.audio && Number(job.duration) > 30 && segmentIndex && !/\.m3u8(\?|$)/i.test(streams.video)
+                ? segmentIndex.remoteKeyframes(mediaData.video) : null;
             // Gömülü siyah şeritler (eski filmler). Anahtar sayfa adresi: yt-dlp'nin verdiği adres her seferinde değişir
             if (!mediaLive && !streams.audioOnly) {
                 mediaData.crop = await this.cropFor(job, mediaData.video, { duration: Number(job.duration), key: `${job.videoUrl}|${targetHeight}`, referer: mediaData.referer });
@@ -117,6 +121,7 @@ class MediaSiteSource extends SourceResolver {
             // Kutunun açabildiği H.264 ise görüntü kopyalanır (altyazı yazılmayacaksa)
             if (!mediaData.fixedFrame && !mediaData.crop && !localSubtitlePath && imageSubIndex === undefined && !streams.audioOnly && MediaInfo.remoteCopyOk(streams, this.env.deviceCaps ? this.env.deviceCaps() : {})) {
                 mediaData.videoCopy = true;
+                mediaData.keyframes = await keyframes;
                 Logger.info('SERVER', `🎞️ Görüntü kopyalanacak (${streams.vcodec}, ${streams.height}p): yeniden kodlama yok.`);
             }
             // Kaynağın kare hızı (60 kare 30'a düzenli iner) ve maç / spor için akıcı canlı yayın (cihaz testi)

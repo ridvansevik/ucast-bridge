@@ -661,6 +661,9 @@ class TranscodeEngine {
         // Kaldığın yerden devam etme (Fast seek)
         if (data.startTime && Number(data.startTime) > 0) {
             args.push('-ss', String(data.startTime));
+            // Kopyalanan görüntü istenen saniyeden önceki anahtar kareden başlar; ses de oradan başlasın. Yoksa FFmpeg
+            // sesi tam saniyeye kırpar ve sarınca görüntü 0–5 sn sessiz oynar (ölçüm: 2,96 → 0 sn; mp4, mkv, HLS).
+            if (data.videoCopy && !data.audio) args.push('-noaccurate_seek');
         }
 
         // Ekran kartı çözer. 4K dosyada kareler kartta kalır (ön küçültme de orada yapılır), diğerlerinde işlemciye iner

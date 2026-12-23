@@ -77,7 +77,7 @@ class VodService {
     async start(data, { duration, startTime = 0, localPath = null, localIp }) {
         this.stop();
         this.beforeStart();
-        let keyframes = null;
+        let keyframes = (data.videoCopy && data.keyframes) || null;   // internet videosu: dosyanın başındaki tablodan (src/SegmentIndex.js)
         if (data.videoCopy && localPath) {
             // Dosya seçilirken arka planda başlatılan tarama genelde hazırdır; değilse kısa süre beklenir
             keyframes = await Promise.race([
