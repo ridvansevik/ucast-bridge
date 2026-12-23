@@ -1504,6 +1504,7 @@
     "Site film parçasını {0} sn bekledikten sonra da vermedi (HTTP {1}); bu parça atlanıyor. Tarayıcıda sitenin kendi oynatıcısı açıksa kapatın.": "The site still didn't send the movie segment after waiting {0} s (HTTP {1}); skipping this segment. If the site's own player is open in the browser, close it.",
     "Film listesi alınamadı: {0}": "Couldn't get the movie playlist: {0}",
     "Film parçası aktarılamadı: {0}": "Couldn't relay the movie segment: {0}",
+    "Video akışı kesildi: {0}": "Video stream was cut off: {0}",
     "dik çekilmiş video döndürülecek": "portrait video will be rotated",
     "HDR görüntü: renkler TV için çevriliyor": "HDR video: colours are converted for the TV",
     "{0} görüntü": "{0} video",

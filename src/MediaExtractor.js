@@ -201,6 +201,8 @@ class MediaExtractor {
     async update() {
         if (this._updating) throw new Error('Güncelleme zaten sürüyor.');
         this._updating = true;
+        const warm = this._warmHeight;
+        this.coolDown();   // bekleyen süreç eski sürümdür
         try {
             Logger.info('EXTRACTOR', '⬇️ yt-dlp güncelleniyor…');
             const { stdout, stderr } = await execFileAsync(this.ytDlpPath, ['-U'], { encoding: 'utf-8', timeout: 180000, windowsHide: true });
@@ -209,6 +211,7 @@ class MediaExtractor {
             return text;
         } finally {
             this._updating = false;
+            if (warm) this.keepWarm(warm);
         }
     }
 
@@ -265,15 +268,59 @@ class MediaExtractor {
         return job;
     }
 
-    async _resolve(url, { referer = '', timeoutMs = 60000, maxHeight = 720 } = {}) {
-        // YouTube arama sayfası (…/results?search_query=…) → ilk sonuç (ör. telefondan "fragmanı aç")
-        const sq = /^https?:\/\/(?:www\.|m\.)?youtube\.com\/results\?(?:[^#]*&)?search_query=([^&#]+)/i.exec(String(url));
-        if (sq) {
-            const q = decodeURIComponent(sq[1].replace(/\+/g, ' ')).replace(/[\r\n]/g, ' ').trim().slice(0, 100);
-            if (q) url = 'ytsearch1:' + q;
-        }
-        Logger.info('EXTRACTOR', `🔄 yt-dlp ile çözülüyor: ${url}`);
+    /**
+     * Bir yt-dlp'yi açık bekletir: programın kendi açılışı ~1,5–2 sn sürüyor; süreç adresi stdin'den alacak
+     * biçimde başlatılır, link gelince beklemeden işe koyulur. Kullanılınca yerine yenisi açılır (~66 MB bellek).
+     * Sunucu kapanınca stdin kapanır ve süreç kendiliğinden biter.
+     * @param {number|(() => number)} height - beklenen kalite (ayardaki varsayılan)
+     */
+    keepWarm(height) {
+        this._warmHeight = height;
+        this.coolDown(true);
+        let h;
+        try { h = Number(typeof height === 'function' ? height() : height) || 720; } catch (e) { h = 720; }
+        const args = [...this._formatArgs(h), '-a', '-'];
+        let child;
+        const job = new Promise((resolve, reject) => {
+            child = execFile(this.ytDlpPath, args, { encoding: 'utf-8', windowsHide: true }, (err, stdout, stderr) => {
+                if (this._warm && this._warm.child === child) this._warm = null;
+                if (!err) return resolve(stdout);
+                // Hata metninde sadece asıl hata kalsın
+                const clean = (t) => String(t || '').replace(/^Reading URLs from STDIN.*$\r?\n?/gm, '');
+                reject(Object.assign(err, { stderr: clean(stderr), message: clean(err.message) }));
+            });
+        });
+        job.catch(() => { });
+        child.stdin?.on('error', () => { });
+        this._warm = { child, job, key: args.join('\n') };
+    }
 
+    /** Bekleyen yt-dlp'yi kapatır. @param {boolean} [keep] - bekletme ayarı kalsın (yalnız süreç yenileniyor) */
+    coolDown(keep = false) {
+        if (!keep) this._warmHeight = null;
+        const w = this._warm;
+        this._warm = null;
+        if (w) try { w.child.stdin.end(); } catch (e) { /* zaten kapanmış */ }
+    }
+
+    /** yt-dlp çıktısı: aynı ayarla bekleyen süreç varsa onunla, yoksa yeni süreçle */
+    async _run(args, url, timeoutMs, maxHeight) {
+        const w = this._warm;
+        if (w && w.key === [...args, '-a', '-'].join('\n') && w.child.exitCode === null && !/[\r\n]/.test(url)) {
+            this._warm = null;
+            const timer = setTimeout(() => { w.killed = true; require('./TranscodeEngine').killTree(w.child); }, timeoutMs);
+            w.child.stdin.end(`${url}\n`);
+            this.keepWarm(this._warmHeight);   // yeniden deneme / sıradaki video için
+            try { return await w.job; } catch (e) { if (w.killed) e.killed = true; throw e; } finally { clearTimeout(timer); }
+        }
+        // Başka kalite seçildiyse (ya da çerez dosyası eklendiyse) sonraki için ona göre beklenir
+        if (this._warmHeight && (!w || args.join('\n') === this._formatArgs(maxHeight).join('\n'))) this.keepWarm(maxHeight);
+        const { stdout } = await execFileAsync(this.ytDlpPath, [...args, url], { encoding: 'utf-8', timeout: timeoutMs, windowsHide: true });
+        return stdout;
+    }
+
+    /** Kalite sınırına göre yt-dlp parametreleri (adres hariç) */
+    _formatArgs(maxHeight) {
         // Canlı (Twitch) ve normal video (YouTube) desteği; TV için kaliteyi sınırla
         const h = Number(maxHeight) || 720;
         // Önce H.264 (avc1): YouTube'da "mp4 içindeki en iyi görüntü" çoğu zaman AV1'dir; kutu AV1'i
@@ -283,20 +330,26 @@ class MediaExtractor {
         // her durumda AAC'ye çevrildiği için kaynağın kapsayıcısı önemsiz; m4a (AAC) yedekte kalır.
         const format = `bestvideo[height<=${h}][vcodec^=avc1]+bestaudio/bestvideo[height<=${h}][ext=mp4]+bestaudio[ext=m4a]/best[height<=${h}][vcodec^=avc1]/best[height<=${h}]/best`;
         // Adresle birlikte başlık, süre ve görüntü biçimi de istenir (ek çağrı gerekmez)
-        const args = ['-f', format, '--print', 'SGT:%(title)s', '--print', 'SGD:%(duration)s', '--print', 'SGV:%(vcodec)s|%(height)s|%(fps)s',
+        return ['-f', format, '--print', 'SGT:%(title)s', '--print', 'SGD:%(duration)s', '--print', 'SGV:%(vcodec)s|%(height)s|%(fps)s',
             '--print', 'SGL:%(is_live)s', '--print', 'urls', '--no-playlist', '--no-warnings', ...this.cookieArgs()];
+    }
+
+    async _resolve(url, { referer = '', timeoutMs = 60000, maxHeight = 720 } = {}) {
+        // YouTube arama sayfası (…/results?search_query=…) → ilk sonuç (ör. telefondan "fragmanı aç")
+        const sq = /^https?:\/\/(?:www\.|m\.)?youtube\.com\/results\?(?:[^#]*&)?search_query=([^&#]+)/i.exec(String(url));
+        if (sq) {
+            const q = decodeURIComponent(sq[1].replace(/\+/g, ' ')).replace(/[\r\n]/g, ' ').trim().slice(0, 100);
+            if (q) url = 'ytsearch1:' + q;
+        }
+        Logger.info('EXTRACTOR', `🔄 yt-dlp ile çözülüyor: ${url}`);
+
+        const args = this._formatArgs(maxHeight);
         // Yalnız oynatma listesi linki (playlist?list=…, video yok): --no-playlist burada işlemez, bütün liste
         // çözülürdü. İlk video açılır; kalanı sırayı YouTubePlaylistService doldurur.
         if (MediaExtractor.isPlaylistOnly(url)) args.push('--playlist-items', '1');
         // Gömülü oynatıcılar ana siteden açılmış gibi istenmeyi bekler
         if (referer && /^https?:\/\//i.test(referer)) args.push('--referer', referer);
-        args.push(url);
-        // Asenkron çalıştır: yt-dlp çalışırken sunucu (kumanda vb.) donmasın
-        const { stdout } = await execFileAsync(this.ytDlpPath, args, {
-            encoding: 'utf-8',
-            timeout: timeoutMs,
-            windowsHide: true
-        });
+        const stdout = await this._run(args, url, timeoutMs, maxHeight);
 
         const all = stdout.trim().split(/\r?\n/);
         const lines = all.filter(l => l.startsWith('http'));

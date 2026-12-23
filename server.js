@@ -118,6 +118,8 @@ const app = express();
 const PORT = process.env.PORT || ConfigManager.get('serverPort');
 // Film sitesi HLS'i FFmpeg'e bu aracıyla verilir: 429'da bekleyip yeniden dener, parça atlanmaz (src/HlsRelay.js)
 const hlsRelay = new (require('./src/HlsRelay').HlsRelay)({ port: PORT, logger: Logger, mediaHeaders: require('./src/MediaHeaders') });
+// YouTube dosyaları: site tek parça isteği yavaşlatıyor, aracı parça parça ister (src/RangeRelay.js)
+const rangeRelay = new (require('./src/RangeRelay').RangeRelay)({ port: PORT, logger: Logger, mediaHeaders: require('./src/MediaHeaders') });
 
 // ─── Bekleme Videosu Oluşturucu ───
 function ensureLoadingVideo() {
@@ -543,6 +545,7 @@ app.post('/api/settings', (req, res) => {
 proxyManager.registerRoute(app);
 hlsBridge.registerRoutes(app);
 hlsRelay.registerRoutes(app);
+rangeRelay.registerRoutes(app);
 
 // ═══════════════════════════════════════════════
 // API: IPTV — M3U ayrıştırma, kanal kontrolü (src/routes/IptvRoutes.js)
@@ -762,7 +765,7 @@ function explainedError(err, context, logModule = 'SERVER', status = 500) {
 /** Kaynak türleri (src/services/sources/): ortak bağımlılıklarla bir kez kurulur */
 const castSources = (() => {
     const env = {
-        mediaExtractor, videoSniffer, transcodeEngine, proxyManager, hlsBridge, hlsRelay, vod: vodService, config: ConfigManager, logger: Logger, port: PORT,
+        mediaExtractor, videoSniffer, transcodeEngine, proxyManager, hlsBridge, hlsRelay, rangeRelay, vod: vodService, config: ConfigManager, logger: Logger, port: PORT,
         explainError, explainedError, qualityParams, localFileUrl, fmtClock, isPrivateHost: (h) => VideoSniffer.isPrivateHost(h), HlsTools, MediaInfo,
         deviceCaps, blackBars: new BlackBars({ logger: Logger }), streamCheck: require('./src/StreamCheck')
     };
@@ -1614,6 +1617,8 @@ async function autoUpdateYtdlpIfOld() {
         Logger.warn('EXTRACTOR', `yt-dlp otomatik güncellemesi başarısız: ${e.message}`);
     }
 }
+// Bir yt-dlp açık bekler: YouTube linki gelince programın açılışı (~1,5 sn) beklenmez
+setTimeout(() => { if (fs.existsSync(mediaExtractor.ytDlpPath)) mediaExtractor.keepWarm(() => qualityParams(ConfigManager.get('defaultQuality')).targetHeight); }, 3000).unref();
 // Açılışı yavaşlatmamak için biraz bekle, sonra her gün kontrol et
 setTimeout(() => autoUpdateYtdlpIfOld().catch(() => { }), 15000).unref();
 setInterval(() => autoUpdateYtdlpIfOld().catch(() => { }), 24 * 3600 * 1000).unref();

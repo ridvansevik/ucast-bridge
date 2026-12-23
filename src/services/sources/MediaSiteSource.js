@@ -44,11 +44,17 @@ class MediaSiteSource extends SourceResolver {
             // Yayın aynı düzende sürmeli: görüntü kopyalanıyorsa yenisi de kopyalanabilmeli, ses yine ayrı / birleşik olmalı
             if (!!s.audio !== audio) return null;
             if (copy && !MediaInfo.remoteCopyOk(s, this.env.deviceCaps ? this.env.deviceCaps() : {})) return null;
-            return { video: s.video, audio: s.audio };
+            return { video: this.fast(s.video, referer), audio: this.fast(s.audio, referer) };
         } catch (e) {
             Logger.warn('EXTRACTOR', 'Yeni video adresi alınamadı.');
             return null;
         }
+    }
+
+    /** YouTube dosyası FFmpeg'e aracı üzerinden verilir (src/RangeRelay.js: site tek parça isteği yavaşlatıyor) */
+    fast(url, referer) {
+        const { rangeRelay } = this.env;
+        return url && rangeRelay ? rangeRelay.wrap(url, { referer }) : url;
     }
 
     async resolve(job) {
@@ -75,8 +81,8 @@ class MediaSiteSource extends SourceResolver {
             if (!(Number(job.duration) > 0) && streams.duration) job.duration = streams.duration;
             const mediaData = {
                 type: 'youtube',
-                video: streams.video,
-                audio: streams.audio,
+                video: mediaLive ? streams.video : this.fast(streams.video, referer),
+                audio: mediaLive ? streams.audio : this.fast(streams.audio, referer),
                 isLive: mediaLive,
                 audioOnly: !!streams.audioOnly,
                 referer: /^https?:\/\//i.test(referer || '') ? referer : undefined,
@@ -90,7 +96,7 @@ class MediaSiteSource extends SourceResolver {
                 preset, maxrate, bufsize,
                 title: job.title
             };
-            job.syncSource = { input: mediaData.video, audio: mediaData.audio, referer: mediaData.referer };
+            job.syncSource = { input: streams.video, audio: streams.audio, referer: mediaData.referer };
             // Canlı yayında yt-dlp görüntü biçimini bilmiyorsa (X'te hep böyle) akış kendisi okunur: H.264 ise kopyalanabilir
             if (mediaLive && !streams.vcodec && !streams.audio && !streams.audioOnly && !localSubtitlePath && imageSubIndex === undefined
                 && /^https?:\/\//i.test(streams.video) && MediaInfo.remoteVideoFormat) {
@@ -106,7 +112,7 @@ class MediaSiteSource extends SourceResolver {
             }
             // Gömülü siyah şeritler (eski filmler). Anahtar sayfa adresi: yt-dlp'nin verdiği adres her seferinde değişir
             if (!mediaLive && !streams.audioOnly) {
-                mediaData.crop = await this.cropFor(job, streams.video, { duration: Number(job.duration), key: `${job.videoUrl}|${targetHeight}`, referer: mediaData.referer });
+                mediaData.crop = await this.cropFor(job, mediaData.video, { duration: Number(job.duration), key: `${job.videoUrl}|${targetHeight}`, referer: mediaData.referer });
             }
             // Kutunun açabildiği H.264 ise görüntü kopyalanır (altyazı yazılmayacaksa)
             if (!mediaData.fixedFrame && !mediaData.crop && !localSubtitlePath && imageSubIndex === undefined && !streams.audioOnly && MediaInfo.remoteCopyOk(streams, this.env.deviceCaps ? this.env.deviceCaps() : {})) {
