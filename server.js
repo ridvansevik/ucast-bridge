@@ -213,7 +213,7 @@ const guests = new GuestAccess({ file: Paths.data('misafir.json'), pinEnabled: (
 // Bunlar ya imzalı/rastgele adreslerdir (stream-local, down, media, kayıt) ya da sadece o an
 // TV'ye gönderilen yayını verir (proxy, hls).
 // /relay/: FFmpeg'in film sitesine aracısı; kendisi sadece bu bilgisayardan gelen isteği kabul eder
-const AUTH_FREE = [/^\/proxy\//, /^\/hls\//, /^\/relay\//, /^\/vod\//, /^\/down\//, /^\/media\//, /^\/api\/stream-local$/, /^\/api\/dvb\/stream\//,
+const AUTH_FREE = [/^\/proxy\//, /^\/hls\//, /^\/relay\//, /^\/vod\//, /^\/down\//, /^\/media\//, /^\/ambient\//, /^\/zaman\//, /^\/dortlu\//, /^\/live\//, /^\/api\/stream-local$/, /^\/api\/dvb\/stream\//,
     /^\/api\/torrent\/stream\//, /^\/api\/dvb\/playlist\.m3u$/, /^\/dvb\//, /^\/api\/health$/, /^\/api\/login$/, /^\/giris$/, /^\/misafir$/,
     /^\/(app\.js|style\.css|giris\.js|misafir\.js|i18n\/(en|i18n)\.js|favicon\.ico|loading\.mp4|manifest\.webmanifest|icon[\w-]*\.(png|svg)|SunGate-Mobil\.apk)$/];
 const SubtitlePrep = require('./src/SubtitlePrep');
@@ -273,6 +273,8 @@ const { GuestRoutes } = require('./src/routes/GuestRoutes');
 const { TimeMachine } = require('./src/TimeMachine');
 const { TimeMachineCatalog } = require('./src/TimeMachineCatalog');
 const { TimeMachineRoutes } = require('./src/routes/TimeMachineRoutes');
+const { MultiView } = require('./src/MultiView');
+const { MultiViewRoutes } = require('./src/routes/MultiViewRoutes');
 const { ScheduleRoutes } = require('./src/routes/ScheduleRoutes');
 const { CatalogRoutes } = require('./src/routes/CatalogRoutes');
 const { RecsRoutes } = require('./src/routes/RecsRoutes');
@@ -1837,6 +1839,20 @@ const timeMachine = appContext.register('timeMachine', new TimeMachine({
 }));
 new TimeMachineRoutes(appContext).mount(app);
 
+// Çoklu ekran (src/MultiView.js): 2–4 canlı kanal aynı anda, ses seçilen kanaldan
+const multiView = appContext.register('multiView', new MultiView({
+    workDir: Paths.data('gecici', 'dortlu'),
+    resolve: async (url, height) => {
+        if (!/m3u8/i.test(url)) return { video: url };
+        const r = await HlsTools.resolve(url, { maxHeight: height > 480 ? 720 : 480 });
+        return { video: r.variantUrl, audio: r.audioUrl, isHls: true };
+    },
+    quality: () => qualityParams(ConfigManager.get('defaultQuality')),
+    encoder: () => TranscodeEngine.resolveEncoder(ConfigManager.get('defaultEncoder')),
+    tv: tvService, playback: playbackService, port: PORT, logger: Logger
+}));
+new MultiViewRoutes(appContext).mount(app);
+
 // Ayarlardan açıldıysa: bilgisayardaki film sonuna kadar oynayıp bitince (sonraki bölüm / sıra açılmadıysa)
 // 1 dk sonra boşta ekran açılır. Sadece TV'nin son parçayı gerçekten istediği filmlerde (VOD): TV'nin kendi
 // kumandasıyla çıkılıp uydu kanalına geçildiyse onun üstüne açılmasın.
@@ -1926,6 +1942,7 @@ app.get('/api/health', (req, res) => {
         slideshow: SlideShow.status(),
         ambient: ambient.status(),
         timeMachine: timeMachine.status(),
+        multiView: multiView.status(),
         quake: quakes.alert(),
         favoritesVersion: favorites.version,
         queueVersion: queueService.version,

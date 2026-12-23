@@ -2,10 +2,10 @@
  * TimeMachine — "Zaman makinesi": seçilen yılın televizyonu, kesintisiz bir kanal gibi.
  *
  * Videolar TV'ye tek tek gönderilseydi her birinin arasında TV birkaç saniye beklerdi. Burada tek bir canlı
- * HLS yayını üretilir (TV'ye bir kez gönderilir); videolar art arda bu yayına yazılır:
+ * yayın üretilir (TV'ye bir kez gönderilir); videolar art arda bu yayına yazılır:
  *   • Her video (ve aradaki tanıtım kartı) ayrı bir FFmpeg'le aynı biçime çevrilir: 720p, 25 kare, 48 kHz.
  *     Zaman damgası bir öncekinin bittiği yerden sürer; TV için tek parça bir yayındır.
- *   • Sunucu listeyi kendisi yazar: parçalar gerçek zamana göre "yayınlanır". Sıradaki video, çalan bitmeden
+ *   • TV tek bir sürekli akış okur (src/SegmentStream.js): parçalar gerçek zamana göre "yayınlanır". Sıradaki video, çalan bitmeden
  *     hazırlanır; arada boşluk kalmaz.
  *   • Geç / yıl değiştir: henüz yayınlanmamış parçalar atılır, araya karlı bir geçiş girer (kanal çevirmek
  *     gibi). TV'ye yeni komut gitmez.
@@ -17,14 +17,14 @@ const path = require('path');
 const { spawn: nodeSpawn } = require('child_process');
 const { killTree } = require('./TranscodeEngine');
 const { findFonts } = require('./AmbientScreen');
+const { SegmentStream } = require('./SegmentStream');
 const { AppError } = require('./core/AppError');
 const { KIND, MIN_YEAR, MAX_YEAR } = require('./TimeMachineCatalog');
 
 const W = 1280, H = 720, FPS = 25;
 const SEG = 2;               // parça süresi (sn)
-const LEAD = 8;              // TV'nin önünde duran yayın (sn): bundan ilerisi listeye konmaz
-const WINDOW = 6;            // listedeki parça sayısı
-const KEEP_BEHIND = 15;      // listeden çıkan parça bir süre daha diskte kalır (TV geride olabilir)
+const LEAD = 8;              // TV'nin önünde duran yayın (sn): bundan ilerisi gönderilmez
+const KEEP_BEHIND = 27;      // yayınlanan parça bir süre daha diskte kalır (TV geride olabilir)
 const AHEAD = 40;            // bu kadar yayın hazırsa sıradaki video beklenir
 const RESERVE = LEAD - 1;    // hazır yayın bunun altına inerse ara kartı girer (kartın hazırlanması da sürer; TV'nin payı erimesin)
 const CARD_SEC = 3.2, OPENING_SEC = LEAD; // açılış kartı TV'nin payını tek başına doldurur
@@ -120,6 +120,7 @@ class TimeMachine {
         this.starting = false;
         this.links = new WeakMap(); // video → { at, job: çözülen adresler } (kayda karışmasın diye videonun içinde değil)
         this.serial = 0;
+        this.stream = new SegmentStream();
         this.playback.on('ended', (pb) => { if (pb && pb.timeMachine && this.pb === pb) this.stop('ended'); });
         process.on('exit', () => { if (this.proc) this.kill(this.proc, true); });
     }
@@ -199,8 +200,9 @@ class TimeMachine {
             this.failure = null;
             this.tuneIn(true);
             await this.waitReady(25000, token);
-            const url = `http://${this.tv.localIpFor(tvIp)}:${this.port}/zaman/${token}/live.m3u8`;
+            const url = `http://${this.tv.localIpFor(tvIp)}:${this.port}/zaman/${token}/yayin.ts`;
             this.lastHit = this.lastTick = this.now();
+            this.pausedAt = 0;
             await this.tv.play(tvIp, url, `Zaman makinesi ${y}`);
             this.pb = this.playback.start({ videoUrl: url, title: `${y} televizyonu`, channelTitle: 'Zaman makinesi', tvIp, seekable: false, duration: 0, timeMachine: true });
             this.timer = setInterval(() => this.tick(), 1000);
@@ -411,34 +413,35 @@ class TimeMachine {
     tick() {
         if (!this.active || !this.pb) return;
         this.advance();
-        const idle = this.now() - this.lastHit;
-        if (idle > (this.pb.isPlaying ? this.idleMs : this.pauseMs)) {
+        if (this.stream.reading) this.lastHit = this.now();
+        // Duraklatılınca TV okumayı bırakır: süre duraklatmanın başından sayılır
+        if (this.pb.isPlaying) this.pausedAt = 0;
+        else { this.pausedAt = this.pausedAt || this.now(); this.lastHit = this.now(); }
+        if (this.now() - this.lastHit > this.idleMs || (this.pausedAt && this.now() - this.pausedAt > this.pauseMs)) {
             this.logger.info('ZAMAN', 'TV zaman makinesini artık izlemiyor; kanal kapatıldı.');
             this.stop('tv-left');
             return;
         }
-        while (this.segs.length > WINDOW && this.segs[0].start + this.segs[0].dur < this.head - WINDOW * SEG - KEEP_BEHIND) this.drop(this.segs.shift());
+        while (this.segs.length && this.segs[0].start + this.segs[0].dur < this.head - KEEP_BEHIND) this.drop(this.segs.shift());
         const cur = this.onAir();
         if (cur) this.pb.title = clip(`${this.year} · ${cur.title}`, 120);
     }
 
     drop(s) { fs.unlink(s.file, () => { }); }
 
-    /** TV'nin istediği dosya: { list } | { path } | null */
-    file(token, name) {
+    /** TV'nin okuyacağı akış (SegmentStream.serve kaynağı) ya da null */
+    source(token) {
         if (!this.active || String(token) !== String(this.token)) return null;
-        this.lastHit = this.now();
-        if (name === 'live.m3u8') { this.advance(); return { list: this.playlist() }; }
-        const m = /^(\d+)\.ts$/.exec(name);
-        const s = m && this.segs.find(x => x.n === Number(m[1]));
-        return s ? { path: s.file } : null;
-    }
-
-    playlist() {
-        const out = this.segs.filter(s => s.start < this.head).slice(-WINDOW);
-        const max = Math.max(SEG, ...out.map(s => Math.ceil(s.dur)));
-        return ['#EXTM3U', '#EXT-X-VERSION:3', `#EXT-X-TARGETDURATION:${max}`, `#EXT-X-MEDIA-SEQUENCE:${out.length ? out[0].n : 0}`,
-            ...out.flatMap(s => [`#EXTINF:${s.dur.toFixed(3)},`, `${s.n}.ts`]), ''].join('\n');
+        return {
+            alive: () => this.active && String(token) === String(this.token),
+            first: () => { const s = this.segs.find(x => x.start + x.dur > this.head - LEAD); return s ? s.n : null; },
+            get: (n) => {
+                this.advance();
+                const s = this.segs.find(x => x.n === n);
+                if (s) return s.start < this.head ? s.file : undefined;
+                return this.segs.length && n < this.segs[0].n ? null : undefined;
+            }
+        };
     }
 
     /** Kapatır (TV'ye komut göndermez) */
@@ -464,4 +467,4 @@ class TimeMachine {
     }
 }
 
-module.exports = { TimeMachine, clipArgs, cardArgs, readSegments, LEAD, WINDOW };
+module.exports = { TimeMachine, clipArgs, cardArgs, readSegments, LEAD };

@@ -4453,6 +4453,100 @@
     }
   };
 
+  // Çoklu ekran (src/MultiView.js): 2–4 canlı kanal aynı anda, ses dokunulan kanaldan
+  const MultiUI = {
+    st: { active: false, channels: [] }, picking: false, picked: [], busy: false, max: 4,
+    init() {
+      $('#mv-pick').addEventListener('click', () => (this.picking ? this.cancel() : this.pick()));
+      $('#mv-cancel').addEventListener('click', () => this.cancel());
+      $('#mv-edit').addEventListener('click', () => this.pick());
+      $('#mv-go').addEventListener('click', () => this.go());
+      $('#mv-stop').addEventListener('click', async () => { if (await this.post('stop')) { NowPlaying.set(null); Health.check(true); } });
+      $('#mv-screen').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-i]'); if (!b) return;
+        const i = Number(b.dataset.i);
+        if (i !== this.st.sound) this.post('sound', { index: i }, t('Ses: {0}', this.st.channels[i].name));
+      });
+      $('#mv-full').addEventListener('click', () => this.full());
+    },
+    /** Kanal adresleri sağlık bilgisinde yoktur; gerekince ayrıca istenir */
+    async withUrls() {
+      try { this.st = (await api('/api/multiview', { quiet: true })).multiView; } catch (e) { /* eldeki durumla sürer */ }
+      return this.st.channels.filter(c => c.url);
+    },
+    async full() {
+      const list = await this.withUrls();
+      const c = list[this.st.sound];
+      if (c) Zapper.play(list.map(x => ({ name: x.name, url: x.url })), list.indexOf(c), 'Çoklu ekran', $('#home-status'));
+    },
+    async pick() {
+      this.picked = this.st.active ? (await this.withUrls()).map(c => ({ name: c.name, url: c.url })) : [];
+      this.picking = true;
+      Home.renderLive();
+      this.render();
+    },
+    cancel() { this.picking = false; this.picked = []; Home.renderLive(); this.render(); },
+    /** Seçim sürerken kanal kartına dokunuldu. true: kart kanal açmasın */
+    toggle(c) {
+      if (!this.picking) return false;
+      const at = this.picked.findIndex(x => x.url === c.url);
+      if (at >= 0) this.picked.splice(at, 1);
+      else if (this.picked.length >= this.max) toast('info', 'En çok 4 kanal seçilebilir', { text: 'Önce seçtiklerinden birini kaldır.' });
+      else this.picked.push({ name: c.name, url: c.url });
+      this.render();
+      return true;
+    },
+    async go() {
+      const was = this.st.active;
+      if (await this.post('start', { channels: this.picked, tvIp: Settings.tvIp() || undefined }, was ? 'Kanallar değişiyor' : "Çoklu ekran TV'de açıldı")) {
+        this.cancel();
+        Health.check(true);
+      }
+    },
+    async post(what, body, done) {
+      if (this.busy) return false;
+      this.busy = what;
+      this.render();
+      try {
+        this.st = (await api(`/api/multiview/${what}`, { method: 'POST', body, timeout: 60000, label: 'Çoklu ekran' })).multiView;
+        if (done) toast('success', done, what === 'start' && this.st.channels.length ? {} : { text: "TV'de birkaç saniye içinde duyulur." });
+        return true;
+      } catch (err) {
+        toast('error', 'Çoklu ekran çalıştırılamadı', { text: err.message, hint: err.hint });
+        return false;
+      } finally { this.busy = false; this.render(); }
+    },
+    sync(st) { if (!st || this.busy) return; this.st = st; this.render(); },
+    render() {
+      const { st, picking, picked } = this;
+      $('#mv').hidden = !st.active || picking;
+      $('#mv-bar').hidden = !picking;
+      $('#mv-pick').hidden = st.active && !picking;
+      $('#mv-pick').setAttribute('aria-pressed', String(picking));
+      $('#mv-go').disabled = !!this.busy || picked.length < 2;
+      $('#mv-go-label').textContent = this.busy === 'start' ? 'Kanallar hazırlanıyor…' : picked.length ? t("TV'de aç ({0})", picked.length) : "TV'de aç";
+      for (const id of ['mv-cancel', 'mv-full', 'mv-edit', 'mv-stop']) $(`#${id}`).disabled = !!this.busy;
+      this.mark();
+      if (!st.active) return;
+      const html = st.channels.map((c, i) => `<button class="mv__tile${i === st.sound ? ' is-loud' : ''}" type="button" data-i="${i}" aria-pressed="${i === st.sound}">
+        <b>${escapeHtml(c.name)}</b><small>${i === st.sound ? 'Ses burada' : c.state === 'failed' ? 'Yayın alınamıyor' : c.state === 'connecting' ? 'Bağlanıyor…' : ''}</small></button>`).join('');
+      const box = $('#mv-screen');
+      box.className = `mv__screen mv__screen--${st.channels.length}`;
+      if (this.html !== html) { this.html = html; box.innerHTML = html; }
+    },
+    /** Kanal kartlarına seçim sırasını yazar (kartlar yeniden çizilince de çağrılır) */
+    mark() {
+      const row = $('#shelf-live-row');
+      row.classList.toggle('is-picking', this.picking);
+      $$('.live-card', row).forEach((el) => {
+        const c = Home.live[Number(el.dataset.i)];
+        const at = this.picking && c ? this.picked.findIndex(x => x.url === c.url) : -1;
+        el.classList.toggle('is-picked', at >= 0);
+        if (at >= 0) el.dataset.pick = String(at + 1); else delete el.dataset.pick;
+      });
+    }
+  };
+
   const AmbientUI = {
     state: { active: false },
     init() {
@@ -4811,6 +4905,7 @@
         SlideUI.sync(this.last.slideshow);
         AmbientUI.sync(this.last.ambient);
         TimeMachineUI.sync(this.last.timeMachine);
+        MultiUI.sync(this.last.multiView);
         AmbientUI.quake(this.last.quake);
         // Kayıt durumu (başka cihazdan başlatılmış/bitmiş olabilir)
         const rec = this.last.recording || { active: false };
@@ -5085,6 +5180,7 @@
       $('#shelf-live-row').addEventListener('click', (e) => {
         if (e.target.closest('[data-guide]')) return;
         const card = e.target.closest('[data-i]'); if (!card) return;
+        if (MultiUI.toggle(this.live[Number(card.dataset.i)])) return;
         Zapper.play(this.live, Number(card.dataset.i), 'Ana sayfa', $('#home-status'));
       });
     },
@@ -5232,6 +5328,8 @@
     renderLive() {
       const favs = Favorites.list();
       this.live = favs.length ? favs.slice(0, 24) : NATIONAL_CHANNELS.map(c => ({ name: c.name, url: c.url, group: c.category }));
+      // Çoklu ekran için seçim yapılırken favorisi az olan da dört kanal bulabilsin
+      if (favs.length && MultiUI.picking) this.live.push(...NATIONAL_CHANNELS.filter(c => !favs.some(f => f.url === c.url || f.name === c.name)).map(c => ({ name: c.name, url: c.url, group: c.category })));
       $('#shelf-live-sub').textContent = favs.length ? 'favorilerin · şu an yayında' : 'şu an yayında · ☆ ile favori ekleyebilirsin';
       $('#shelf-live-row').innerHTML = this.live.map((c, i) => {
         const logo = safeUrl(c.logo);
@@ -5244,6 +5342,7 @@
       }).join('');
       $$('#shelf-live-row img').forEach(img => img.addEventListener('error', () => { img.replaceWith(Object.assign(document.createElement('span'), { textContent: img.closest('.live-card').title.charAt(0) })); }, { once: true }));
       EpgUI.fill($('#shelf-live-row'));
+      MultiUI.mark();
     },
     renderWeek(stats) {
       const box = $('#home-week');
@@ -5372,6 +5471,7 @@
   Sleep.init();
   AmbientUI.init();
   TimeMachineUI.init();
+  MultiUI.init();
   // ── Canlı yayın takibi (X): yayın bitince aynı aramayla sıradaki canlı yayın ──
   const FollowUI = {
     data: null,

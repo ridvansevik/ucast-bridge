@@ -193,7 +193,23 @@
           <div class="shelf__row" id="shelf-newep-row"></div>
         </section>
         <section class="shelf" id="shelf-live">
-          <div class="shelf__head"><h2>Canlı TV <small id="shelf-live-sub">şu an yayında</small></h2><button class="shelf__more" type="button" data-goto="satellite">Tüm kanallar ›</button></div>
+          <div class="shelf__head"><h2>Canlı TV <small id="shelf-live-sub">şu an yayında</small></h2><span class="shelf__links"><button class="shelf__more" type="button" id="mv-pick" aria-pressed="false">Çoklu ekran</button><button class="shelf__more" type="button" data-goto="satellite">Tüm kanallar ›</button></span></div>
+          <div class="mv-bar" id="mv-bar" hidden>
+            <span id="mv-bar-text">TV'de aynı anda görmek istediğin 2–4 kanala dokun.</span>
+            <button class="btn btn--primary btn--sm" type="button" id="mv-go"><span class="btn__label" id="mv-go-label">TV'de aç</span></button>
+            <button class="btn btn--ghost btn--sm" type="button" id="mv-cancel"><span class="btn__label">Vazgeç</span></button>
+          </div>
+          <div class="mv" id="mv" hidden>
+            <div class="mv__screen" id="mv-screen"></div>
+            <div class="mv__side">
+              <p>Dokunduğun kanalın sesi TV'ye gelir.</p>
+              <div class="mv__actions">
+                <button class="btn btn--secondary btn--sm" type="button" id="mv-full"><span class="btn__label">Bu kanalı tam ekran aç</span></button>
+                <button class="btn btn--secondary btn--sm" type="button" id="mv-edit"><span class="btn__label">Kanalları değiştir</span></button>
+                <button class="btn btn--ghost btn--sm" type="button" id="mv-stop"><span class="btn__label">Kapat</span></button>
+              </div>
+            </div>
+          </div>
           <div class="shelf__row shelf__row--live" id="shelf-live-row"></div>
         </section>
         <section class="shelf" id="shelf-foryou" hidden>

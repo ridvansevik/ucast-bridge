@@ -1,6 +1,6 @@
 /**
  * Zaman makinesi (src/TimeMachine.js): seçilen yılın televizyonu.
- *   GET  /zaman/:token/live.m3u8, /zaman/:token/<n>.ts   TV'nin çektiği kanal
+ *   GET  /zaman/:token/yayin.ts   TV'nin okuduğu sürekli akış
  *   GET  /api/timemachine                                durum
  *   POST /api/timemachine/start { year, tvIp?, crt? }    aç; açıksa yılı / görüntüyü değiştir
  *   POST /api/timemachine/next                           sıradaki program
@@ -15,7 +15,7 @@ class TimeMachineRoutes extends RouteModule {
     ok(res) { res.json({ success: true, timeMachine: this.tm.status() }); }
 
     routes(r) {
-        r.get('/zaman/:token/:file', (req, res) => this.serve(req, res));
+        r.get('/zaman/:token/yayin.ts', (req, res) => this.serve(req, res));
         r.get('/api/timemachine', (req, res) => this.ok(res));
         r.post('/api/timemachine/start', this.handle(async (req, res) => {
             const b = req.body || {};
@@ -34,14 +34,9 @@ class TimeMachineRoutes extends RouteModule {
     }
 
     serve(req, res) {
-        const f = this.tm.file(req.params.token, req.params.file);
-        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-        res.setHeader('Access-Control-Allow-Origin', '*');
-        if (!f) return res.status(404).send('Yayın yok');
-        if (f.list) { res.setHeader('Content-Type', 'application/vnd.apple.mpegurl'); return res.send(f.list); }
-        res.setHeader('Content-Type', 'video/mp2t');
-        res.setHeader('transferMode.dlna.org', 'Streaming');
-        res.sendFile(f.path, { dotfiles: 'allow' }, (err) => { if (err && !res.headersSent) res.status(404).end(); });
+        const src = this.tm.source(req.params.token);
+        if (!src) return res.status(404).send('Yayın yok');
+        this.tm.stream.serve(req, res, src).catch(() => res.destroy());
     }
 }
 

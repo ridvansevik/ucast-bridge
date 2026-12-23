@@ -8,7 +8,7 @@ const os = require('os');
 const path = require('path');
 const { EventEmitter } = require('events');
 const { TimeMachineCatalog, Programme, classify, cleanTitle, hasYear } = require('../src/TimeMachineCatalog');
-const { TimeMachine, clipArgs, cardArgs, readSegments, LEAD, WINDOW } = require('../src/TimeMachine');
+const { TimeMachine, clipArgs, cardArgs, readSegments, LEAD } = require('../src/TimeMachine');
 const { PlaybackService } = require('../src/services/PlaybackService');
 
 const quiet = { info() {}, warn() {}, success() {}, error() {}, debug() {} };
@@ -133,14 +133,16 @@ function rig({ fail = () => false, duration = 20, hang = () => false } = {}) {
     const pass = (sec) => { for (let i = 0; i < sec; i++) { clock.t += 1000; tm.lastHit = clock.t; tm.tick(); } };
     return { tm, dir, clock, kills, sent, resolved, playback, catalog, offsets, pass };
 }
-const ids = (list) => [...list.matchAll(/^(\d+)\.ts$/gm)].map(m => Number(m[1]));
 
 test('kanal: TV\'ye bir kez gönderilir, parçalar gerçek zamanla ve boşluksuz yayınlanır', async () => {
     const r = rig();
     const st = await r.tm.start({ year: 1987, tvIp: '10.0.0.5' });
     assert.ok(st.active && st.year === 1987);
     assert.strictEqual(r.sent.length, 1);
-    const read = () => ids(r.tm.file(r.tm.token, 'live.m3u8').list);
+    const src = r.tm.source(r.tm.token);
+    // TV gibi: hazır olan parçaları sırayla alır
+    let n = src.first();
+    const read = () => { const got = []; for (let f; (f = src.get(n)); n++) { assert.ok(fs.existsSync(f)); got.push(n); } return got; };
     await until(() => r.tm.end > 30);
     assert.deepStrictEqual(read(), [0, 1, 2, 3], `yalnız ${LEAD} sn önden`);
     let last = 3;
@@ -148,17 +150,18 @@ test('kanal: TV\'ye bir kez gönderilir, parçalar gerçek zamanla ve boşluksuz
         r.pass(2);
         await until(() => r.tm.end - r.tm.head > 10);
         const list = read();
-        assert.ok(list.length <= WINDOW && list[list.length - 1] <= last + 2 && list[0] <= last + 1, 'sıra atlamaz');
-        last = list[list.length - 1];
+        assert.ok(list.length <= 2 && (!list.length || list[0] === last + 1), 'sıra atlamaz, gerçek zamandan hızlı gitmez');
+        if (list.length) last = list[list.length - 1];
     }
     assert.strictEqual(r.sent.length, 1);
     // Her video bir öncekinin bittiği yerden damgalanır
     assert.ok(r.offsets.every((o, i) => i === 0 || o > r.offsets[i - 1]));
     assert.match(r.playback.current.title, /^1987 · V\d/);
-    assert.ok(r.tm.file(r.tm.token, `${last}.ts`).path);
-    assert.strictEqual(r.tm.file('99999', 'live.m3u8'), null);
-    assert.strictEqual(r.tm.file(r.tm.token, '../x'), null);
+    assert.strictEqual(src.get(0), null, 'eski parça silindi');
+    assert.ok(src.first() >= last - LEAD / 2 - 1);
+    assert.strictEqual(r.tm.source('99999'), null);
     r.tm.stop();
+    assert.ok(!src.alive());
 });
 
 test('duraklatınca yayın bekler, kapanmaz; TV bırakınca kapanır', async () => {
@@ -184,12 +187,14 @@ test('sıradaki program ve yıl değişimi: TV\'ye komut gitmez, sıra numarası
     r.pass(12);
     const cur = r.tm.onAir(), next = r.tm.status().next[0].title;
     r.tm.skip();
-    const lastSent = ids(r.tm.playlist()).pop();
+    const src = r.tm.source(r.tm.token);
+    let lastSent = src.first();
+    while (src.get(lastSent + 1)) lastSent++;
     await until(() => r.tm.end - r.tm.head > 20);
     r.pass(14);
     assert.notStrictEqual(r.tm.onAir(), cur);
     assert.strictEqual(r.tm.onAir().title, next);
-    assert.ok(ids(r.tm.playlist()).includes(lastSent + 1) || r.tm.segs.some(s => s.n === lastSent + 1));
+    assert.ok(src.get(lastSent + 1));
     await r.tm.start({ year: 1994, tvIp: 'x' });
     await until(() => r.tm.end - r.tm.head > 20);
     r.pass(20);
