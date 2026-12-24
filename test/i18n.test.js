@@ -128,7 +128,7 @@ test('kapsam: panelde ve sunucu hata metinlerinde çevirisi olmayan Türkçe met
 });
 
 test('panel ve giriş sayfası çeviri dosyalarını app.js / giris.js\'ten önce yükler; şifresiz açılır', () => {
-    for (const [page, main] of [['index.html', 'app.js'], ['giris.html', 'giris.js'], ['misafir.html', 'misafir.js']]) {
+    for (const [page, main] of [['index.html', 'app.js'], ['giris.html', 'giris.js'], ['misafir.html', 'misafir.js'], ['oyun.html', 'oyun.js']]) {
         const html = fs.readFileSync(path.join(ROOT, 'public', page), 'utf8');
         const order = ['i18n/en.js', 'i18n/i18n.js', main].map(f => html.indexOf(`<script src="${f}"></script>`));
         assert.ok(order.every(i => i > 0) && order[0] < order[1] && order[1] < order[2], page);

@@ -213,9 +213,9 @@ const guests = new GuestAccess({ file: Paths.data('misafir.json'), pinEnabled: (
 // Bunlar ya imzalı/rastgele adreslerdir (stream-local, down, media, kayıt) ya da sadece o an
 // TV'ye gönderilen yayını verir (proxy, hls).
 // /relay/: FFmpeg'in film sitesine aracısı; kendisi sadece bu bilgisayardan gelen isteği kabul eder
-const AUTH_FREE = [/^\/proxy\//, /^\/hls\//, /^\/relay\//, /^\/vod\//, /^\/down\//, /^\/media\//, /^\/ambient\//, /^\/zaman\//, /^\/dortlu\//, /^\/live\//, /^\/api\/stream-local$/, /^\/api\/dvb\/stream\//,
-    /^\/api\/torrent\/stream\//, /^\/api\/dvb\/playlist\.m3u$/, /^\/dvb\//, /^\/api\/health$/, /^\/api\/login$/, /^\/giris$/, /^\/misafir$/,
-    /^\/(app\.js|style\.css|giris\.js|misafir\.js|i18n\/(en|i18n)\.js|favicon\.ico|loading\.mp4|manifest\.webmanifest|icon[\w-]*\.(png|svg)|SunGate-Mobil\.apk)$/];
+const AUTH_FREE = [/^\/proxy\//, /^\/hls\//, /^\/relay\//, /^\/vod\//, /^\/down\//, /^\/media\//, /^\/ambient\//, /^\/zaman\//, /^\/yarisma\//, /^\/dortlu\//, /^\/live\//, /^\/api\/stream-local$/, /^\/api\/dvb\/stream\//,
+    /^\/api\/torrent\/stream\//, /^\/api\/dvb\/playlist\.m3u$/, /^\/dvb\//, /^\/api\/health$/, /^\/api\/login$/, /^\/giris$/, /^\/misafir$/, /^\/oyun$/, /^\/api\/yeargame\/play$/,
+    /^\/(app\.js|style\.css|giris\.js|misafir\.js|oyun\.js|i18n\/(en|i18n)\.js|favicon\.ico|loading\.mp4|manifest\.webmanifest|icon[\w-]*\.(png|svg)|SunGate-Mobil\.apk)$/];
 const SubtitlePrep = require('./src/SubtitlePrep');
 const MediaInfo = require('./src/MediaInfo');
 const { IntroStore } = require('./src/IntroDetect');
@@ -273,6 +273,8 @@ const { GuestRoutes } = require('./src/routes/GuestRoutes');
 const { TimeMachine } = require('./src/TimeMachine');
 const { TimeMachineCatalog } = require('./src/TimeMachineCatalog');
 const { TimeMachineRoutes } = require('./src/routes/TimeMachineRoutes');
+const { YearGame } = require('./src/YearGame');
+const { YearGameRoutes } = require('./src/routes/YearGameRoutes');
 const { MultiView } = require('./src/MultiView');
 const { MultiViewRoutes } = require('./src/routes/MultiViewRoutes');
 const { ScheduleRoutes } = require('./src/routes/ScheduleRoutes');
@@ -1826,18 +1828,27 @@ app.post('/api/ambient/stop', async (req, res) => {
 });
 
 // Zaman makinesi (src/TimeMachine.js): seçilen yılın televizyonu, kesintisiz kanal
+const archiveCatalog = new TimeMachineCatalog({ search: (q) => mediaExtractor.find(q), file: Paths.data('gecici', 'zaman', 'arsiv.json'), logger: Logger });
+const archiveStreams = async (url) => {
+    const opts = { referer: '', maxHeight: 720 };
+    const { streams, dead } = await castSources.media.openable(await mediaExtractor.resolve(url, opts), url, opts);
+    if (dead || streams.isLive || streams.audioOnly) throw new Error(dead ? `HTTP ${dead}` : 'kayıtlı video değil');
+    return { video: castSources.media.fast(streams.video), audio: castSources.media.fast(streams.audio) };
+};
 const timeMachine = appContext.register('timeMachine', new TimeMachine({
     workDir: Paths.data('gecici', 'zaman'),
-    catalog: new TimeMachineCatalog({ search: (q) => mediaExtractor.find(q), file: Paths.data('gecici', 'zaman', 'arsiv.json'), logger: Logger }),
-    resolve: async (url) => {
-        const opts = { referer: '', maxHeight: 720 };
-        const { streams, dead } = await castSources.media.openable(await mediaExtractor.resolve(url, opts), url, opts);
-        if (dead || streams.isLive || streams.audioOnly) throw new Error(dead ? `HTTP ${dead}` : 'kayıtlı video değil');
-        return { video: castSources.media.fast(streams.video), audio: castSources.media.fast(streams.audio) };
-    },
+    catalog: archiveCatalog,
+    resolve: archiveStreams,
     tv: tvService, playback: playbackService, port: PORT, burst: () => TranscodeEngine.supportsReadRate(), logger: Logger
 }));
 new TimeMachineRoutes(appContext).mount(app);
+
+// "Hangi yıl?" yarışması (src/YearGame.js): TV eski görüntü oynatır, telefonlar yılı tahmin eder
+const yearGame = appContext.register('yearGame', new YearGame({
+    workDir: Paths.data('gecici', 'yarisma'), catalog: archiveCatalog, resolve: archiveStreams,
+    tv: tvService, playback: playbackService, port: PORT, logger: Logger
+}));
+new YearGameRoutes(appContext).mount(app);
 
 // Çoklu ekran (src/MultiView.js): 2–4 canlı kanal aynı anda, ses seçilen kanaldan
 const multiView = appContext.register('multiView', new MultiView({
@@ -1942,6 +1953,7 @@ app.get('/api/health', (req, res) => {
         slideshow: SlideShow.status(),
         ambient: ambient.status(),
         timeMachine: timeMachine.status(),
+        yearGame: yearGame.status(),
         multiView: multiView.status(),
         quake: quakes.alert(),
         favoritesVersion: favorites.version,

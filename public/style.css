@@ -1551,6 +1551,17 @@ select:focus { border-color: var(--accent); outline: none; }
   .tm__actions .btn { flex: 1 1 auto; }
 }
 
+/* "Hangi yıl?" yarışması (ana sayfa) */
+.yg { display: flex; align-items: center; gap: 22px; padding: 18px; border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--border); }
+.yg.is-active { border-color: rgba(255, 138, 61, 0.45); }
+.yg__body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.yg__qr { width: 148px; height: 148px; border-radius: 12px; flex: none; }
+.yg__count { min-height: 44px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font: inherit; }
+.yg__players { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.yg__players li { display: flex; gap: 8px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--border); font-size: 0.9rem; }
+.yg__players b { color: var(--accent); font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) { .yg { flex-direction: column; align-items: stretch; gap: 14px; padding: 14px; } .yg__qr { align-self: center; } .yg .btn { flex: 1 1 auto; } }
+
 /* Çoklu ekran (ana sayfa, Canlı TV) */
 .shelf__links { display: flex; gap: 18px; }
 #mv-pick[aria-pressed="true"] { color: var(--accent); }

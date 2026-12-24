@@ -168,6 +168,26 @@
           </div>
         </section>
 
+        <section class="yg" id="yg">
+          <div class="yg__body">
+            <div class="tm__head"><h2>Hangi yıl? yarışması</h2><span class="tm__state" id="yg-state"></span></div>
+            <p class="tm__help" id="yg-help">TV eski bir görüntü oynatır, herkes kendi telefonundan yılını tahmin eder. En çok 12 kişi, uygulama gerekmez.</p>
+            <ol class="yg__players" id="yg-players" hidden></ol>
+            <div class="tm__actions">
+              <select id="yg-count" class="yg__count" aria-label="Soru sayısı">
+                <option value="5">5 soru</option>
+                <option value="8" selected>8 soru</option>
+                <option value="12">12 soru</option>
+              </select>
+              <button class="btn btn--primary" type="button" id="yg-go"><svg class="ic"><use href="#i-tv"/></svg><span class="btn__label">TV'de aç</span></button>
+              <button class="btn btn--primary" type="button" id="yg-begin" hidden><span class="btn__label">Oyunu başlat</span></button>
+              <a class="btn btn--secondary" id="yg-join" target="_blank" rel="noopener" hidden><span class="btn__label">Bu telefonla katıl</span></a>
+              <button class="btn btn--ghost" type="button" id="yg-stop" hidden><span class="btn__label">Kapat</span></button>
+            </div>
+          </div>
+          <img class="yg__qr" id="yg-qr" alt="Yarışmaya katılma karekodu" hidden>
+        </section>
+
         <section class="shelf queue" id="shelf-queue" hidden>
           <div class="shelf__head">
             <h2>İzleme sırası <small id="queue-count"></small></h2>

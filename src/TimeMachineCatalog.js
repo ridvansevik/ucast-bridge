@@ -43,6 +43,8 @@ const REJECT = /yapay zek|renklendir|colou?ri[sz]ed|zaman yolculuğu|\bai\b|doğ
 const PRIVATE_TV = /show ?tv|star ?tv|kanal ?[d67]\b|\batv\b|\bntv\b|tgrt/i;
 const ARCHIVE_CHANNEL = /arşiv|arsiv|archive|nostalj|retro|\btrt\b|eski|tozlu|80'?ler|90'?lar|vhs|betama/i;
 
+const NOT_FOOTAGE = /lyric|sözleri|remaster|3d sound|official audio|plak|kaset|slayt|radyo|ses kaydı|en iyi|top ?\d+|nostalji/i;
+
 const fold = (s) => String(s || '').normalize('NFC').toLocaleLowerCase('tr').replace(/\s+/g, ' ').trim();
 
 /** Başlıkta bu yıl geçiyor mu? season: "1986-87 sezonu" 1987 sayılır */
@@ -147,6 +149,36 @@ class TimeMachineCatalog {
     markSeen(id) {
         this.data.seen = this.data.seen.filter(x => x !== id).concat(id).slice(-SEEN_MAX);
         this.save();
+    }
+
+    /** Yarışma için o yıldan birkaç video: listesi yoksa bir, gerekirse iki arama yapılır. Gösterilmemiş olanlar önde */
+    async pick(year) {
+        const picks = this.data.picks || (this.data.picks = {});
+        // Görüntüsü o yıldan olmayabilenler sorulmaz: şarkı yüklemeleri (sözlü video, tek resim), derlemeler
+        const askable = (v) => v.year === year && v.kind !== 'muzik' && !NOT_FOOTAGE.test(v.title);
+        const fresh = (h) => (h && this.now() - h.at < TTL_MS ? h.items.filter(askable) : []);
+        let items = fresh(this.data.years[year]);
+        if (items.length < 5) items = items.concat(fresh(picks[year]).filter(v => !items.some(x => x.id === v.id)));
+        if (!items.length || (items.length < 5 && !fresh(picks[year]).length)) {
+            const kinds = shuffle(['reklam', 'haber', 'arsiv', 'eglence', 'spor'], new Set(), this.random).slice(0, 2);
+            const seen = new Set(items.map(v => v.id));
+            let failed = null;
+            // İkinci arama yalnız ilki az video bulduysa
+            for (const k of kinds) {
+                let found = [];
+                try { found = await this.search(KIND.get(k).q(year)[0]); } catch (e) { failed = e; }
+                for (const v of found) {
+                    const kind = classify(v, year);
+                    const item = kind && { id: v.id, title: cleanTitle(v.title, year), channel: v.channel || '', duration: Math.round(v.duration), kind, year };
+                    if (item && !seen.has(v.id) && askable(item)) { seen.add(v.id); items = items.concat(item); }
+                }
+                if (items.length >= 3) break;
+            }
+            if (!items.length && failed) throw failed;
+            // Yarım kalan arama saklanmaz
+            if (!failed && items.length) { picks[year] = { at: this.now(), items }; this.save(); }
+        }
+        return shuffle(items, new Set(this.data.seen), this.random);
     }
 
     /** Bir yılın aramaları: her türün ilk araması önce (kanal beklemeden açılsın) */

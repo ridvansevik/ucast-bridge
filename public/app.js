@@ -4453,6 +4453,68 @@
     }
   };
 
+  // "Hangi yıl?" yarışması (src/YearGame.js): TV eski görüntü oynatır, telefonlar yılı tahmin eder
+  const YearGameUI = {
+    st: { active: false, players: [] }, busy: false, qrFor: '',
+    init() {
+      $('#yg-go').addEventListener('click', async () => {
+        if (await this.post('start', { count: Number($('#yg-count').value), tvIp: Settings.tvIp() || undefined })) {
+          toast('success', "Yarışma TV'de açıldı", { text: 'Herkes karekodu okutunca oyunu başlatın.' });
+          Health.check(true);
+        }
+      });
+      $('#yg-begin').addEventListener('click', () => this.post('begin'));
+      $('#yg-stop').addEventListener('click', async () => { if (await this.post('stop')) NowPlaying.set(null); });
+      this.render();
+    },
+    async post(what, body) {
+      if (this.busy) return false;
+      this.busy = what;
+      this.render();
+      try {
+        this.st = (await api(`/api/yeargame/${what}`, { method: 'POST', body, timeout: 60000, label: 'Hangi yıl? yarışması' })).yearGame;
+        return true;
+      } catch (err) {
+        toast('error', 'Yarışma çalıştırılamadı', { text: err.message, hint: err.hint });
+        return false;
+      } finally { this.busy = false; this.render(); }
+    },
+    async sync(st) {
+      if (!st || this.busy) return;
+      if (!st.active) { this.st = { ...st, players: [] }; return this.render(); }
+      try { this.st = (await api('/api/yeargame', { quiet: true })).yearGame; } catch (e) { /* eldeki durumla sürer */ }
+      this.render();
+    },
+    render() {
+      const { st } = this, on = !!st.active, lobby = on && st.phase === 'lobby';
+      $('#yg').classList.toggle('is-active', on);
+      $('#yg-state').textContent = this.busy === 'start' || st.starting ? 'Hazırlanıyor…' : !on ? '' : lobby ? 'Oyuncular bekleniyor'
+        : st.phase === 'final' ? 'Oyun bitti' : st.no ? `Soru ${st.no} / ${st.total}` : 'Başlıyor…';
+      $('#yg-help').hidden = on && st.players.length > 0;
+      $('#yg-players').hidden = !on || !st.players.length;
+      const scores = st.players.some(p => p.score > 0);
+      $('#yg-players').replaceChildren(...st.players.map(p => {
+        const li = document.createElement('li'), name = document.createElement('span');
+        name.textContent = p.name;
+        li.append(name);
+        if (scores) { const b = document.createElement('b'); b.textContent = String(p.score); li.append(b); }
+        return li;
+      }));
+      $('#yg-count').hidden = $('#yg-go').hidden = on;
+      $('#yg-begin').hidden = !lobby;
+      $('#yg-join').hidden = $('#yg-stop').hidden = !on;
+      for (const id of ['yg-go', 'yg-begin', 'yg-stop']) $(`#${id}`).disabled = !!this.busy;
+      if (lobby && !st.players.length) $('#yg-begin').disabled = true;
+      // Karekod yalnız yeni açılışta yüklenir
+      $('#yg-qr').hidden = !on;
+      if (on && st.joinUrl && this.qrFor !== st.joinUrl) {
+        this.qrFor = st.joinUrl;
+        $('#yg-join').href = st.joinUrl;
+        $('#yg-qr').src = `/api/yeargame/qr.svg?${Date.now()}`;
+      }
+    }
+  };
+
   // Çoklu ekran (src/MultiView.js): 2–4 canlı kanal aynı anda, ses dokunulan kanaldan
   const MultiUI = {
     st: { active: false, channels: [] }, picking: false, picked: [], busy: false, max: 4,
@@ -4906,6 +4968,7 @@
         AmbientUI.sync(this.last.ambient);
         TimeMachineUI.sync(this.last.timeMachine);
         MultiUI.sync(this.last.multiView);
+        YearGameUI.sync(this.last.yearGame);
         AmbientUI.quake(this.last.quake);
         // Kayıt durumu (başka cihazdan başlatılmış/bitmiş olabilir)
         const rec = this.last.recording || { active: false };
@@ -5472,6 +5535,7 @@
   AmbientUI.init();
   TimeMachineUI.init();
   MultiUI.init();
+  YearGameUI.init();
   // ── Canlı yayın takibi (X): yayın bitince aynı aramayla sıradaki canlı yayın ──
   const FollowUI = {
     data: null,

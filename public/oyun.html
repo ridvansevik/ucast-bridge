@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SunGate — Hangi yıl?</title>
+<style>
+  :root { --bg: #0f1115; --surface: #171a21; --border: #2a2f3a; --text: #eef0f4; --muted: #9aa0ae; --accent: #ff8a3d; --gold: #f2c84b; --ok: #7ee08a; --err: #ff7b7b; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 480px; margin: 0 auto; padding: 20px 16px 32px; display: flex; flex-direction: column; gap: 16px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  h1 { margin: 0; font-size: 1.2rem; }
+  header span { color: var(--muted); font-size: .95rem; }
+  section { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 18px 16px; }
+  h2 { margin: 0 0 8px; font-size: 1.1rem; }
+  p { margin: 0; color: var(--muted); }
+  button { min-height: 56px; border: 1px solid var(--border); border-radius: 12px; background: #1d212a; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; padding: 8px 14px; touch-action: manipulation; }
+  button.go { width: 100%; background: var(--accent); color: #1a0d03; border-color: transparent; margin-top: 14px; }
+  button:active { transform: scale(.98); }
+  button:disabled { opacity: .5; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  input[type="text"] { width: 100%; height: 52px; border-radius: 12px; border: 1px solid #3a4150; background: #1d212a; color: var(--text); font: inherit; font-size: 1.1rem; padding: 0 14px; margin-top: 8px; }
+  .bar { height: 8px; border-radius: 4px; background: #262b36; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 100%; background: var(--accent); transform-origin: left; transition: transform 1s linear; }
+  .big { font-size: 5.2rem; line-height: 1.1; font-weight: 800; text-align: center; font-variant-numeric: tabular-nums; margin: 14px 0 4px; }
+  .big.idle { color: var(--muted); }
+  input[type="range"] { width: 100%; height: 44px; accent-color: var(--accent); margin: 8px 0; }
+  .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .saved { text-align: center; min-height: 1.5em; margin-top: 12px; }
+  .res { text-align: center; }
+  .res .big { color: var(--gold); }
+  .res b { display: block; font-size: 1.6rem; margin-top: 10px; }
+  .res b.full { color: var(--ok); }
+  ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  li { display: flex; gap: 10px; padding: 8px 12px; border-radius: 10px; background: #1d212a; }
+  li.me { outline: 1px solid var(--accent); }
+  li span:first-child { width: 1.6em; color: var(--muted); }
+  li span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  li b { color: var(--gold); font-variant-numeric: tabular-nums; }
+  .msg { min-height: 1.5em; font-size: .92rem; }
+  .msg.err { color: var(--err); }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Hangi yıl?</h1><span id="no"></span></header>
+
+  <section id="s-join" hidden>
+    <h2>Yarışmaya katıl</h2>
+    <p>TV'de eski bir görüntü çıkacak; hangi yıldan olduğunu en yakın bilen kazanır.</p>
+    <form id="join">
+      <input type="text" id="name" maxlength="14" placeholder="Adın" aria-label="Adın" autocomplete="off" required>
+      <button class="go" type="submit">Katıl</button>
+    </form>
+  </section>
+
+  <section id="s-lobby" hidden>
+    <h2>Katıldın!</h2>
+    <p>Herkes karekodu okutunca oyunu başlatın.</p>
+    <button class="go" type="button" id="start">Oyunu başlat</button>
+  </section>
+
+  <section id="s-soon" hidden>
+    <h2>Hazır ol</h2>
+    <p>İlk görüntü birazdan TV'de.</p>
+  </section>
+
+  <section id="s-guess" hidden>
+    <div class="bar"><i id="bar"></i></div>
+    <div class="big" id="year">1990</div>
+    <input type="range" id="range" min="1968" max="2015" step="1" value="1990" aria-label="Yıl">
+    <div class="steps">
+      <button type="button" data-step="-5">−5</button>
+      <button type="button" data-step="-1">−1</button>
+      <button type="button" data-step="1">+1</button>
+      <button type="button" data-step="5">+5</button>
+    </div>
+    <p class="saved" id="saved" role="status"></p>
+  </section>
+
+  <section id="s-result" class="res" hidden>
+    <p>Doğru yıl</p>
+    <div class="big" id="answer"></div>
+    <p id="title"></p>
+    <b id="gained"></b>
+    <p id="mine"></p>
+  </section>
+
+  <section id="s-final" class="res" hidden>
+    <p>Kazanan</p>
+    <b id="winner"></b>
+  </section>
+
+  <section id="s-list" hidden>
+    <h2 id="list-title">Katılanlar</h2>
+    <ol id="list"></ol>
+  </section>
+  <p class="msg" id="msg" role="status"></p>
+</main>
+<script src="i18n/en.js"></script>
+<script src="i18n/i18n.js"></script>
+<script src="oyun.js"></script>
+</body>
+</html>
