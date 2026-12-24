@@ -63,7 +63,7 @@ test('altyazı boyutu ve resim altyazı bindirme FFmpeg komutuna doğru giriyor'
     assert.match(TranscodeEngine.subtitleStyle('large'), /FontSize=20/);
     const args = new TranscodeEngine()._buildArgs({ video: 'C:/film.mkv', encoder: 'libx264', normalizeAudio: false, imageSubIndex: 1 });
     assert.equal(args.includes('-vf'), false);
-    assert.match(args[args.indexOf('-filter_complex') + 1], /^\[0:v:0\]bwdif=[^;]+\[dv\];\[dv\]\[0:s:1\]overlay=eof_action=pass,scale=.*\[vout\]$/);
+    assert.match(args[args.indexOf('-filter_complex') + 1], /^\[0:v:0\]bwdif=[^;]+\[dv\];\[dv\]\[0:s:1\]overlay=eof_action=pass,cas=[^;]+,scale=.*\[vout\]$/);
     assert.equal(args[args.indexOf('[vout]') - 1], '-map');
 });
 

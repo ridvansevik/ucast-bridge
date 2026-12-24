@@ -1459,6 +1459,11 @@
             <span><span class="field__label">Ses seviyesini dengele</span><small>Kanallar arasındaki kısık/yüksek ses farkını azaltır. Sadece FFmpeg ile dönüştürülen yayınlarda çalışır.</small></span>
           </label>
           <label class="toggle">
+            <input type="checkbox" id="picture-enhance">
+            <span class="toggle__track"></span>
+            <span><span class="field__label">Görüntüyü netleştir</span><small>Düşük kaliteli kanallar, eski videolar ve küçük dosyalar bilgisayarda büyütülüp keskinleştirilir, HD görüntü de biraz netleşir. Dönüştürülmeden giden videolara dokunmaz. Görüntü fazla sert ya da kumlu gelirse kapat; sonraki videoda geçerli olur.</small></span>
+          </label>
+          <label class="toggle">
             <input type="checkbox" id="live-fruc">
             <span class="toggle__track"></span>
             <span><span class="field__label">Maçlarda ara kare ekle</span><small>Maç yayınlarına ekran kartıyla ara kare eklenir (25/30 → 50/60 kare); top ve kamera daha akıcı görünür. Maç sesinden tanınır: seyirci ve spiker sesi duyulunca birkaç dakika içinde açılır, haber, dizi ya da uzun reklam arasında kapanır (açılıp kapanırken yayın bir an takılır). TV'nin 50 kareyi açtığı cihaz testiyle, NVIDIA ekran kartı ve FFmpeg 9.1 gerekir (Durum bölümünde görünür). 720p'de çalışır.</small></span>

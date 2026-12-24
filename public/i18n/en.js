@@ -1995,6 +1995,8 @@
   "YAMNet zaman aşımı": "YAMNet timed out",
   "YAMNet hatası": "YAMNet error",
   "Konuşma algılama zamanında bitmedi.": "Speech detection did not finish in time.",
+  "Görüntüyü netleştir": "Sharpen the picture",
+  "Düşük kaliteli kanallar, eski videolar ve küçük dosyalar bilgisayarda büyütülüp keskinleştirilir, HD görüntü de biraz netleşir. Dönüştürülmeden giden videolara dokunmaz. Görüntü fazla sert ya da kumlu gelirse kapat; sonraki videoda geçerli olur.": "Low-quality channels, old videos and small files are enlarged and sharpened on the computer; HD video gets a little clearer too. Videos sent without conversion are not touched. Turn it off if the picture looks too harsh or grainy; it applies from the next video.",
   "Maçlarda ara kare ekle": "Add in-between frames to matches",
   "Maç yayınlarına ekran kartıyla ara kare eklenir (25/30 → 50/60 kare); top ve kamera daha akıcı görünür. Maç sesinden tanınır: seyirci ve spiker sesi duyulunca birkaç dakika içinde açılır, haber, dizi ya da uzun reklam arasında kapanır (açılıp kapanırken yayın bir an takılır). TV'nin 50 kareyi açtığı cihaz testiyle, NVIDIA ekran kartı ve FFmpeg 9.1 gerekir (Durum bölümünde görünür). 720p'de çalışır.": "The graphics card adds in-between frames to match streams (25/30 → 50/60 fps), so the ball and camera move more smoothly. Matches are recognised by their sound: it turns on within a few minutes once crowd and commentary are heard, and off during news, series or a long ad break (the picture pauses for a moment when it switches). Needs a device test showing the TV plays 50 fps, an NVIDIA graphics card and FFmpeg 9.1 (shown under Status). Works at 720p.",
   "Maçlarda ara kare": "In-between frames for matches",

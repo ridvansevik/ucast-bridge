@@ -4772,6 +4772,7 @@
       $('#use-ffmpeg').checked = this.useFfmpeg();
       $('#normalize-audio').checked = !!this.data.normalizeAudio;
       $('#live-fruc').checked = this.data.liveFruc !== false;
+      $('#picture-enhance').checked = this.data.pictureEnhance !== false;
       $('#auto-next-episode').checked = !!this.data.autoNextEpisode;
       $('#auto-update-ytdlp').checked = this.data.autoUpdateYtdlp !== false;
       $('#record-max-gb').value = this.data.recordMaxGb ? String(this.data.recordMaxGb) : '';
@@ -4903,6 +4904,7 @@
         useFfmpeg: $('#use-ffmpeg').checked,
         normalizeAudio: $('#normalize-audio').checked,
         liveFruc: $('#live-fruc').checked,
+        pictureEnhance: $('#picture-enhance').checked,
         autoNextEpisode: $('#auto-next-episode').checked,
         autoUpdateYtdlp: $('#auto-update-ytdlp').checked,
         recordMaxGb: $('#record-max-gb').value.trim() === '' ? 0 : Number($('#record-max-gb').value),

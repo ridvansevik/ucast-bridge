@@ -82,15 +82,15 @@ test('ekran kartıyla çözme: FFmpeg girdisi ve filtre zinciri', (t) => {
     assert.deepStrictEqual(a.slice(i - 4, i), ['-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda']);
     const vf = a[a.indexOf('-vf') + 1];
     // Kartta hedefin 1,5 katına (1620) iner, son küçültme işlemcide; HDR tablosu için 10 bit kalır
-    assert.match(vf, /^scale_cuda=-2:1620:format=p010le:interp_algo=lanczos,hwdownload,format=p010le,scale=-2:1080,bwdif=/);
+    assert.match(vf, /^scale_cuda=-2:1620:format=p010le:interp_algo=lanczos,hwdownload,format=p010le,scale=-2:1080:flags=lanczos,bwdif=/);
     assert.match(vf, /lut3d=/);
     const sdr = e._buildArgs(file(hevc4k, { height: 720 }));
-    assert.match(sdr[sdr.indexOf('-vf') + 1], /^scale_cuda=-2:1080:.*,scale=-2:720,format=yuv420p,bwdif=/);
+    assert.match(sdr[sdr.indexOf('-vf') + 1], /^scale_cuda=-2:1080:.*,scale=-2:720:flags=lanczos,format=yuv420p,bwdif=/);
 
     TranscodeEngine._gpuDecode = false;
     const cpu = e._buildArgs(file(hevc4k));
     assert.ok(!cpu.includes('-hwaccel'));
-    assert.match(cpu[cpu.indexOf('-vf') + 1], /^bwdif=.*scale=-2:min\(1080\\,ih\)/);
+    assert.match(cpu[cpu.indexOf('-vf') + 1], /^bwdif=.*scale=-2:min\(1080\\,max\(ih/);
 });
 
 const hasFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0;

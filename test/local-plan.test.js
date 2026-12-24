@@ -39,7 +39,8 @@ test('FFmpeg komutu: kopyalamada görüntü kodlanmıyor; dosya dönüştürmede
     const tr = e._buildArgs({ ...base, sourceFps: 23.976 });
     assert.equal(tr.includes('-r'), false);             // 24 kare film 30'a zorlanmıyor
     assert.equal(tr.includes('zerolatency'), false);    // dosyada kaliteyi bozan canlı ayarı yok
-    assert.match(tr[tr.indexOf('-vf') + 1], /scale=-2:min\(\d+\\,ih\)$/); // küçük video büyütülmüyor
+    const kapali = e._buildArgs({ ...base, sourceFps: 23.976, enhance: false });
+    assert.match(kapali[kapali.indexOf('-vf') + 1], /scale=-2:min\(\d+\\,ih\)$/); // netleştirme kapalı: küçük video büyütülmüyor
     assert.match(tr[tr.indexOf('-vf') + 1], /^bwdif=.*deint=interlaced,/);   // geçmeli kaynak düzeltiliyor
     const fast = e._buildArgs({ ...base, sourceFps: 59.94 });
     assert.match(fast[fast.indexOf('-vf') + 1], /,fps=29\.97,/);          // 60 kare ikiye bölünüyor

@@ -178,7 +178,7 @@ test('ara kare otomatik: maç değilken kareler tekrarlanır (TV\'ye giden hız 
         const base = { video: 'https://iptv/k/1.ts', isLive: true, encoder: 'libx264', height: 720, smoothLive: true, interlaced: false, sourceFps: 25, frucAuto: true };
         const vf = (a) => a[a.indexOf('-vf') + 1];
         const off = e._buildArgs({ ...base, fruc: false });
-        assert.match(vf(off), /scale=-2:720,fps=50/);
+        assert.match(vf(off), /scale=-2:720:flags=lanczos,cas=0\.2:planes=1,fps=50/);
         assert.ok(!vf(off).includes('fruc_vulkan'));
         assert.equal(TranscodeEngine.binFor(off), 'ffmpeg');
         const on = e._buildArgs({ ...base, fruc: true });

@@ -301,7 +301,7 @@ test('motor: sabit kare boyutu filtresi; kaynak sadece aynı boyuttaki canlı ba
     const TE = require('../src/TranscodeEngine');
     const args = new TE()._buildArgs({ video: 'https://pscp/live.m3u8', isLive: true, fixedFrame: { w: 1280, h: 720, fps: 30 }, encoder: 'cpu', sourceFps: 60 });
     const vf = args[args.indexOf('-vf') + 1];
-    assert.match(vf, /fps=30,scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:\(ow-iw\)\/2:\(oh-ih\)\/2,setsar=1$/);
+    assert.match(vf, /fps=30,cas=0\.4:[^,]+,684\)[^,]+,1216\),scale=1280:720:force_original_aspect_ratio=decrease:flags=lanczos,cas=0\.2:planes=1,pad=1280:720:\(ow-iw\)\/2:\(oh-ih\)\/2,setsar=1$/);
     assert.ok(!args.includes('-fpsmax'));
     assert.ok(args.includes('-seg_max_retry') && args.includes('-reconnect_on_network_error'), 'canlı yayın dayanıklı bağlanır');
 

@@ -160,7 +160,8 @@ test('gerçek FFmpeg: şeritler bulunur, çıkan görüntüde şerit kalmaz (ekr
     };
     const noBars = (r) => assert.ok(r.bars.every(n => n <= 4), JSON.stringify(r));
     const auto = run('auto'), fill = run('fill');
-    assert.deepStrictEqual(auto.size, [960, 408]); noBars(auto);
+    assert.deepStrictEqual(auto.size, [1280, 544]); // kırpılan küçük görüntü 720p ekranı dolduracak kadar büyür
+    noBars(auto);
     assert.ok(Math.abs(fill.size[0] / fill.size[1] - 16 / 9) < 0.02, String(fill.size)); noBars(fill);
     if (!(await TranscodeEngine._testGpuDecode())) return;
     TranscodeEngine._gpuDecode = true;

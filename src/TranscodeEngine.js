@@ -337,6 +337,26 @@ class TranscodeEngine {
         });
     }
 
+    /** Küçük dosya en çok bu yüksekliğe büyütülür (seçilen kalite daha düşükse ona) */
+    static ENHANCE_HEIGHT = 720;
+
+    /**
+     * Netleştirme: Lanczos ölçekleme + AMD'nin uyarlamalı keskinleştirmesi (CAS). CAS kenarı zaten sert olan yeri az,
+     * yumuşak yeri çok keskinleştirir; hale ve kum yapmaz. Yalnız parlaklığa uygulanır.
+     *  - Kaynak hedeften küçükse önce kendi boyunda keskinleştirilir (büyütünce geri gelmeyen kenarlar). Kaynağın boyu
+     *    internet videosunda ve canlı yayında bilinmez; buna FFmpeg karar verir (enable ifadesindeki h = gelen kare).
+     *  - Sonra her boyda hafifçe keskinleştirilir (küçültmenin yumuşattığı ayrıntı).
+     * 5 TRT kanalından alınan görüntüde, kodlama dahil VMAF (parantezde keskinlikle kandırılamayan NEG), 720p 2 Mbps:
+     * 360p 76 → 84 (74 → 79), 480p 86 → 92 (84 → 87), 1080p 90 → 94 (88 → 90); 720p kaynakta NEG değişmez.
+     * @returns {{ pre: string, flags: string, post: string }} ölçeklemeden önceki, ölçekleme içindeki ve sonraki parça
+     */
+    static enhanceParts(on, height) {
+        if (!on) return { pre: '', flags: '', post: '' };
+        const lim = (n) => Math.round(n * 0.95);
+        // Genişliğe de bakılır: 1280×534 sinema filmi alçaktır ama küçük değildir
+        return { pre: `cas=0.4:planes=1:enable=lt(h\\,${lim(height)})*lt(w\\,${lim(height * 16 / 9)}),`, flags: ':flags=lanczos', post: ',cas=0.2:planes=1' };
+    }
+
     /** Ekran kartı 4K kareyi hedefin bu kadar katına indirir, son adımı işlemcinin süzgeçli küçültmesi yapar */
     static GPU_PRESCALE = 1.5;
 
@@ -714,8 +734,8 @@ class TranscodeEngine {
 
         // ── Video Filtreleri ──
         const height = data.height || this.height;
-        // Yerel dosyada küçük videoyu büyütme (480p film 720p'ye şişirilip bant genişliği harcanmasın;
-        // TV zaten kendisi büyütür). Virgül filtre ayıracı olduğu için kaçışlı yazılır.
+        // Yerel dosyada küçük videoyu büyütme (1080p seçiliyken 720p film şişirilip bant genişliği
+        // harcanmasın); 720p'den küçüğü netleştirme açıkken 720p'ye kadar büyütülür. Virgül filtre ayıracı olduğu için kaçışlı yazılır.
         // Geçmeli (interlaced) görüntü: uydu/IPTV yayınları çoğu zaman 1080i/576i'dir. Geçmeli kare
         // olduğu gibi küçültülünce hareketli sahnelerde "tarak" çizgileri oluşur. bwdif sadece
         // geçmeli işaretli kareleri işler (deint=1); progresif videoya dokunmaz, ek yükü yoktur.
@@ -735,24 +755,36 @@ class TranscodeEngine {
         // Böylece aynı TV bağlantısında yayın değişince kutunun kod çözücüsü boyut / hız değişimi görmez.
         const ff = data.fixedFrame && !data.videoCopy && Number(data.fixedFrame.w) > 0 && Number(data.fixedFrame.h) > 0 ? data.fixedFrame : null;
         const fpsFilter = ff ? `,fps=${Number(ff.fps) || 30}` : srcFps > (smooth ? 61 : 31) ? `,fps=${Math.round((srcFps / 2) * 1000) / 1000}` : '';
+        // Netleştirme (ayarlardan kapatılabilir). Açıkken küçük dosya da burada büyütülür: TV'nin kendi büyütmesi daha bulanık
+        const enhance = !data.slate && (data.enhance !== undefined ? !!data.enhance : ConfigManager.get('pictureEnhance') !== false);
+        const upTo = Math.min(Number(height) || 720, TranscodeEngine.ENHANCE_HEIGHT);
+        const en = TranscodeEngine.enhanceParts(enhance, ff ? ff.h : data.isFile ? upTo : height);
+        // Geniş film (2,39:1) genişliği 16:9 ekranı aşmayacak kadar büyür (dar = görüntünün en-boy oranı)
+        const fileHeight = enhance ? `min(${height}\\,max(ih\\,2*trunc(${upTo}*min(1\\,16/9/dar)/2+0.01)))` : `min(${height}\\,ih)`;
         let vfFilter = ff
-            ? `${deint}${fpsFilter},scale=${ff.w}:${ff.h}:force_original_aspect_ratio=decrease,pad=${ff.w}:${ff.h}:(ow-iw)/2:(oh-ih)/2,setsar=1`
-            : `${deint}${fpsFilter},` + (data.isFile ? `scale=-2:min(${height}\\,ih)` : `scale=-2:${height}`);
+            ? `${deint}${fpsFilter},${en.pre}scale=${ff.w}:${ff.h}:force_original_aspect_ratio=decrease${en.flags}${en.post},pad=${ff.w}:${ff.h}:(ow-iw)/2:(oh-ih)/2,setsar=1`
+            : `${deint}${fpsFilter},${en.pre}scale=-2:${data.isFile ? fileHeight : height}${en.flags}${en.post}`;
         // Ekran kartındaki kare önce işlemciye iner. 4K: ekran kartında hedefin 1,5 katına küçültülüp işlemciye alınır, son adım süzgeçli küçültmedir. Geçmeli
         // düzeltme en sonda (4K geçmeli olmaz): küçük karede daha ucuz. HDR'de renk tablosu 10 bit ister, 8 bite inilmez.
         const pre = (n) => Math.round(n * TranscodeEngine.GPU_PRESCALE / 2) * 2;
         const down = gpu && `hwdownload,format=${gpu.fmt}`;
         const to8 = data.hdr ? '' : ',format=yuv420p';
         if (gpu && !gpu.pre) vfFilter = `${down},${vfFilter}`;
-        else if (gpu) vfFilter = `scale_cuda=-2:${pre(height)}:format=${gpu.fmt}:interp_algo=lanczos,${down},scale=-2:${height}${to8},${deint}${fpsFilter}`;
+        else if (gpu) vfFilter = `scale_cuda=-2:${pre(height)}:format=${gpu.fmt}:interp_algo=lanczos,${down},scale=-2:${height}${en.flags}${to8},${deint}${fpsFilter}${en.post}`;
         // Siyah şeritler kırpılır, kalan görüntü ekrana sığdırılır (src/BlackBars.js). Altyazı bundan sonra yazılır:
         // kesilen şeritte kalmaz. Ekran kartı, kırpılınca hedefin 1,5 katına denk gelecek kadar küçültür.
         if (data.crop && !ff) {
-            const fit = BlackBars.fitSize(data.crop, height, !data.isFile);
-            const cut = `${BlackBars.cropFilter(data.crop)},scale=${fit.w}:${fit.h},setsar=1`;
+            let fit = BlackBars.fitSize(data.crop, height, !data.isFile);
+            if (enhance && data.isFile) {
+                const big = BlackBars.fitSize(data.crop, upTo, true);
+                if (big.h > fit.h) fit = big;
+            }
+            // (Kırpılmış kare gerçekten büyüyorsa önceden de keskinleştirilir)
+            const cen = TranscodeEngine.enhanceParts(enhance, fit.h);
+            const cut = `${BlackBars.cropFilter(data.crop)},${gpu && gpu.pre ? '' : cen.pre}scale=${fit.w}:${fit.h}${cen.flags},setsar=1`;
             vfFilter = gpu && gpu.pre
-                ? `scale_cuda=${pre(fit.w / data.crop.box[2])}:${pre(fit.h / data.crop.box[3])}:format=${gpu.fmt}:interp_algo=lanczos,${down},${cut}${to8},${deint}${fpsFilter}`
-                : `${gpu ? `${down},` : ''}${deint}${fpsFilter},${cut}`;
+                ? `scale_cuda=${pre(fit.w / data.crop.box[2])}:${pre(fit.h / data.crop.box[3])}:format=${gpu.fmt}:interp_algo=lanczos,${down},${cut}${to8},${deint}${fpsFilter}${cen.post}`
+                : `${gpu ? `${down},` : ''}${deint}${fpsFilter},${cut}${cen.post}`;
         }
         // Maç: 25/30 karelik progresif yayına ekran kartıyla ara kare eklenir (küçültmeden sonra: daha az piksel)
         const frucFps = TranscodeEngine.frucFor(data, { smooth, ff, gpu });

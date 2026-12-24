@@ -25,7 +25,7 @@ test('25 karelik progresif maç: ara kare filtresi eklenir, NVIDIA Vulkan aygıt
     withFruc(true, 'C:/v/ffmpeg.exe', () => {
         const e = new TranscodeEngine();
         const a = e._buildArgs({ ...base, fruc: true });
-        assert.match(vf(a), /scale=-2:720,format=nv12,hwupload,fruc_vulkan=fps=50:perf=medium,hwdownload,format=nv12/);
+        assert.match(vf(a), /scale=-2:720:flags=lanczos,cas=0\.2:planes=1,format=nv12,hwupload,fruc_vulkan=fps=50:perf=medium,hwdownload,format=nv12/);
         const i = a.indexOf('-init_hw_device');
         assert.ok(i >= 0 && i < a.indexOf('-i'));
         assert.equal(a[i + 1], 'vulkan=fruc:NVIDIA');
