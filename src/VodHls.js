@@ -23,6 +23,7 @@ const { DENIED_RE } = require('./StreamCheck');
 const SEGMENT_SEC = 6;
 const LOOKAHEAD = 4;          // çalışan FFmpeg'in bu kadar parça ilerisi istenirse beklenir, yeniden başlatılmaz
 const KEEP_BEHIND = 60;       // izlenen yerin 6 dakika gerisindeki parçalar silinir (disk dolmasın)
+const LEFT_KEEP_MS = 600000;   // sarılıp ayrılan yerin çevresi bu kadar süre silinmez (geri dönünce hazır olsun)
 const WAIT_MS = 60000;
 const POLL_MS = 40;            // beklenen parça hazır mı diye bakma aralığı (liste küçük bir metin dosyası)
 const SEEK_GAP_MS = 400;     // art arda sarmada kodlayıcı en sık bu aralıkla yeniden başlatılır (son istenen yer kazanır)
@@ -31,6 +32,10 @@ const IDLE_MS = 180000;       // 3 dk parça istenmezse kodlayıcı durdurulur
 // donmuş kareyle dolduruyor: film ileri sıçrıyor. Bu satır görülünce kodlayıcı durdurulur, beklenip o noktadan
 // yeniden başlatılır. Aynı yerde en fazla 3 deneme (artan bekleme); sonra atlanır.
 const SKIP_RE = /failed too many times, skipping/i;
+// İnternet koptu. Kesinti ~20 sn'yi geçince FFmpeg "bitti" diyerek (kod 0) kapanabiliyor; film yarıda bitmiş sayılmamalı.
+// Bağlantı gelene kadar aynı yerden bu aralıkla yeniden denenir (TV'nin isteği o sırada bekletilir).
+const NET_RE = /Connection to \S+ failed|Connection (?:refused|reset|timed out)|Failed to resolve hostname|(?:Network|Host) is unreachable|No route to host|Error number -(?:138|10051|10060|10065|11001)\b|error=I\/O error/i;
+const NET_RETRY_MS = 3000;
 const REPAIR_WAIT_MS = [6000, 12000, 20000];
 // Adres geçersiz olunca (403) yenisi alınır; sürekli reddeden sitede sonsuza dek denenmesin
 const REFRESH_MAX = 3, REFRESH_WINDOW_MS = 600000;
@@ -121,6 +126,10 @@ class VodSession {
         this._resume = null;
         this._pending = null;         // art arda sarma: birazdan başlatılacak { i, timer }
         this._movedAt = 0;
+        this._prevReq = -1;           // TV'nin bir önceki isteği (sırayla mı izliyor)
+        this._left = [];              // sarmadan önce izlenen yerler: { i, at } (en çok 3)
+        this._netLogged = false;
+        this.netRetryMs = o.netRetryMs || NET_RETRY_MS;
         this._refreshing = false;     // yeni adres alınıyor: kodlayıcı başlatılmaz
         this._refreshAt = [];
         // Film sonu özeti için sayaçlar
@@ -169,8 +178,14 @@ class VodSession {
             const i = Number(m[1]);
             // Atlama yakalandıktan sonra bu kodlayıcının ürettiği parçalar boşluk içerebilir: kullanılmaz
             if (run.cutFrom !== undefined && i >= run.cutFrom) continue;
+            // İnternet kopunca son parça yarım kalır: TV'ye eksik verilmez, bağlantı gelince baştan hazırlanır
+            if (run.net && this._short(i, line)) continue;
             if (!this.done.has(i)) this.done.set(i, path.join(this.dir, line.split(',')[0]));
             if (i + 1 > run.next) run.next = i + 1;
+            if (this._netLogged && !run.net) {
+                this._netLogged = false;
+                Logger.success('VOD', `🌐 İnternet geri geldi; film ${fmt(this.starts[run.start])} noktasından sürüyor.`);
+            }
         }
         // Yeniden deneme o noktayı atlamadan geçtiyse
         if (run.repairOf !== undefined && !run.repairCounted && (run.next > run.repairOf + 3 || run.next >= this.count)) {
@@ -178,6 +193,29 @@ class VodSession {
             this.stats.repaired++;
             Logger.success('VOD', `✅ ${fmt(this.starts[run.repairOf])} civarındaki parça bu sefer alındı; film atlamadan sürüyor.`);
         }
+    }
+
+    /** Listedeki satırda (dosya,başlangıç,bitiş) parça olması gerekenden belirgin kısa mı (filmin son parçası hariç) */
+    _short(i, line) {
+        if (i + 1 >= this.count) return false;
+        const [, a, b] = line.split(',').map(Number), want = this.starts[i + 1] - this.starts[i];
+        return Number.isFinite(b - a) && b - a < want - 1;
+    }
+
+    /** Son kodlayıcı internet koptuğu için mi, filmi bitirmeden kapandı */
+    _netLost() {
+        const r = this.run;
+        return !!r && r.exited && !!r.net && r.cutFrom === undefined && r.next < this.count && this.stats.served.size > 0;
+    }
+
+    /** İnternet kopukken aralıklı yeniden deneme */
+    _netRetry(i) {
+        if (!this._netLogged) {
+            this._netLogged = true;
+            this.stats.netCuts = (this.stats.netCuts || 0) + 1;
+            Logger.warn('VOD', `🌐 İnternet bağlantısı koptu; film ${fmt(this.starts[i])} noktasında bekliyor, bağlantı gelince oradan sürecek.`);
+        }
+        if (Date.now() - this._movedAt >= this.netRetryMs) this._startRun(i, { quiet: true });
     }
 
     /** Bu parçanın yakınında (±3) daha önce kaç kez yeniden denendi */
@@ -352,6 +390,7 @@ class VodSession {
             const text = tail + c;
             tail = text.slice(-200);
             if (run.auto && TE.GPU_FAIL_RE.test(text)) run.gpuFailed = true;
+            if (!run.net && !this.data.isFile && NET_RE.test(text)) run.net = true;
             if (DENIED_RE.test(text)) { tail = ''; this._onDenied(run); return; }
             if (SKIP_RE.test(text)) { tail = ''; this._onSkip(run); }
         });
@@ -360,6 +399,7 @@ class VodSession {
             run.code = code;
             this._scan(run);
             run.exited = true;
+            if (this._netLost() && this.run === run) return; // _netRetry anlatır ve sürdürür
             if (code !== 0 && code !== 255 && code !== null && this.run === run) {
                 this.stats.crashes++;
                 // Ekran kartıyla çözme hiç parça çıkaramadıysa bu filmde bir daha denenmez: yeniden başlatma işlemciyle olur
@@ -377,14 +417,22 @@ class VodSession {
     /** TV sırayla değil de uzak bir parça istediyse kumandadan sarmıştır */
     _noteRequest(i) {
         const last = this.lastReq;
+        this._prevReq = last;
         // Sıradaki parça (veya aynı parçanın yeniden denenmesi) normal; uzak bir parça = sarma
-        if (last !== -1 && (i < last - 1 || i > last + 3)) { this.stats.seeks++; this.onSeek(this.starts[i]); }
+        if (last !== -1 && (i < last - 1 || i > last + 3)) {
+            this.stats.seeks++;
+            this._left = [{ i: last, at: Date.now() }, ...this._left].slice(0, 3);
+            this.onSeek(this.starts[i]);
+        }
         if (last === -1 || i > last || i < last - 1) this.lastReq = i;
     }
 
     _prune(current) {
+        const now = Date.now();
+        this._left = this._left.filter(v => now - v.at < LEFT_KEEP_MS);
+        const wanted = (i) => this._left.some(v => i >= v.i - 10 && i <= v.i + KEEP_BEHIND);
         for (const [i, file] of this.done) {
-            if (i < current - KEEP_BEHIND) {
+            if (i < current - KEEP_BEHIND && !wanted(i)) {
                 try { fs.unlinkSync(file); } catch (e) { }
                 this.done.delete(i);
             }
@@ -426,6 +474,7 @@ class VodSession {
                 if (gen !== this.reqGen) return null;
                 // Bekleme sürüyor ya da bitip yeniden deneme başlamak üzere: o başlatır
                 if (this._held(i) || this._resume || this._refreshing) continue;
+                if (this._netLost()) { this._netRetry(i); continue; }
                 const r = this.run;
                 // Atlama yüzünden durdurulan kodlayıcı çökmüş sayılmaz
                 if (r && r.exited && r.code !== 0 && restarted && r.cutFrom === undefined) return null; // aynı yerde ikinci kez çöktü
@@ -455,12 +504,20 @@ class VodSession {
         return !this.closed && !!(await this.segment(i));
     }
 
-    /** Hazır parça veriliyorsa ama kodlayıcı durmuşsa (ör. sarıp geri dönülünce) önden üretmeyi sürdür */
+    /**
+     * Hazır parça veriliyorsa ama ilerisi üretilmiyorsa (sarıp geri dönülünce, internet kopunca) eksik yere TV gelmeden
+     * başlanır; yoksa hazır parçalar bitince TV kodlayıcının açılmasını bekler, görüntü takılır.
+     */
     _ensureAhead(i) {
-        const want = i + 1;
-        if (want >= this.count || this.done.has(want) || this._inWindow(want) || this._held(want) || this._refreshing) return;
-        if (this._pending || (this.run && !this.run.exited)) return; // başka bölgeyi üretiyor; o parça istenince gelinir
-        this._startRun(want);
+        let want = i + 1;
+        while (want < this.count && want <= i + LOOKAHEAD && this.done.has(want)) want++;
+        if (want >= this.count || want > i + LOOKAHEAD || this._inWindow(want) || this._held(want) || this._refreshing || this._pending || this._resume) return;
+        const r = this.run;
+        // Başka bölgeyi üretiyor: TV burada sırayla izliyorsa (tek bir eski istek değilse) buraya taşınır
+        if (r && !r.exited && this._prevReq !== i - 1) return;
+        if (this._netLost()) return this._netRetry(want);
+        if (r && r.exited && r.code === 0 && want >= r.next && r.start <= want) return; // kaynak burada bitti
+        this._startRun(want, { quiet: true });
     }
 
     /**
@@ -482,6 +539,7 @@ class VodSession {
         const aOff = Number(this.data.audioOffset);
         if (this.data.audio && aOff) lines.push(`📋 Ses ayrı listedeydi ve görüntüye göre ${Math.abs(aOff).toFixed(2)} sn kaydırıldı.`);
         if (this.data.hdr) lines.push('📋 HDR görüntü TV için SDR renklere çevrildi.');
+        if (st.netCuts) lines.push(`📋 İnternet ${st.netCuts} kez koptu; film kaldığı yerden sürdürüldü.`);
         if (st.crashes) lines.push(`📋 Film kodlayıcısı ${st.crashes} kez beklenmedik şekilde kapandı ve yeniden başlatıldı.`);
         if (!st.lost && !st.crashes && !(r && this.relayAt && r.failed > this.relayAt.failed)) lines.push('📋 Atlanan parça olmadı.');
         return lines;
@@ -517,4 +575,4 @@ function fmt(sec) {
     return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
 }
 
-module.exports = { VodSession, planSegments, buildPlaylist, segmentAt, SEGMENT_SEC };
+module.exports = { NET_RE, VodSession, planSegments, buildPlaylist, segmentAt, SEGMENT_SEC };

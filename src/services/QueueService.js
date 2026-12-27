@@ -18,6 +18,7 @@
  * panelden "Sıradakini aç" ile geçilir.
  */
 const fs = require('fs');
+const JsonFile = require('../JsonFile');
 const path = require('path');
 const crypto = require('crypto');
 const { AppError } = require('../core/AppError');
@@ -71,8 +72,8 @@ class QueueService {
     load() {
         if (!this.file) return;
         try {
-            if (!fs.existsSync(this.file)) return;
-            const data = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+            const data = JsonFile.read(this.file);
+            if (!data) return;
             this.items = (Array.isArray(data.items) ? data.items : [])
                 .filter(x => x && typeof x.videoUrl === 'string' && x.id)
                 .map(x => ({
@@ -90,9 +91,7 @@ class QueueService {
         this.version++;
         if (!this.file) return;
         try {
-            const tmp = this.file + '.tmp';
-            fs.writeFileSync(tmp, JSON.stringify({ version: this.version, items: this.items }, null, 2));
-            fs.renameSync(tmp, this.file);
+            JsonFile.write(this.file, { version: this.version, items: this.items }, 2);
         } catch (e) {
             this.logger.warn('QUEUE', `queue.json yazılamadı: ${e.message}`);
         }

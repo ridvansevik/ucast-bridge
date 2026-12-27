@@ -8,7 +8,7 @@
  * Çalıştırma işi dışarıdan verilen `runner` fonksiyonuna bırakılır (sunucu /api/cast'i kullanır).
  */
 
-const fs = require('fs');
+const JsonFile = require('./JsonFile');
 const crypto = require('crypto');
 const Logger = require('./Logger');
 
@@ -30,10 +30,8 @@ class Scheduler {
 
     load() {
         try {
-            if (fs.existsSync(this.file)) {
-                const data = JSON.parse(fs.readFileSync(this.file, 'utf8'));
-                this.items = Array.isArray(data) ? data.filter(s => s && s.id && s.time && s.url) : [];
-            }
+            const data = JsonFile.read(this.file);
+            this.items = Array.isArray(data) ? data.filter(s => s && s.id && s.time && s.url) : [];
         } catch (e) {
             Logger.warn('SCHEDULE', `schedules.json okunamadı, boş liste ile devam ediliyor: ${e.message}`);
             this.items = [];
@@ -43,9 +41,7 @@ class Scheduler {
     save() {
         try {
             // Önce geçici dosyaya yaz, sonra taşı: yazma yarıda kesilirse eski dosya bozulmasın
-            const tmp = this.file + '.tmp';
-            fs.writeFileSync(tmp, JSON.stringify(this.items, null, 2), 'utf8');
-            fs.renameSync(tmp, this.file);
+            JsonFile.write(this.file, this.items, 2);
         } catch (e) {
             Logger.error('SCHEDULE', `Programlar kaydedilemedi: ${e.message}`);
         }

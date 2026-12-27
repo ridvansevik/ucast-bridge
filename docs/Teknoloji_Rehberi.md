@@ -204,7 +204,8 @@ sunucu için bu yeterlidir; dosyalar elle açılıp okunabilir ve kopyalanarak y
 | `kayitlar/`, `uploads/`, `hls_output/` | Kayıtlar, telefondan gelenler, geçici film parçaları |
 
 Ayarlar, favoriler ve şifre gibi dosyalar önce `.tmp` olarak yazılıp sonra adı değiştirilir: elektrik yazma sırasında kesilirse eski dosya
-sağlam kalır. O an oynayan yayın yalnız bellektedir; filmin konumu ise 30 saniyede bir diske yazılır.
+sağlam kalır. Bir önceki hali `.bak` olarak durur; dosya yine de bozulursa açılışta oradan geri alınır
+([JsonFile.js](../src/JsonFile.js)). O an oynayan yayın yalnız bellektedir; filmin konumu ise 30 saniyede bir diske yazılır.
 
 ## 9. Bir şey bozulunca
 
@@ -213,6 +214,7 @@ ne oldu (`error`), ne yapmalı (`hint`), kod (`code`), teknik ayrıntı (`detail
 
 | Olay | Program ne yapar |
 |---|---|
+| Film sırasında internet kopar | Hazır parçalar oynar; bağlantı 3 saniyede bir denenir, gelince film aynı yerden sürer. TV'nin isteği en çok 60 saniye bekletilir |
 | Canlı yayın koptu ya da FFmpeg çöktü | TV bağlantısı açık kalır; giderek uzayan aralıklarla (en çok 5 sn) 30 kez yeniden bağlanır |
 | Filmde FFmpeg durdu | TV'nin istediği parçadan yeniden başlatılır |
 | YouTube adresi öldü (403) | yt-dlp'den yeni adres alınır |

@@ -10,6 +10,7 @@
  */
 
 const fs = require('fs');
+const JsonFile = require('./JsonFile');
 const os = require('os');
 const path = require('path');
 const Logger = require('./Logger');
@@ -86,8 +87,7 @@ class Recommender {
     loadWatched() {
         if (!this.watchFile) return;
         try {
-            if (!fs.existsSync(this.watchFile)) return;
-            for (const w of JSON.parse(fs.readFileSync(this.watchFile, 'utf8'))) if (w && w.key) this.watched.set(w.key, w);
+            for (const w of JsonFile.read(this.watchFile, Array.isArray) || []) if (w && w.key) this.watched.set(w.key, w);
         } catch (e) { Logger.warn('RECS', `watched.json okunamadı: ${e.message}`); }
     }
 
@@ -96,9 +96,7 @@ class Recommender {
         this._saveTimer = setTimeout(() => {
             this._saveTimer = null;
             try {
-                const tmp = this.watchFile + '.tmp';
-                fs.writeFileSync(tmp, JSON.stringify([...this.watched.values()], null, 1), 'utf8');
-                fs.renameSync(tmp, this.watchFile);
+                JsonFile.write(this.watchFile, [...this.watched.values()], 1);
             } catch (e) { Logger.warn('RECS', `watched.json yazılamadı: ${e.message}`); }
         }, 2000);
         if (this._saveTimer.unref) this._saveTimer.unref();

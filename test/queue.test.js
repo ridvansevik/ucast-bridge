@@ -157,7 +157,7 @@ test('dosyaya kaydedilir ve yeniden açılınca okunur', () => {
         assert.deepStrictEqual(again.items.map(x => x.title), ['Kalıcı']);
         assert.strictEqual(again.version, q.version);
         fs.writeFileSync(file, '{bozuk');
-        assert.strictEqual(setup({ file }).q.size(), 0);
+        assert.strictEqual(setup({ file }).q.size(), 1);     // bozuk dosya: yedekten döner
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

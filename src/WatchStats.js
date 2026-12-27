@@ -10,7 +10,7 @@
  * Tür: 'dizi' (bilgisayardaki dizi bölümü; anahtar dizinin adı), 'film', 'canli' (TV kanalı /
  * canlı yayın), 'web' (link, YouTube…).
  */
-const fs = require('fs');
+const JsonFile = require('./JsonFile');
 const path = require('path');
 const { parseName } = require('./Tmdb');
 
@@ -59,7 +59,7 @@ class WatchStats {
     _load() {
         if (!this.file) return;
         try {
-            const d = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+            const d = JsonFile.read(this.file);
             if (d && d.v === 1 && d.days && typeof d.days === 'object') {
                 this.data.days = d.days;
                 if (Array.isArray(d.hours) && d.hours.length === 24) this.data.hours = d.hours.map(n => Number(n) || 0);
@@ -79,9 +79,7 @@ class WatchStats {
     saveNow() {
         if (!this.file) return;
         try {
-            const tmp = this.file + '.tmp';
-            fs.writeFileSync(tmp, JSON.stringify(this.data), 'utf8');
-            fs.renameSync(tmp, this.file);
+            JsonFile.write(this.file, this.data);
         } catch (e) { /* disk dolu vb.: bir sonraki kayıtta tekrar denenir */ }
     }
 

@@ -10,7 +10,7 @@
  *
  * Hesap bilgileri xtream-account.json'da tutulur (git'e girmez); şifre panele geri gönderilmez.
  */
-const fs = require('fs');
+const JsonFile = require('./JsonFile');
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 const LIST_CACHE_MS = 10 * 60 * 1000;
@@ -250,17 +250,15 @@ class XtreamStore {
     constructor(file = require('./Paths').data('xtream-account.json')) { this.file = file; this.acc = null; this.load(); }
     load() {
         try {
-            const d = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+            const d = JsonFile.read(this.file);
             if (d && d.host && d.username && typeof d.password === 'string') this.acc = { host: d.host, username: d.username, password: d.password, liveFormat: d.liveFormat === 'm3u8' ? 'm3u8' : 'ts' };
         } catch (e) { this.acc = null; }
     }
     save(acc) {
         this.acc = acc;
-        const tmp = this.file + '.tmp';
-        fs.writeFileSync(tmp, JSON.stringify(acc), 'utf8');
-        fs.renameSync(tmp, this.file);
+        JsonFile.write(this.file, acc);
     }
-    clear() { this.acc = null; try { fs.unlinkSync(this.file); } catch (e) { /* zaten yok */ } }
+    clear() { this.acc = null; JsonFile.remove(this.file); /* hesap bilgisi yedekte de kalmasın */ }
     /** Panelde gösterilecek hali (şifresiz) */
     view() { return this.acc ? { host: this.acc.host, username: this.acc.username, liveFormat: this.acc.liveFormat } : null; }
 }

@@ -275,7 +275,8 @@ class TranscodeEngine {
             [-13]: 'erişim reddedildi',
             [-22]: 'geçersiz parametre veya desteklenmeyen biçim',
             [-110]: 'bağlantı zaman aşımı',
-            [-138]: 'TV bağlantıyı kapattı',
+            [-138]: 'bağlantı zaman aşımı',      // Windows'ta ETIMEDOUT
+            [-32]: 'TV bağlantıyı kapattı',
             [-1094995529]: 'veri bozuk veya biçim tanınmadı'
         };
         return known[signed] ? `${known[signed]}, kod ${signed}` : `kod ${signed}`;

@@ -5,7 +5,7 @@
  * sürüm numarası artar; arayüz bunu görüp diğer cihazdaki değişikliği çeker.
  */
 
-const fs = require('fs');
+const JsonFile = require('./JsonFile');
 const Logger = require('./Logger');
 
 const FILE = require('./Paths').data('favorites.json');
@@ -21,8 +21,8 @@ class FavoritesStore {
 
     load() {
         try {
-            if (!fs.existsSync(this.file)) return;
-            const data = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+            const data = JsonFile.read(this.file);
+            if (!data) return;
             this.items = FavoritesStore.validate(Array.isArray(data) ? data : data.items);
             this.version = Number(data.version) || 0;
         } catch (e) {
@@ -60,9 +60,7 @@ class FavoritesStore {
         this.version++;
         try {
             // Geçici dosyaya yazıp taşı: yazma yarıda kesilirse eski dosya bozulmasın
-            const tmp = this.file + '.tmp';
-            fs.writeFileSync(tmp, JSON.stringify({ version: this.version, items: this.items }, null, 2), 'utf8');
-            fs.renameSync(tmp, this.file);
+            JsonFile.write(this.file, { version: this.version, items: this.items }, 2);
         } catch (e) {
             Logger.error('FAVORITES', `Favoriler kaydedilemedi: ${e.message}`);
             throw e;

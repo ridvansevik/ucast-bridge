@@ -8,7 +8,7 @@
  * Anahtar: dosya yolu ya da video adresi (gönderilenle birebir aynı metin).
  */
 
-const fs = require('fs');
+const JsonFile = require('./JsonFile');
 const Logger = require('./Logger');
 
 const FILE = require('./Paths').data('resume.json');
@@ -26,8 +26,7 @@ class ResumeStore {
 
     load() {
         try {
-            if (!fs.existsSync(this.file)) return;
-            const data = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+            const data = JsonFile.read(this.file);
             for (const it of Array.isArray(data) ? data : []) {
                 if (it && typeof it.key === 'string' && Number(it.pos) > 0) {
                     this.items.set(it.key, { key: it.key, pos: Math.floor(it.pos), duration: Math.floor(Number(it.duration) || 0), title: String(it.title || '').slice(0, 200), updatedAt: Number(it.updatedAt) || 0 });
@@ -48,9 +47,7 @@ class ResumeStore {
     saveNow() {
         if (this._saveTimer) { clearTimeout(this._saveTimer); this._saveTimer = null; }
         try {
-            const tmp = this.file + '.tmp';
-            fs.writeFileSync(tmp, JSON.stringify([...this.items.values()], null, 1), 'utf8');
-            fs.renameSync(tmp, this.file);
+            JsonFile.write(this.file, [...this.items.values()], 1);
         } catch (e) {
             Logger.warn('RESUME', `Kaldığın yer kaydedilemedi: ${e.message}`);
         }

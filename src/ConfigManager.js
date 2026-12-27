@@ -1,4 +1,4 @@
-const fs = require('fs');
+const JsonFile = require('./JsonFile');
 const path = require('path');
 const Logger = require('./Logger');
 
@@ -68,10 +68,8 @@ class ConfigManager {
 
     static load() {
         try {
-            if (fs.existsSync(this.CONFIG_PATH)) {
-                const data = fs.readFileSync(this.CONFIG_PATH, 'utf-8');
-                const parsed = JSON.parse(data);
-                if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('config.json bir nesne değil');
+            const parsed = JsonFile.read(this.CONFIG_PATH, (v) => !!v && typeof v === 'object' && !Array.isArray(v));
+            if (parsed) {
                 this._config = { ...this._config, ...parsed };
                 Logger.info('CONFIG', 'Ayarlar başarıyla yüklendi.');
             } else {
@@ -86,9 +84,7 @@ class ConfigManager {
         try {
             // Önce geçici dosyaya yaz, sonra taşı: yazma yarıda kesilirse (elektrik, çökme)
             // config.json bozulup TV adresi ve diğer ayarlar kaybolmasın
-            const tmp = this.CONFIG_PATH + '.tmp';
-            fs.writeFileSync(tmp, JSON.stringify(this._config, null, 2), 'utf-8');
-            fs.renameSync(tmp, this.CONFIG_PATH);
+            JsonFile.write(this.CONFIG_PATH, this._config, 2);
             Logger.info('CONFIG', 'Ayarlar diske kaydedildi.');
         } catch (e) {
             Logger.error('CONFIG', `Ayarlar kaydedilemedi: ${e.message}`);

@@ -171,20 +171,19 @@ function localFileUrl(host, filePath) {
 }
 
 // ── Panel şifresi (isteğe bağlı; guvenlik.json'da, scrypt ile) ──
+const JsonFile = require('./src/JsonFile');
 const AUTH_FILE = Paths.data('guvenlik.json');
 const Auth = {
     pinHash: null,
     limiter: new LoginLimiter(),
     load() {
         let s = {};
-        try { s = JSON.parse(fs.readFileSync(AUTH_FILE, 'utf8')) || {}; } catch (e) { /* dosya yok */ }
+        try { s = JsonFile.read(AUTH_FILE) || {}; } catch (e) { Logger.error('SECURITY', `guvenlik.json okunamadı, panel şifresi KAPALI: ${e.message}. Ayarlar › Güvenlik'ten yeniden koyun.`); }
         this.pinHash = s.pinHash || null;
         this.castKey = typeof s.castKey === 'string' ? s.castKey : '';
     },
     save() {
-        const tmp = AUTH_FILE + '.tmp';
-        fs.writeFileSync(tmp, JSON.stringify({ pinHash: this.pinHash, ...(this.castKey ? { castKey: this.castKey } : {}) }), 'utf8');
-        fs.renameSync(tmp, AUTH_FILE);
+        JsonFile.write(AUTH_FILE, { pinHash: this.pinHash, ...(this.castKey ? { castKey: this.castKey } : {}) });
     },
     /** Yer iminin (bookmarklet) içindeki anahtar: ilk istendiğinde üretilir, sunucu yeniden başlasa da aynı kalır */
     bookmarkKey() {

@@ -187,3 +187,72 @@ test('oturum: art arda sarmada kodlayıcı her basışta değil, son istenen yer
         assert.equal(started.includes(900), false);
     } finally { s.stop(); await new Promise(r => setTimeout(r, 1600)); fs.rmSync(base, { recursive: true, force: true }); }
 });
+
+/** Kodlayıcısı sahte film oturumu: script(i, n) çalışmanın nasıl biteceğini söyler */
+function fakeSession(script, opts = {}) {
+    const os = require('os'), path = require('path'), fs = require('fs');
+    const { VodSession } = require('../src/VodHls');
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'vodnet-'));
+    const s = new VodSession({ engine: new TranscodeEngine(), data: { video: 'http://x/v.mp4' }, baseDir: base, duration: 6000, netRetryMs: 100, ...opts });
+    const started = [];
+    s._startRun = function (i) {
+        this._stopRun(); this._dropPending(); this._movedAt = Date.now();
+        started.push(i);
+        const run = this.run = { no: started.length, start: i, next: i, exited: false, code: null, list: path.join(base, started.length + '.csv'), proc: { exitCode: 0 } };
+        const w = script(i, started.length);
+        fs.writeFileSync(run.list, w.parts.map((dur, k) => { const n = i + k, f = `r${run.no}_${String(n).padStart(5, '0')}.ts`; fs.writeFileSync(path.join(this.dir, f), 'x'); return `${f},${n * 6},${n * 6 + dur}`; }).join('\n') + '\n');
+        run.net = !!w.net;
+        if (w.code !== undefined) { this._scan(run); run.code = w.code; run.exited = true; }
+    };
+    return { s, started, end: async () => { s.stop(); await new Promise(r => setTimeout(r, 1600)); fs.rmSync(base, { recursive: true, force: true }); } };
+}
+
+test('internet kopunca FFmpeg "bitti" dese de film bitmiş sayılmaz: yarım parça atılır, bağlantı gelince sürer', async () => {
+    // 1. çalışma 3 parça + yarım parça verip kod 0 ile kapanır; 2–3 bağlanamaz; 4. çalışır
+    const { s, started, end } = fakeSession((i, n) => (n === 1 ? { parts: [6, 6, 6, 2], net: true, code: 0 } : n < 4 ? { parts: [], net: true, code: 4294967158 } : { parts: [6, 6] }));
+    try {
+        for (const i of [0, 1, 2]) assert.ok(await s.segment(i));
+        const f = await s.segment(3);
+        assert.ok(f && /r4_00003\.ts$/.test(f), 'yarım parça verilmedi, yeniden hazırlandı');
+        assert.deepEqual(started, [0, 3, 3, 3]);
+        assert.equal(s.stats.netCuts, 1);
+        assert.ok(s.summary().some(l => /İnternet 1 kez koptu/.test(l)));
+    } finally { await end(); }
+});
+
+test('gerçekten biten kaynakta ve hiç açılmayan adreste beklenmez', async () => {
+    const a = fakeSession((i, n) => ({ parts: n === 1 ? [6, 6, 2] : [], code: 0 }));   // bildirilenden kısa film
+    const b = fakeSession(() => ({ parts: [], net: true, code: 4294967158 }));         // ilk parça hiç gelmedi
+    try {
+        for (const i of [0, 1, 2]) assert.ok(await a.s.segment(i));
+        const t = Date.now();
+        assert.equal(await a.s.segment(3), null);
+        assert.equal(await b.s.segment(0), null);
+        assert.ok(Date.now() - t < 2000);
+    } finally { await Promise.all([a.end(), b.end()]); }
+});
+
+test('sarıp geri dönünce hazır parçalar bitmeden kodlayıcı eksik yere gelir', async () => {
+    const { s, started, end } = fakeSession((i) => ({ parts: i === 0 ? new Array(12).fill(6) : [6, 6] }));
+    try {
+        for (const i of [0, 1, 2, 3]) assert.ok(await s.segment(i));
+        await new Promise(r => setTimeout(r, 450));
+        assert.ok(await s.segment(500));
+        assert.ok(await s.segment(4));            // tek istek: eski bağlantıdan kalma olabilir, taşınmaz
+        assert.deepEqual(started, [0, 500]);
+        for (const i of [5, 6, 7]) assert.ok(await s.segment(i));
+        assert.deepEqual(started, [0, 500]);
+        assert.equal(s.done.has(0), true);         // az önce izlenen yer silinmedi
+        assert.ok(await s.segment(8));            // 12. parça yok: 4 parça (24 sn) önceden başlanır
+        assert.deepEqual(started, [0, 500, 12]);
+        for (const v of s._left) v.at -= 11 * 60000;               // 11 dk sonra silinir
+        s._prune(500);
+        assert.equal(s.done.has(0), false);
+    } finally { await end(); }
+});
+
+test('internet kopması FFmpeg satırlarından tanınır; sitenin reddi kopma sayılmaz', () => {
+    const { NET_RE } = require('../src/VodHls');
+    for (const l of ['Connection to tcp://a.com:443 failed: Error number -138 occurred', 'Failed to resolve hostname a.com: No such host is known.', 'Will reconnect at 100 in 0 second(s), error=I/O error.', '[tcp] Connection refused']) assert.match(l, NET_RE);
+    for (const l of ['HTTP error 403 Forbidden', 'HTTP error 429 Too Many Requests', 'Invalid data found when processing input', 'frame= 10 fps=25']) assert.doesNotMatch(l, NET_RE);
+});
