@@ -71,11 +71,12 @@ test('yt-dlp çıktısından adres, başlık ve süre okunur', { skip: process.p
     fs.writeFileSync(fake, '#!/bin/sh\necho "SGT:Deneme Şarkı: Canlı"\necho "SGD:212.5"\necho "https://v.example/video"\necho "https://v.example/audio"\n', { mode: 0o755 });
     const m = new MediaExtractor();
     m.ytDlpPath = fake;
+    const NO_INFO = { vcodec: '', height: 0, fps: 0, isLive: false, audioOnly: false };   // betik biçim yazmıyor
     const r = await m.resolve('https://www.youtube.com/watch?v=abc');
-    assert.deepStrictEqual(r, { video: 'https://v.example/video', audio: 'https://v.example/audio', title: 'Deneme Şarkı: Canlı', duration: 213 });
+    assert.deepStrictEqual(r, { video: 'https://v.example/video', audio: 'https://v.example/audio', title: 'Deneme Şarkı: Canlı', duration: 213, ...NO_INFO });
     fs.writeFileSync(fake, '#!/bin/sh\necho "SGT:NA"\necho "SGD:NA"\necho "https://v.example/tek"\n', { mode: 0o755 });
     const r2 = await m.resolve('https://x');
-    assert.deepStrictEqual(r2, { video: 'https://v.example/tek', audio: null, title: '', duration: 0 });
+    assert.deepStrictEqual(r2, { video: 'https://v.example/tek', audio: null, title: '', duration: 0, ...NO_INFO });
     // YouTube arama adresi → yt-dlp'ye "ytsearch1:" olarak gider (son argüman)
     fs.writeFileSync(fake, '#!/bin/sh\nfor a; do last="$a"; done\necho "SGT:$last"\necho "SGD:120"\necho "https://v.example/f"\n', { mode: 0o755 });
     const r3 = await m.resolve('https://www.youtube.com/results?search_query=harry+potter+fragman+t%C3%BCrk%C3%A7e');

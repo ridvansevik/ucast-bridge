@@ -104,7 +104,7 @@ test('FFmpeg: canlı HLS\'te -reconnect_streamed yok, düz akışta var; sessiz 
     // Normal kanal açma da aynı hataya düşüyordu (ara kareli maç)
     const cast = (d) => new TranscodeEngine({})._buildArgs({ height: 720, encoder: 'libx264', preset: 'veryfast', ...d });
     assert.ok(!cast({ video: 'https://a/x.m3u8', isHls: true, isLive: true }).includes('-reconnect_streamed'));
-    assert.ok(cast({ video: 'https://a/x.m3u8', isHls: true, duration: 600 }).includes('-reconnect_streamed'));
+    assert.ok(!cast({ video: 'https://a/x.m3u8', isHls: true, duration: 600 }).includes('-reconnect_streamed')); // film: FFmpeg 9.x döngüye giriyor
     assert.ok(cast({ video: 'http://a/x.ts', isLive: true }).includes('-reconnect_streamed'));
 });
 

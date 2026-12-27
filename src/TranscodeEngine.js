@@ -657,9 +657,10 @@ class TranscodeEngine {
         const headersFor = (url) => (HlsRelay.isRelayUrl(url) ? { 'User-Agent': hdr['User-Agent'] } : MediaHeaders.merge(hdr, url));
         const browserHeaders = MediaHeaders.toFfmpeg(isHttp(data.video) ? headersFor(data.video) : hdr);
 
-        // Canlı HLS'te -reconnect_streamed verilmez: ara kare için kullanılan yeni FFmpeg (9.x) TRT 1, TRT Spor gibi
-        // kanallarda ilk parçanın sonunda takılıyor, hiç görüntü gelmiyordu. Yarım kalan parçayı -seg_max_retry ister.
-        const reconnectStreamed = (isHls) => (data.isLive && isHls ? [] : ['-reconnect_streamed', '1']);
+        // HLS'te (canlı ve film) -reconnect_streamed verilmez: uzunluk bildirmeyen sitede FFmpeg 9.x dosya bitince baştan
+        // istiyor, sonsuz döngüye giriyor (ölçüm: 25 sn'de 6086 istek, hiç görüntü yok). Kopan parçada da bir faydası yok
+        // (ölçüm: seçenekle ve seçeneksiz aynı kare sayısı). Düz akışta kopunca yeniden bağlanmayı sağlar, orada kalır.
+        const reconnectStreamed = (isHls) => (isHls ? [] : ['-reconnect_streamed', '1']);
         // Eğer video bir ağ akışı ise kopmaları önlemek için reconnect ekle ve HTTP başlıklarını bas
         if (isHttp(data.video)) {
             args.push(

@@ -37,7 +37,7 @@ const CRT_AUDIO = 'highpass=f=110,lowpass=f=7500';
 function clipArgs({ video, audio, prefix, offset, play, cut = false, crt = true, burst = true }) {
     // Yayından biraz hızlı okunur: hazırlık açılır ama uzun programın tamamı diske yazılmaz
     const input = (u) => [...(burst ? ['-readrate', '1.3', '-readrate_initial_burst', String(AHEAD)] : []),
-        ...(/^https?:/i.test(u) ? ['-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5', '-rw_timeout', '20000000'] : []), '-i', u];
+        ...(/^https?:/i.test(u) ? ['-reconnect', '1', ...(/m3u8/i.test(u) ? [] : ['-reconnect_streamed', '1']), '-reconnect_delay_max', '5', '-rw_timeout', '20000000'] : []), '-i', u];
     // Kısaltılan program birden kesilmez, kararır
     const fade = cut ? { v: `,fade=t=out:st=${play - 1}:d=1`, a: `,afade=t=out:st=${play - 1}:d=1` } : { v: '', a: '' };
     const vf = `fps=${FPS},scale=${W}:${H}:force_original_aspect_ratio=decrease:force_divisible_by=2:out_color_matrix=bt709:out_range=tv,setsar=1${crt ? `,${CRT}` : ''},pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2`

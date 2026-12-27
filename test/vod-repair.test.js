@@ -48,7 +48,8 @@ test('özet: gönderilen süre, sarma, atlanan/kurtarılan parça, aracı, ses k
 });
 
 /**
- * Sahte site: v02.ts (8–12 sn) ilk isteğinden itibaren `blockMs` boyunca 429 döner.
+ * Sahte site: v02.ts (8–12 sn), FFmpeg onu ilk kez atladıktan sonra da `blockMs` boyunca 429 döner. (Süre ilk istekten
+ * sayılmaz: FFmpeg parçayı önden de ister ve sürüme göre asıl isteği 1,5 sn'den geç yapabiliyor.)
  * Görüntüde her 3 sn'de bir beyaz kare var; çıktıda hepsi yerinde mi bakılır.
  */
 async function runFilm(blockMs) {
@@ -57,12 +58,12 @@ async function runFilm(blockMs) {
         '-i', "color=black:s=160x90:r=25:d=30,geq=lum='if(eq(mod(N+50,75),0),235,16)':cb=128:cr=128",
         '-c:v', 'libx264', '-g', '50', '-pix_fmt', 'yuv420p', '-f', 'hls', '-hls_time', '4', '-hls_playlist_type', 'vod',
         '-hls_segment_filename', path.join(dir, 'v%02d.ts'), path.join(dir, 'v.m3u8')]);
-    let first = 0;
+    let skippedAt = 0;
     const srv = http.createServer((q, res) => {
         const b = path.basename(q.url.split('?')[0]);
         if (b === 'v02.ts') {
-            first = first || Date.now();
-            if (Date.now() - first < blockMs) { res.writeHead(429); return res.end(); }
+            if (!skippedAt && s.stats.skips) skippedAt = Date.now();
+            if (!skippedAt || Date.now() - skippedAt < blockMs) { res.writeHead(429); return res.end(); }
         }
         const f = path.join(dir, b);
         if (!fs.existsSync(f)) { res.writeHead(404); return res.end(); }
@@ -99,7 +100,7 @@ async function runFilm(blockMs) {
 }
 
 test('site parçayı bir süre vermezse film o noktadan yeniden hazırlanır, atlamaz', { skip: !hasFfmpeg && 'FFmpeg yok', timeout: 120000 }, async () => {
-    const r = await runFilm(1500);
+    const r = await runFilm(500);
     // Beyaz kareler 1, 4, 7, ... 28. saniyede: hiçbiri eksik değil (eskiden 10. saniyedeki kayboluyordu)
     assert.deepStrictEqual(r.flashes, [1, 4, 7, 10, 13, 16, 19, 22, 25, 28]);
     assert.deepStrictEqual([r.stats.skips, r.stats.repaired, r.stats.lost], [1, 1, 0]);

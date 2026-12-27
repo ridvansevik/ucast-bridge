@@ -132,7 +132,8 @@ class Recorder {
         const args = [
             '-hide_banner', '-loglevel', 'error', '-y',
             '-headers', headers,
-            '-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5', '-rw_timeout', '20000000',
+            // HLS'te -reconnect_streamed yok: FFmpeg 9.x sonsuz döngüye girebiliyor (bkz. TranscodeEngine)
+            '-reconnect', '1', ...(/m3u8/i.test(source) ? [] : ['-reconnect_streamed', '1']), '-reconnect_delay_max', '5', '-rw_timeout', '20000000',
             '-i', source,
             '-map', '0:v:0?', '-map', '0:a?',
             '-c', 'copy',

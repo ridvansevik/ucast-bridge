@@ -45,7 +45,7 @@ const text = (file, size, color, x, y, { font = 'f_bold', when = '' } = {}) =>
 
 /** Soruyu sırasından önce hazırlar: video + soru yazıları + sonunda yıl. Çıkış tek dosya (q1.mkv) */
 function questionArgs({ video, audio, at, name }) {
-    const input = (u) => ['-ss', String(at), ...(/^https?:/i.test(u) ? ['-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5', '-rw_timeout', '20000000'] : []), '-i', u];
+    const input = (u) => ['-ss', String(at), ...(/^https?:/i.test(u) ? ['-reconnect', '1', ...(/m3u8/i.test(u) ? [] : ['-reconnect_streamed', '1']), '-reconnect_delay_max', '5', '-rw_timeout', '20000000'] : []), '-i', u];
     const ask = `lt(t,${ASK})`, shown = `gte(t,${ASK})`;
     const vf = [
         `fps=${FPS},scale=${W}:${H}:force_original_aspect_ratio=decrease:force_divisible_by=2:out_color_matrix=bt709:out_range=tv,setsar=1,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,tpad=stop_mode=clone:stop_duration=${PAD}`,
