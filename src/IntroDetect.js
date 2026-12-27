@@ -15,6 +15,7 @@
  */
 
 const fs = require('fs');
+const { lowPriority } = require('./Processes');
 const path = require('path');
 const { spawn } = require('child_process');
 const Logger = require('./Logger');
@@ -205,7 +206,7 @@ function readPcm(file, start, dur) {
     return new Promise((resolve, reject) => {
         const proc = spawn('ffmpeg', ['-hide_banner', '-v', 'error', '-ss', String(Math.max(0, start)), '-t', String(dur), '-i', file,
             '-vn', '-sn', '-dn', '-ac', '1', '-ar', String(SR), '-f', 's16le', 'pipe:1'], { windowsHide: true });
-        TranscodeEngine._activeProcesses.add(proc);
+        TranscodeEngine._activeProcesses.add(lowPriority(proc));
         const chunks = []; let err = '';
         const timer = setTimeout(() => { TranscodeEngine.killTree(proc); reject(new Error('Ses okunamadı (zaman aşımı).')); }, 180000);
         proc.stdout.on('data', (c) => chunks.push(c));

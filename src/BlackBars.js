@@ -12,6 +12,7 @@
  */
 const fs = require('fs');
 const { spawn: nodeSpawn } = require('child_process');
+const { killTree } = require('./Processes');
 const MediaHeaders = require('./MediaHeaders');
 
 const SCREEN = 16 / 9;
@@ -92,8 +93,8 @@ function fitSize(c, height, upscale) {
 
 class BlackBars {
     /** @param {{ spawn?: Function, logger?: object, now?: () => number }} [deps] */
-    constructor({ spawn = nodeSpawn, logger = console, now = Date.now } = {}) {
-        Object.assign(this, { spawn, logger, now });
+    constructor({ spawn = nodeSpawn, kill = killTree, logger = console, now = Date.now } = {}) {
+        Object.assign(this, { spawn, kill, logger, now });
         this.cache = new Map(); // kaynak → sonuç (dakikaya gidince yeniden bakılmasın)
     }
 
@@ -106,7 +107,10 @@ class BlackBars {
             '-vf', 'fps=4,cropdetect=limit=0.094:round=2:reset=1:skip=0', '-f', 'null', '-');
         return new Promise((resolve) => {
             let err = '';
-            const p = this.spawn('ffmpeg', args, { windowsHide: true, signal, stdio: ['ignore', 'ignore', 'pipe'] });
+            const p = this.spawn('ffmpeg', args, { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+            // spawn'ın kendi signal seçeneği yalnız başlatıcıyı kapatır, asıl FFmpeg arkada kalırdı
+            const abort = () => { this.kill(p); resolve(null); };
+            if (signal) { if (signal.aborted) abort(); else signal.addEventListener('abort', abort, { once: true }); }
             p.stderr.on('data', (d) => { if (err.length < 200000) err += d; });
             p.on('error', () => resolve(null));
             p.on('close', () => resolve(parse(err)));

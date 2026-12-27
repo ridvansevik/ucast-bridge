@@ -149,3 +149,41 @@ test('NVIDIA kodlayıcı: film ve canlı yayında yeni nesil kalite ayarı (kart
     a = e._buildArgs(film);
     assert.deepStrictEqual([val(a, '-preset'), val(a, '-b:v'), a.includes('-cq')], ['fast', '1500k', false]);
 });
+
+test('oturum: art arda sarmada kodlayıcı her basışta değil, son istenen yerden başlar; eski istekler biter', async () => {
+    const os = require('os');
+    const path = require('path');
+    const fs = require('fs');
+    const { VodSession } = require('../src/VodHls');
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'vodseek-'));
+    const s = new VodSession({ engine: new TranscodeEngine(), data: { video: 'x.mkv', isFile: true }, baseDir: base, duration: 6000 });
+    const started = [];
+    // Sahte kodlayıcı: başladığı parçayı 60 ms sonra bitirir
+    s._startRun = function (i) {
+        this._stopRun(); this._dropPending(); this._movedAt = Date.now();
+        started.push(i);
+        const run = this.run = { no: started.length, start: i, next: i, exited: false, code: null, list: 'yok', proc: { exitCode: 0 } };
+        setTimeout(() => { if (this.run !== run) return; const f = path.join(base, i + '.ts'); fs.writeFileSync(f, 'x'); this.done.set(i, f); run.next = i + 1; }, 60);
+    };
+    try {
+        assert.ok(await s.segment(0));
+        const t0 = Date.now(), reqs = [];
+        for (const i of [100, 200, 300, 400, 500]) { reqs.push(s.segment(i)); await new Promise(r => setTimeout(r, 30)); }
+        const out = await Promise.all(reqs);
+        assert.deepEqual(out.map(Boolean), [false, false, false, false, true]);
+        assert.deepEqual(started, [0, 500]);
+        assert.ok(Date.now() - t0 < 1500, 'bekleme her basışta uzamaz');
+        // Tek başına sarma beklemez
+        await new Promise(r => setTimeout(r, 450));
+        const t1 = Date.now();
+        assert.ok(await s.segment(50));
+        assert.ok(Date.now() - t1 < 350);
+        // Sarıp hemen eski yere dönünce bekleyen başlatma iptal olur
+        const far = s.segment(900);
+        await new Promise(r => setTimeout(r, 30));
+        assert.ok(await s.segment(50));
+        assert.equal(await far, null);
+        await new Promise(r => setTimeout(r, 450));
+        assert.equal(started.includes(900), false);
+    } finally { s.stop(); await new Promise(r => setTimeout(r, 1600)); fs.rmSync(base, { recursive: true, force: true }); }
+});

@@ -88,6 +88,7 @@ test('POST /api/cast: başka site / eklenti isteği yabancı sayılır', async (
         explainError: (err) => ({ message: err.message })
     } });
     ctx.register('cast', svc);
+    ctx.register('castKey', () => 'anahtar-1');
     const app = express();
     app.use(express.json());
     new CastRoutes(ctx).mount(app);
@@ -106,12 +107,25 @@ test('POST /api/cast: başka site / eklenti isteği yabancı sayılır', async (
         assert.strictEqual(r.status, 403);
         assert.strictEqual(r.body.code, 'CROSS_ORIGIN');
 
+        // Rastgele site internet linki de gönderemez; yer imi anahtarıyla gönderir (ama yerel dosyayı yine açamaz)
+        for (const key of [undefined, '', 'anahtar-2', 'yanlis', 7]) {
+            r = await post({ videoUrl: 'https://a/v.mp4', key }, { Origin: 'https://kotu.site' });
+            assert.deepStrictEqual([r.status, r.body.code], [403, 'CROSS_ORIGIN']);
+        }
+        r = await post({ videoUrl: 'https://a/v.mp4' }, { Origin: 'null' });
+        assert.strictEqual(r.status, 403);
+        assert.strictEqual(delivered.length, 1);
+        r = await post({ videoUrl: 'https://a/v.mp4', key: 'anahtar-1' }, { Origin: 'https://film.site' });
+        assert.strictEqual(r.status, 200);
+        r = await post({ videoUrl: 'C:\\film.mkv', key: 'anahtar-1' }, { Origin: 'https://film.site' });
+        assert.strictEqual(r.status, 403);
+
         r = await post({ videoUrl: 'https://a/v.mp4', tvIp: '10.0.0.5' }, { 'X-SunGate-Client': 'extension' });
         assert.strictEqual(r.status, 200);
         assert.strictEqual(delivered.at(-1).tvIp, '');
 
         r = await post({ videoUrl: 7 });
         assert.deepStrictEqual([r.status, r.body.code], [400, 'BAD_INPUT']);
-        assert.strictEqual(delivered.length, 2);
+        assert.strictEqual(delivered.length, 3);
     } finally { await new Promise(r => server.close(r)); }
 });

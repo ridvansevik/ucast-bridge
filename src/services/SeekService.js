@@ -31,6 +31,8 @@ class SeekService {
      */
     constructor({ playback, vod, tv, cast, saveResume = () => {}, logger = console }) {
         Object.assign(this, { playback, vod, tv, cast, saveResume, logger });
+        this.seq = 0;          // her geçerli sarma isteği bir artırır
+        this.pending = null;   // süren sarma: { seq, pb, target }
     }
 
     /**
@@ -69,7 +71,7 @@ class SeekService {
         const trackOverride = this.parseTracks(body.tracks);
         if (body.crop !== undefined && !CROP_MODES.includes(body.crop)) throw new AppError('BAD_INPUT', 'Görüntü seçimi anlaşılamadı.');
         const cropOverride = body.crop;
-        let target = body.delta !== undefined ? playback.position(pb) + Number(body.delta) : Number(body.seconds);
+        let target = body.delta !== undefined ? (this.pending && this.pending.pb === pb ? this.pending.target : playback.position(pb)) + Number(body.delta) : Number(body.seconds);
         if (!Number.isFinite(target)) throw new AppError('BAD_INPUT', 'Gidilecek süre anlaşılamadı.', { hint: 'Dakika olarak (45) veya saat:dakika (1:20) biçiminde yazın.' });
         target = Math.max(0, Math.floor(target));
         if (pb.duration && target >= pb.duration - 5) {
@@ -77,8 +79,25 @@ class SeekService {
         }
         if (target >= 24 * 3600) throw new AppError('BAD_INPUT', 'Süre çok büyük.');
 
+        const seq = ++this.seq;
+        this.pending = { seq, pb, target };
+        try {
+            return await this._go({ last, pb, target, trackOverride, cropOverride, seq });
+        } finally {
+            if (this.pending && this.pending.seq === seq) this.pending = null;
+        }
+    }
+
+    /** Bu isteği beklerken yeni bir sarma geldiyse: TV'yi o götürür, eskisi TV'ye dokunmadan biter */
+    _superseded(seq) {
+        if (seq === this.seq) return null;
+        return { success: true, positionSec: this.pending ? this.pending.target : (this.playback.current ? Math.floor(this.playback.position(this.playback.current)) : 0), superseded: true, playback: this.playback.view() };
+    }
+
+    async _go({ last, pb, target, trackOverride, cropOverride, seq }) {
+        const { playback } = this;
         if (!trackOverride && !cropOverride) {
-            const fast = await this.fastSeek(pb, target);
+            const fast = await this.fastSeek(pb, target, seq);
             if (fast) return fast;
         }
         this.logger.info('SERVER', `⏩ ${fmtClock(target)} konumuna gidiliyor: ${pb.title}`);
@@ -91,7 +110,7 @@ class SeekService {
      * Hızlı yol: film VOD olarak gidiyorsa hazır parçalar kullanılır, gerekirse kodlayıcı o parçadan
      * başlar (eskiden film baştan yeniden hazırlanıyordu: 5–20 sn). Olmazsa null.
      */
-    async fastSeek(pb, target) {
+    async fastSeek(pb, target, seq = this.seq) {
         const vs = this.vod.current;
         if (!vs || pb.vodId !== vs.id || vs.closed) return null;
         try {
@@ -99,13 +118,20 @@ class SeekService {
             this.logger.info('VOD', `⏩ ${fmtClock(vs.starts[i])} konumuna gidiliyor (hazır film): ${pb.title}`);
             this.saveResume(pb);
             const ready = await vs.segment(i);
+            // Yenisi geldiyse parça hazırlanamamış da olabilir (kodlayıcı oraya geçti): film baştan gönderilmesin
+            const newer = this._superseded(seq);
+            if (newer) return newer;
             if (!ready) throw new Error('O noktanın parçası hazırlanamadı.');
             if (this.vod.current !== vs) throw new Error('Bu sırada başka bir video açıldı.');
             const url = this.vod.url(this.tv.localIpFor(pb.tvIp), vs, i);
             await this.tv.play(pb.tvIp, url, pb.title);
+            const late = this._superseded(seq);
+            if (late) return late;
             this.playback.restart(pb, { videoUrl: url, startOffset: vs.starts[i] });
             return { success: true, positionSec: vs.starts[i], fast: true, playback: this.playback.view() };
         } catch (e) {
+            const newer = this._superseded(seq);
+            if (newer) return newer;
             this.logger.warn('VOD', `Hızlı gitme olmadı (${e.message}); film yeniden hazırlanıyor.`);
             return null;
         }

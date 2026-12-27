@@ -335,7 +335,7 @@ async function keyframes(file) {
         const proc = spawn('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time,flags',
             '-of', 'csv=p=0', file], { windowsHide: true });
         const chunks = [];
-        const timer = setTimeout(() => { try { proc.kill(); } catch (e) { } }, 120000);
+        const timer = setTimeout(() => { TranscodeEngine.killTree(proc); }, 120000);
         proc.stdout.on('data', (c) => chunks.push(c));
         proc.on('error', () => { clearTimeout(timer); resolve([]); });
         proc.on('close', () => { clearTimeout(timer); resolve(parseKeyframes(Buffer.concat(chunks).toString('utf8'))); });

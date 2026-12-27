@@ -52,14 +52,15 @@ test('karar: otomatikte yalnız büyüyecek görüntü kırpılır; ekranı dold
 
 test('ölçüm: sonuç saklanır; süre bilinmiyorsa / yetişmezse film kırpılmadan gider', async () => {
     let n = 0;
-    const spawn = (cmd, args, o) => {
+    let killed = 0;
+    const kill = () => { killed++; };
+    const spawn = (cmd, args) => {
         n++;
         const p = new EventEmitter(); p.stderr = new EventEmitter();
-        if (args.includes('https://yavas/v')) o.signal.addEventListener('abort', () => p.emit('error', new Error('abort')));
-        else setImmediate(() => { p.stderr.emit('data', out(1280, 720, '1:1', [160, 1119, 90, 629])); p.emit('close'); });
+        if (!args.includes('https://yavas/v')) setImmediate(() => { p.stderr.emit('data', out(1280, 720, '1:1', [160, 1119, 90, 629])); p.emit('close'); });
         return p;
     };
-    const b = new BlackBars({ spawn, logger: quiet });
+    const b = new BlackBars({ spawn, kill, logger: quiet });
     assert.ok(plan(await b.analyze('https://cdn/1', { duration: 600, key: 'film' }), 'auto'));
     const first = n;
     assert.ok(await b.analyze('https://cdn/2', { duration: 600, key: 'film' }));   // adres değişti, film aynı
@@ -77,6 +78,7 @@ test('ölçüm: sonuç saklanır; süre bilinmiyorsa / yetişmezse film kırpıl
     assert.strictEqual(n, 1);
     assert.strictEqual(await b.analyze('C:/yok/film.mkv', { duration: 600 }), null);
     assert.strictEqual(await b.analyze('https://yavas/v', { duration: 600, timeoutMs: 20 }), null);
+    assert.strictEqual(killed, 1);                                                   // yetişmeyen ölçümün FFmpeg'i kapatılır
     const after = n;
     assert.strictEqual(await b.analyze('https://yavas/v', { duration: 600 }), null); // hemen yeniden beklenmez
     assert.strictEqual(n, after);

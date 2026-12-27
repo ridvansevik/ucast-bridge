@@ -25,6 +25,7 @@ const LOOKAHEAD = 4;          // çalışan FFmpeg'in bu kadar parça ilerisi is
 const KEEP_BEHIND = 60;       // izlenen yerin 6 dakika gerisindeki parçalar silinir (disk dolmasın)
 const WAIT_MS = 60000;
 const POLL_MS = 40;            // beklenen parça hazır mı diye bakma aralığı (liste küçük bir metin dosyası)
+const SEEK_GAP_MS = 400;     // art arda sarmada kodlayıcı en sık bu aralıkla yeniden başlatılır (son istenen yer kazanır)
 const IDLE_MS = 180000;       // 3 dk parça istenmezse kodlayıcı durdurulur
 // Site bir parçayı vermeyince (çoğu zaman 429) FFmpeg ~11 kez beklemeden deneyip o parçayı atlıyor ve boşluğu
 // donmuş kareyle dolduruyor: film ileri sıçrıyor. Bu satır görülünce kodlayıcı durdurulur, beklenip o noktadan
@@ -118,6 +119,8 @@ class VodSession {
         this.holdUntil = 0;
         this.holdFrom = Infinity;
         this._resume = null;
+        this._pending = null;         // art arda sarma: birazdan başlatılacak { i, timer }
+        this._movedAt = 0;
         this._refreshing = false;     // yeni adres alınıyor: kodlayıcı başlatılmaz
         this._refreshAt = [];
         // Film sonu özeti için sayaçlar
@@ -283,9 +286,34 @@ class VodSession {
         } else cleanup();
     }
 
+    /**
+     * TV'nin sardığı yerden kodlamaya geç. Kodlayıcı az önce başlatıldıysa (tuşa art arda basılıyor) her basışta
+     * FFmpeg kapatılıp açılmaz ve siteye boşuna istek gitmez: kısa aralık dolunca son istenen yerden başlar.
+     */
+    _moveTo(i) {
+        if (this._pendingCovers(i)) return;
+        this._dropPending();
+        const wait = this._movedAt + SEEK_GAP_MS - Date.now();
+        if (wait <= 0) return this._startRun(i);
+        this._pending = { i, timer: setTimeout(() => { this._pending = null; if (!this.closed) this._startRun(i); }, wait) };
+    }
+
+    /** Birazdan başlayacak kodlayıcı bu parçayı da üretecek mi */
+    _pendingCovers(i) {
+        const p = this._pending;
+        return !!p && i >= p.i && i <= p.i + LOOKAHEAD;
+    }
+
+    _dropPending() {
+        if (this._pending) clearTimeout(this._pending.timer);
+        this._pending = null;
+    }
+
     /** @param {number} i @param {{ repair?: boolean, quiet?: boolean }} [o] - repair: atlanan parçanın yeniden denenmesi; quiet: günlüğe sarma yazılmaz */
     _startRun(i, { repair = false, quiet = false } = {}) {
         this._stopRun();
+        this._dropPending();
+        this._movedAt = Date.now();
         // Kodlayıcı yeniden başladı (bekleme bitti ya da TV başka yere sardı): bekletme kalkar
         this.holdUntil = 0;
         this.holdFrom = Infinity;
@@ -373,6 +401,8 @@ class VodSession {
         this.lastReqAt = Date.now();
         this._noteRequest(i);
         this._scan();
+        // TV başka yere döndü: önceki sarmanın bekleyen başlatması artık istenmiyor
+        if (this._pending && !this._pendingCovers(i)) { this._dropPending(); this.reqGen++; }
         const ready = () => {
             const f = this.done.get(i);
             return f && fs.existsSync(f) ? f : null;
@@ -382,7 +412,7 @@ class VodSession {
 
         const gen = ++this.reqGen;
         // Atlanan parça yeniden denenmeyi bekliyorsa kodlayıcı hemen başlatılmaz (site soğusun)
-        if (!this._inWindow(i) && !this._held(i) && !this._resume && !this._refreshing) this._startRun(i);
+        if (!this._inWindow(i) && !this._held(i) && !this._resume && !this._refreshing) this._moveTo(i);
         const deadline = Date.now() + WAIT_MS + (this._held(i) ? this.holdUntil - Date.now() : 0);
         let restarted = false;
         while (!this.closed && Date.now() < deadline) {
@@ -391,6 +421,7 @@ class VodSession {
             f = ready();
             if (f) { this._prune(i); this.stats.served.add(i); return f; }
             if (!this._inWindow(i)) {
+                if (this._pendingCovers(i)) continue;
                 // Daha yeni bir istek FFmpeg'i başka yere taşıdıysa bu eski istek beklemesin
                 if (gen !== this.reqGen) return null;
                 // Bekleme sürüyor ya da bitip yeniden deneme başlamak üzere: o başlatır
@@ -428,7 +459,7 @@ class VodSession {
     _ensureAhead(i) {
         const want = i + 1;
         if (want >= this.count || this.done.has(want) || this._inWindow(want) || this._held(want) || this._refreshing) return;
-        if (this.run && !this.run.exited) return; // başka bölgeyi üretiyor; o parça istenince gelinir
+        if (this._pending || (this.run && !this.run.exited)) return; // başka bölgeyi üretiyor; o parça istenince gelinir
         this._startRun(want);
     }
 
@@ -461,6 +492,7 @@ class VodSession {
         this.closed = true;
         clearInterval(this._idle);
         clearTimeout(this._resume);
+        this._dropPending();
         this._stopRun();
         try { for (const line of this.summary()) Logger.info('VOD', line); } catch (e) { /* özet yazılamadı: önemsiz */ }
         // Süreç kapanınca dosyalar serbest kalır; biraz bekleyip klasörü sil

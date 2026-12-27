@@ -13,6 +13,7 @@
  * Sonuç: altyazı zamanı t için doğru zaman = rate × t + offset (saniye).
  */
 const { spawn } = require('child_process');
+const { killTree, lowPriority } = require('./Processes');
 const fs = require('fs');
 const os = require('os');
 const SubtitlePrep = require('./SubtitlePrep');
@@ -274,9 +275,9 @@ function readPcm(src, start, dur, timeoutMs = 120000, { bandpass = true } = {}) 
         args.push('-ss', String(Math.max(0, start)), '-t', String(dur), '-i', input, '-vn', '-sn', '-dn', ...map);
         if (bandpass) args.push('-af', 'highpass=f=200,lowpass=f=3500');
         args.push('-ac', '1', '-ar', String(SR), '-f', 's16le', 'pipe:1');
-        const proc = spawn('ffmpeg', args, { windowsHide: true });
+        const proc = lowPriority(spawn('ffmpeg', args, { windowsHide: true }));
         const chunks = []; let err = '';
-        const timer = setTimeout(() => { try { proc.kill('SIGKILL'); } catch (e) { } reject(new Error('Ses zamanında okunamadı.')); }, timeoutMs);
+        const timer = setTimeout(() => { killTree(proc); reject(new Error('Ses zamanında okunamadı.')); }, timeoutMs);
         proc.stdout.on('data', (c) => chunks.push(c));
         proc.stderr.on('data', (c) => { err = (err + c).slice(-1500); });
         proc.on('error', (e) => { clearTimeout(timer); reject(e); });

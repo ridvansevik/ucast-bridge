@@ -197,7 +197,7 @@ sunucu için bu yeterlidir; dosyalar elle açılıp okunabilir ve kopyalanarak y
 | Dosya | İçinde ne var |
 |---|---|
 | `config.json` | Ayarlar, API anahtarları (düz metin) |
-| `guvenlik.json` | Panel şifresinin tuzlu özeti (şifre konmuşsa) |
+| `guvenlik.json` | Panel şifresinin tuzlu özeti (şifre konmuşsa) ve yer iminin anahtarı |
 | `resume.json`, `watched.json`, `stats.json` | Kaldığın yer, izlenenler (öneriler buna bakar), istatistik |
 | `queue.json`, `favorites.json`, `schedules.json` | İzleme sırası, favoriler, zamanlı yayınlar |
 | `intro.json`, `epg-cache.json`, `tmdb-cache.json` | Önbellek; silinirse yeniden oluşur |
@@ -231,7 +231,7 @@ dosyasına da yazılır (5 MB'ı geçince açılışta `.old` olur). Pencereli k
 Sunucu her video için ayrı FFmpeg açar; kapanınca bunların arkada kalmaması gerekir.
 
 - **Normal kapanış:** Kapatma sinyali gelince önce konum ve istatistik diske yazılır, sonra çıkılır; çıkarken FFmpeg'ler kapatılır.
-- **Alt süreçler:** `killTree` ([TranscodeEngine.js](../src/TranscodeEngine.js)) Windows'ta bütün süreç ağacını kapatır. Bazı kurulumlarda `ffmpeg` asıl programı başlatan
+- **Alt süreçler:** `killTree` ([Processes.js](../src/Processes.js)) Windows'ta bütün süreç ağacını kapatır. Bazı kurulumlarda `ffmpeg` asıl programı başlatan
   küçük bir aracıdır; yalnız aracı kapatılsa asıl FFmpeg çalışmayı sürdürürdü.
 - **TV izlemeyi bırakınca:** [TvPresence.js](../src/services/TvPresence.js) TV'nin gittiğini anlar; FFmpeg, film oturumu ve torrent durur.
 - **Ani kapanış (elektrik, zorla kapatma):** Bir sonraki açılışta boşta ekranın yetim FFmpeg'i bulunup kapatılır, eski parçalar silinir.
@@ -254,7 +254,7 @@ Sunucu her video için ayrı FFmpeg açar; kapanınca bunların arkada kalmamas�
 | Bu bilgisayar | Her şey | Her şey |
 | Ev ağındaki telefon | Her şey, `POST /api/cast` dahil | Önce giriş ister (yoksa `401`) |
 | Misafir (karekodla) | Zaten her şey açık | Yalnız duraklat, ses ve izin verilirse favori kanallar |
-| Başka bir web sitesi | Yalnız `/api/cast`, yalnız internet linki | Giriş gerekir |
+| Başka bir web sitesi | Hiçbir şey. Yer imi, içindeki anahtarla `/api/cast`'e internet linki gönderebilir | Aynı |
 | Ev ağı dışı | `403` | `403` |
 
 **Evde misafir ya da güvenmediğin bir cihaz varsa Ayarlar › Güvenlik'ten şifre koy.** Bilgisayardaki dosyaları başka bir site hiçbir durumda açtıramaz.

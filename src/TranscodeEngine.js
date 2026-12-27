@@ -23,28 +23,7 @@ const os = require('os');
 const ConfigManager = require('./ConfigManager');
 const MatchDetect = require('./MatchDetect');
 
-/**
- * Süreci ALT SÜREÇLERİYLE BİRLİKTE kapatır.
- * Windows'ta ffmpeg çoğu zaman Chocolatey/Scoop "shim"i üzerinden çalışır: shim asıl ffmpeg'i
- * alt süreç olarak başlatır. Sadece shim'i öldürmek asıl ffmpeg'i YETİM bırakır ve o sonsuza
- * kadar internetten indirip işlemci harcamaya devam eder. taskkill /T tüm ağacı kapatır.
- * @param {import('child_process').ChildProcess} proc
- * @param {boolean} [sync=false] - Uygulama kapanırken (process 'exit') senkron çalışmalı
- */
-function killTree(proc, sync = false) {
-    if (!proc || proc.exitCode !== null || !proc.pid) return;
-    if (process.platform === 'win32') {
-        const args = ['/PID', String(proc.pid), '/T', '/F'];
-        try {
-            if (sync) spawnSync('taskkill', args, { windowsHide: true, stdio: 'ignore' });
-            else spawn('taskkill', args, { windowsHide: true, stdio: 'ignore' }).on('error', () => { try { proc.kill('SIGKILL'); } catch (e) { } });
-        } catch (e) {
-            try { proc.kill('SIGKILL'); } catch (e2) { }
-        }
-    } else {
-        try { proc.kill('SIGKILL'); } catch (e) { }
-    }
-}
+const { killTree } = require('./Processes');
 
 class TranscodeEngine {
     static _activeProcesses = new Set();
@@ -495,7 +474,7 @@ class TranscodeEngine {
             let p;
             const done = (v) => { if (TranscodeEngine._readRate === undefined) TranscodeEngine._readRate = v; resolve(TranscodeEngine._readRate); };
             try { p = spawn('ffmpeg', ['-hide_banner', '-h', 'full'], { windowsHide: true }); } catch (e) { return resolve(undefined); }
-            const timer = setTimeout(() => { try { p.kill(); } catch (e) { } resolve(undefined); }, 15000);
+            const timer = setTimeout(() => { killTree(p); resolve(undefined); }, 15000);
             p.stdout.on('data', (d) => { if (out.length < 16 * 1048576) out += d; });
             p.on('error', () => { clearTimeout(timer); resolve(undefined); }); // FFmpeg yoksa ilk yayında yine sorulur
             p.on('close', () => { clearTimeout(timer); if (out) done(/readrate_initial_burst/.test(out)); else resolve(undefined); });

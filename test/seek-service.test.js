@@ -97,3 +97,32 @@ test('POST /api/seek: hizmet hatası JSON, beklenmeyen hata genel yoldan', async
         assert.deepStrictEqual([r.status, r.j.context], [500, 'cast']);
     } finally { await new Promise(r => server.close(r)); }
 });
+
+test('seek: art arda sarınca son istek kazanır, eskisi filmi baştan göndermez', async () => {
+    const { svc, log } = mk();
+    const waits = [];
+    svc.vod.current.segment = (i) => new Promise((r) => waits.push({ i, r }));
+    const a = svc.seek({ seconds: 25 });
+    const b = svc.seek({ seconds: 65 });
+    waits[0].r(null);                 // kodlayıcı b'nin yerine geçti: a'nın parçası hazırlanamadı
+    const ra = await a;
+    assert.strictEqual(ra.superseded, true);
+    assert.strictEqual(ra.positionSec, 65);
+    waits[1].r('x.ts');
+    assert.strictEqual((await b).positionSec, 60);
+    assert.strictEqual(log.casts.length, 0);
+    assert.deepStrictEqual(log.plays.map(p => p[1]), ['http://10.0.0.2/vod/S/from6.m3u8']);
+    assert.strictEqual(svc.pending, null);
+});
+
+test('seek: süren sarmanın üstüne gelen "ileri" basışları toplanır', async () => {
+    const { svc, log } = mk();
+    const waits = [];
+    svc.vod.current.segment = (i) => new Promise((r) => waits.push({ i, r }));
+    const all = [-80, 10, 10].map(delta => svc.seek({ delta }));   // 100 → 20 → 30 → 40
+    waits.forEach(w => w.r('x.ts'));
+    const last = (await Promise.all(all)).at(-1);
+    assert.strictEqual(last.positionSec, 40);
+    assert.strictEqual(log.plays.length, 1);
+    assert.deepStrictEqual(log.restarts, [{ videoUrl: 'http://10.0.0.2/vod/S/from4.m3u8', startOffset: 40 }]);
+});

@@ -2680,19 +2680,18 @@
   // ════════════════════════════════════════════════════════════
   function setupBookmarklet() {
     const serverUrl = location.origin;
+    const btn = $('#bookmarklet-btn');
     // Yer imi kodundaki tek tırnaklı dizeye güvenle koymak için
     const bm = (x) => String(x).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-    const code = `javascript:(function(){var s='${serverUrl}';var u=location.href;var f=[].slice.call(document.querySelectorAll('iframe')).map(function(x){return x.src}).filter(function(x){return x&&x.indexOf('http')===0&&x.indexOf('google')<0&&x.indexOf('disqus')<0});if(f.length)u=f[0];var t=document.createElement('div');t.style.cssText='position:fixed;top:20px;right:20px;z-index:2147483647;background:#181b22;color:#e9ebf0;border-left:4px solid #ff8a3d;padding:14px 18px;border-radius:10px;font:14px sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.5);max-width:360px';t.textContent='${bm(t("SunGate: TV'ye gönderiliyor…"))}';document.body.appendChild(t);fetch(s+'/api/cast',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({videoUrl:u,title:document.title,useFfmpeg:true})}).then(function(r){return r.json()}).then(function(d){t.style.borderLeftColor=d.success?'#3ecf8e':'#f0645c';t.textContent=d.success?'✓ ${bm(t("TV'de oynatılıyor"))}':'✕ '+d.error+(d.hint?' — '+d.hint:'');setTimeout(function(){t.remove()},d.success?4000:9000)}).catch(function(){t.style.borderLeftColor='#f0645c';t.textContent='✕ ${bm(t('SunGate sunucusuna ulaşılamadı. Baslat.bat açık mı?'))}';setTimeout(function(){t.remove()},7000)})})();`;
+    const code = (key) => `javascript:(function(){var s='${serverUrl}';var u=location.href;var f=[].slice.call(document.querySelectorAll('iframe')).map(function(x){return x.src}).filter(function(x){return x&&x.indexOf('http')===0&&x.indexOf('google')<0&&x.indexOf('disqus')<0});if(f.length)u=f[0];var t=document.createElement('div');t.style.cssText='position:fixed;top:20px;right:20px;z-index:2147483647;background:#181b22;color:#e9ebf0;border-left:4px solid #ff8a3d;padding:14px 18px;border-radius:10px;font:14px sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.5);max-width:360px';t.textContent='${bm(t("SunGate: TV'ye gönderiliyor…"))}';document.body.appendChild(t);fetch(s+'/api/cast',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({videoUrl:u,title:document.title,useFfmpeg:true,key:'${bm(key)}'})}).then(function(r){return r.json()}).then(function(d){t.style.borderLeftColor=d.success?'#3ecf8e':'#f0645c';t.textContent=d.success?'✓ ${bm(t("TV'de oynatılıyor"))}':'✕ '+d.error+(d.hint?' — '+d.hint:'');setTimeout(function(){t.remove()},d.success?4000:9000)}).catch(function(){t.style.borderLeftColor='#f0645c';t.textContent='✕ ${bm(t('SunGate sunucusuna ulaşılamadı. Baslat.bat açık mı?'))}';setTimeout(function(){t.remove()},7000)})})();`;
     // Chrome/Edge eklentisi: klasör yolu sunucudan (proje nerede kuruluysa)
-    api('/api/extension/info', { quiet: true }).then((d) => { $('#ext-dir').textContent = d.dir; }).catch(() => { });
+    api('/api/extension/info', { quiet: true }).then((d) => { $('#ext-dir').textContent = d.dir; btn.href = code(d.castKey); }).catch(() => { });
     $('#ext-dir-copy').addEventListener('click', async () => {
       toast((await copyText($('#ext-dir').textContent)) ? 'success' : 'error', 'Klasör yolu kopyalandı', { text: 'Klasör seçme penceresinin adres çubuğuna yapıştırın.' });
     });
     $$('#view-extension [data-copy]').forEach(b => b.addEventListener('click', async () => {
       toast((await copyText(b.dataset.copy)) ? 'success' : 'error', 'Kopyalandı', { text: 'Yeni sekmenin adres çubuğuna yapıştırıp Enter\'a basın.' });
     }));
-    const btn = $('#bookmarklet-btn');
-    btn.href = code;
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       toast('info', 'Bu düğmeye tıklamayın, sürükleyin', { text: 'Düğmeyi tutup tarayıcının yer imleri çubuğuna bırakın.' });
@@ -3809,6 +3808,7 @@
         return;
       }
       if (a.paused) a.play().catch(() => {});
+      a.preservesPitch = true;
       // Küçük fark: hız ±%8'e kadar değişir (ses perdesi korunur), fark birkaç saniyede kapanır
       const rate = Math.abs(diff) < 0.04 ? 1 : Math.min(1.08, Math.max(0.92, 1 - diff * 0.4));
       if (Math.abs(a.playbackRate - rate) > 0.005) a.playbackRate = rate;

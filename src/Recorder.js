@@ -7,6 +7,7 @@
  */
 
 const fs = require('fs');
+const { lowPriority } = require('./Processes');
 const path = require('path');
 const { spawn } = require('child_process');
 const Logger = require('./Logger');
@@ -238,6 +239,7 @@ class Recorder {
         return new Promise((resolve, rejectP) => {
             const proc = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', src,
                 '-map', '0:v:0?', '-map', '0:a?', '-c', 'copy', '-movflags', '+faststart', '-f', 'mp4', tmp], { windowsHide: true });
+            lowPriority(proc);
             TranscodeEngine._activeProcesses.add(proc);
             proc.on('close', () => TranscodeEngine._activeProcesses.delete(proc));
             let err = '';
@@ -318,6 +320,7 @@ class Recorder {
         Logger.info('RECORD', `✂️ Kesit hazırlanıyor (${format}): ${outName}`);
         return new Promise((resolve, rejectP) => {
             const proc = spawn('ffmpeg', Recorder.clipArgs(src, tmp, { start, end, format }), { windowsHide: true });
+            lowPriority(proc);
             TranscodeEngine._activeProcesses.add(proc);
             let err = '';
             proc.stderr.on('data', d => { err = (err + d).slice(-1500); });

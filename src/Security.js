@@ -141,9 +141,23 @@ function isForeignRequest(req) {
     try { return new URL(h.origin).host !== h.host; } catch (e) { return true; }
 }
 
+/**
+ * Başka bir web sitesinin sayfasından gelen gönderme isteği kabul edilir mi? Tarayıcı eklentisi özel başlığıyla
+ * tanınır (siteler bu başlığı gönderemez: sunucu tarayıcının ön sorgusunda izin vermez). Yer imi, panelden
+ * sürüklenirken içine yazılan anahtarı gönderir. İkisi de yoksa istek rastgele bir siteden gelmiştir.
+ */
+function isAllowedSender(req, sentKey, castKey) {
+    if (!isForeignRequest(req)) return true;
+    const c = req.headers['x-sungate-client'];
+    if (c === 'userscript' || c === 'extension') return true;
+    if (typeof sentKey !== 'string' || !castKey) return false;
+    const a = Buffer.from(sentKey), b = Buffer.from(castKey);
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 /** http:// veya https:// ile başlayan link mi (yerel dosya yolu, file://, data: değil) */
 function isWebUrl(u) {
     return typeof u === 'string' && /^https?:\/\/\S/i.test(u.trim());
 }
 
-module.exports = { isForeignRequest, isWebUrl, isPrivateHost, isLanAddress, isTrustedHost, signPath, verifyPath, hashPin, checkPin, sessionToken, LoginLimiter, isLoopback };
+module.exports = { isForeignRequest, isAllowedSender, isWebUrl, isPrivateHost, isLanAddress, isTrustedHost, signPath, verifyPath, hashPin, checkPin, sessionToken, LoginLimiter, isLoopback };

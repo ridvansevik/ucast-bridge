@@ -15,6 +15,7 @@
  * yeniden açıldığında ilk karar buradan (yoksa kanal adından: "spor", "sport", "bein"…) gelir.
  */
 const fs = require('fs');
+const { killTree, lowPriority } = require('./Processes');
 const path = require('path');
 const { spawn } = require('child_process');
 const Yamnet = require('./Yamnet');
@@ -144,9 +145,9 @@ class StreamSampler {
      *           setTimer?: Function, clearTimer?: Function }} o
      */
     constructor({ everyMs = 20000, sampleMs = 10000, classify = classifyPcm, onResult, spawnFn = spawn, ffmpeg = 'ffmpeg',
-        setTimer = setTimeout, clearTimer = clearTimeout, firstDelayMs = 15000 } = {}) {
+        setTimer = setTimeout, clearTimer = clearTimeout, kill = killTree, firstDelayMs = 15000 } = {}) {
         this.everyMs = everyMs; this.sampleMs = sampleMs; this.classify = classify; this.onResult = onResult;
-        this.spawnFn = spawnFn; this.ffmpeg = ffmpeg; this.clearTimer = clearTimer;
+        this.spawnFn = spawnFn; this.ffmpeg = ffmpeg; this.clearTimer = clearTimer; this.kill = kill;
         // Sayaçlar sunucunun kapanmasını bekletmez
         this.setTimer = (fn, ms) => { const t = setTimer(fn, ms); if (t && t.unref) t.unref(); return t; };
         this.proc = null; this.busy = false; this.stopped = false;
@@ -170,12 +171,12 @@ class StreamSampler {
             proc = this.spawnFn(this.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-f', 'mpegts', '-i', 'pipe:0',
                 '-vn', '-sn', '-dn', '-map', '0:a:0?', '-ac', '1', '-ar', '16000', '-f', 's16le', 'pipe:1'], { windowsHide: true });
         } catch (e) { this.busy = false; return this._schedule(); }
-        this.proc = proc;
+        this.proc = lowPriority(proc);
         proc.on('error', () => { /* close olayı ilerletir */ });
         if (proc.stdin) proc.stdin.on('error', () => { });
         proc.stdout.on('data', (d) => chunks.push(d));
         const endTimer = this.setTimer(() => { try { proc.stdin.end(); } catch (e) { } }, this.sampleMs);
-        const killTimer = this.setTimer(() => { try { proc.kill(); } catch (e) { } }, this.sampleMs + 15000);
+        const killTimer = this.setTimer(() => { this.kill(proc); }, this.sampleMs + 15000);
         proc.on('close', () => {
             this.clearTimer(endTimer); this.clearTimer(killTimer);
             if (this.proc === proc) this.proc = null;
@@ -197,7 +198,7 @@ class StreamSampler {
     stop() {
         this.stopped = true;
         this.clearTimer(this.timer);
-        if (this.proc) { try { this.proc.kill(); } catch (e) { } this.proc = null; }
+        if (this.proc) { this.kill(this.proc); this.proc = null; }
     }
 }
 

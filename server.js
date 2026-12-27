@@ -176,12 +176,23 @@ const Auth = {
     pinHash: null,
     limiter: new LoginLimiter(),
     load() {
-        try { this.pinHash = JSON.parse(fs.readFileSync(AUTH_FILE, 'utf8')).pinHash || null; } catch (e) { this.pinHash = null; }
+        let s = {};
+        try { s = JSON.parse(fs.readFileSync(AUTH_FILE, 'utf8')) || {}; } catch (e) { /* dosya yok */ }
+        this.pinHash = s.pinHash || null;
+        this.castKey = typeof s.castKey === 'string' ? s.castKey : '';
     },
     save() {
         const tmp = AUTH_FILE + '.tmp';
-        fs.writeFileSync(tmp, JSON.stringify({ pinHash: this.pinHash }), 'utf8');
+        fs.writeFileSync(tmp, JSON.stringify({ pinHash: this.pinHash, ...(this.castKey ? { castKey: this.castKey } : {}) }), 'utf8');
         fs.renameSync(tmp, AUTH_FILE);
+    },
+    /** Yer iminin (bookmarklet) içindeki anahtar: ilk istendiğinde üretilir, sunucu yeniden başlasa da aynı kalır */
+    bookmarkKey() {
+        if (!this.castKey) {
+            this.castKey = crypto.randomBytes(18).toString('base64url');
+            try { this.save(); } catch (e) { Logger.warn('SECURITY', `Yer imi anahtarı kaydedilemedi: ${e.message}`); }
+        }
+        return this.castKey;
     },
     get enabled() { return !!this.pinHash; },
     token() { return sessionToken(this.pinHash); },
@@ -314,6 +325,7 @@ const watchStats = new WatchStats();
 // server.js parça parça modüllere ayrılıyor: src/services (iş mantığı, HTTP'den bağımsız) ve
 // src/routes (API uçları, RouteModule'den türer). Yeni modüller hizmetleri global'den değil buradan alır.
 const appContext = new AppContext({ config: ConfigManager, logger: Logger, errors: { sendError, handleError, explainError, contextOf } });
+appContext.register('castKey', () => Auth.bookmarkKey());
 appContext.register('mediaExtractor', mediaExtractor);
 appContext.register('archive', require('./src/ArchiveCatalog'));
 appContext.register('tmdb', tmdb);
@@ -404,7 +416,8 @@ app.use((req, res, next) => {
         hint: 'Güvenlik nedeniyle dosya ve ayar işlemleri sadece SunGate arayüzünden yapılabilir.'
     });
 });
-app.use('/api/cast', cors());
+// Ön sorguda yalnız Content-Type'a izin: bir site eklentinin başlığını (X-SunGate-Client) taklit edemesin
+app.use('/api/cast', cors({ methods: ['POST'], allowedHeaders: ['Content-Type'] }));
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 // ─── Kullanıcı Script'i Dinamik Sunumu (Localhost Yerine Gerçek IP) ───
@@ -1908,7 +1921,7 @@ app.get('/api/extension/info', (req, res) => {
     const dir = path.join(__dirname, 'tarayici-eklentisi');
     let version = '';
     try { version = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')).version; } catch (e) { }
-    res.json({ success: true, dir, version });
+    res.json({ success: true, dir, version, castKey: Auth.bookmarkKey() });
 });
 
 const { PcPower } = require('./src/PcPower');

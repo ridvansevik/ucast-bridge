@@ -11,6 +11,7 @@
  * FFmpeg dışındaki süreçlere dokunulmaz.
  */
 const { spawn: nodeSpawn } = require('child_process');
+const { killTree } = require('./Processes');
 const { sourceInputArgs } = require('./SubSync');
 
 /** FFmpeg argümanları: kaynağın sesi `start` saniyesinden, stereo MP3 */
@@ -29,10 +30,11 @@ function buildArgs(src, start) {
 
 class PhoneAudio {
     /**
-     * @param {{ spawn?: typeof nodeSpawn, logger?: object, max?: number }} [o]
+     * @param {{ spawn?: typeof nodeSpawn, kill?: typeof killTree, logger?: object, max?: number }} [o]
      */
-    constructor({ spawn = nodeSpawn, logger = console, max = 3 } = {}) {
+    constructor({ spawn = nodeSpawn, kill = killTree, logger = console, max = 3 } = {}) {
         this.spawn = spawn;
+        this.kill = kill;
         this.logger = logger;
         this.max = max;
         this.active = new Set();   // dinleyiciler (yanıtı açık olanlar)
@@ -56,7 +58,7 @@ class PhoneAudio {
         this.running++;
         let err = '', sent = 0, done = false, exited = false;
         const gone = () => { if (!exited) { exited = true; this.running--; } };
-        const entry = { kill: () => { if (!done) { done = true; try { proc.kill('SIGKILL'); } catch (e) { /* kapanmış */ } } } };
+        const entry = { kill: () => { if (!done) { done = true; this.kill(proc); } } };
         this.active.add(entry);
         const finish = () => { this.active.delete(entry); entry.kill(); };
         res.writeHead(200, {
