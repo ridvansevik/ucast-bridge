@@ -163,6 +163,10 @@ test('yazı tipi: Windows\'ta Segoe UI, yoksa Arial; hiçbiri yoksa null', () =>
     const arial = findFonts(has(new Set([`${win}/Fonts/arial.ttf`])), 'win32');
     assert.deepStrictEqual(arial, { light: `${win}/Fonts/arial.ttf`, regular: `${win}/Fonts/arial.ttf`, bold: `${win}/Fonts/arial.ttf`, symbol: null });
     assert.strictEqual(findFonts(() => false, 'linux'), null);
+    const lib = '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf';
+    assert.deepStrictEqual(findFonts(has(new Set([lib])), 'linux'), { light: lib, regular: lib, bold: lib, symbol: null });
+    const arch = '/usr/share/fonts/TTF/DejaVuSans.ttf';
+    assert.deepStrictEqual(findFonts(has(new Set([arch, lib])), 'linux'), { light: arch, regular: arch, bold: arch, symbol: arch });
 });
 
 /** Ekran yazısı dosyası: sabit boydadır, sonu sıfır baytla doldurulur (FFmpeg yazıyı ilk sıfırda bitirir) */

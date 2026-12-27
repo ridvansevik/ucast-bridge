@@ -170,13 +170,15 @@ function findFonts(exists = fs.existsSync, platform = process.platform) {
     ] : platform === 'darwin' ? [
         { light: '/System/Library/Fonts/Supplemental/Arial.ttf', regular: '/System/Library/Fonts/Supplemental/Arial.ttf', bold: '/System/Library/Fonts/Supplemental/Arial Bold.ttf' }
     ] : [
-        { light: '/usr/share/fonts/truetype/dejavu/DejaVuSans-ExtraLight.ttf', regular: '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', bold: '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf' },
-        { light: '/usr/share/fonts/dejavu/DejaVuSans.ttf', regular: '/usr/share/fonts/dejavu/DejaVuSans.ttf', bold: '/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf' }
+        // Debian/Ubuntu, openSUSE ve eski Fedora, yeni Fedora, Arch; DejaVu yoksa Liberation ya da Noto
+        ...['truetype/dejavu', 'dejavu', 'dejavu-sans-fonts', 'TTF', 'truetype'].map(d => ({ light: `/usr/share/fonts/${d}/DejaVuSans-ExtraLight.ttf`, regular: `/usr/share/fonts/${d}/DejaVuSans.ttf`, bold: `/usr/share/fonts/${d}/DejaVuSans-Bold.ttf` })),
+        ...['truetype/liberation', 'liberation-sans-fonts', 'liberation-sans', 'liberation'].map(d => ({ light: '', regular: `/usr/share/fonts/${d}/LiberationSans-Regular.ttf`, bold: `/usr/share/fonts/${d}/LiberationSans-Bold.ttf` })),
+        ...['truetype/noto', 'noto', 'google-noto'].map(d => ({ light: `/usr/share/fonts/${d}/NotoSans-Light.ttf`, regular: `/usr/share/fonts/${d}/NotoSans-Regular.ttf`, bold: `/usr/share/fonts/${d}/NotoSans-Bold.ttf` }))
     ];
     // Hava simgeleri (☀ ☁ ☂ ❄ ⛈) için; yoksa simge gösterilmez
     const symbols = platform === 'win32' ? [`${win}/Fonts/seguisym.ttf`]
         : platform === 'darwin' ? ['/System/Library/Fonts/Apple Symbols.ttf']
-            : ['/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', '/usr/share/fonts/dejavu/DejaVuSans.ttf'];
+            : sets.map(s => s.regular).filter(f => /DejaVuSans/.test(f));
     for (const s of sets) {
         if (!exists(s.regular)) continue;
         return {

@@ -36,6 +36,6 @@ jobs:
           cache: npm
       # Linux'ta gerçek FFmpeg isteyen testler de çalışsın
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
       - run: npm ci
-      - run: npm test
+      - run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./.github/hata-bildir.mjs --test-reporter-destination=stdout "test/*.test.js"
