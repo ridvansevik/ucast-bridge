@@ -1,4 +1,4 @@
-# Her push ve pull request'te testler GitHub'ın Windows makinesinde çalışır.
+# Her push ve pull request'te testler GitHub'ın Windows ve Linux makinelerinde çalışır.
 # TV'ye, X'e ya da internetteki yayınlara gidilmez: testler sahte TV / sahte kaynaklarla çalışır.
 # FFmpeg gerektiren birkaç test, makinede FFmpeg yoksa atlanır.
 name: Testler
@@ -19,7 +19,11 @@ concurrency:
 
 jobs:
   test:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false # biri bozulunca diğerinin sonucu da görülsün
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
       # Testler gerçek tarayıcı açmaz; Puppeteer'ın ~150 MB Chrome indirmesine gerek yok
@@ -30,5 +34,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      # Linux'ta gerçek FFmpeg isteyen testler de çalışsın
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: npm ci
       - run: npm test

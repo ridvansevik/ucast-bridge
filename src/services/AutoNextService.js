@@ -17,7 +17,7 @@ const isUrl = (u) => /^[a-z][a-z0-9+.-]*:\/\//i.test(u);
 
 /** Aynı dosya mı? (C:/a/b.mkv ile C:\a\B.mkv Windows'ta aynıdır) */
 function samePath(x, y, platform = process.platform) {
-    const n = (p) => path.resolve(p);
+    const n = (p) => (platform === 'win32' ? path.win32 : path.posix).resolve(p);
     return platform === 'win32' ? n(x).toLowerCase() === n(y).toLowerCase() : n(x) === n(y);
 }
 

@@ -28,7 +28,7 @@ function setup(extra = {}) {
     const q = new QueueService({
         playback,
         cast: { cast: async (body) => { casts.push(body); if (extra.failCast) throw new Error('TV yanıt vermedi'); return { success: true }; } },
-        exists: (p) => p.startsWith('C:\\'),
+        exists: (p) => p.startsWith('C:\\') || p.startsWith('/Filmler/'),
         now: () => t, logger: quiet, ...extra
     });
     return { q, casts, playback, tick: (ms) => { t += ms; } };
@@ -38,7 +38,7 @@ test('ekleme: link ya da var olan dosya; başlık yoksa linkten', () => {
     const { q } = setup();
     const a = q.add({ videoUrl: YT, title: '  Klip   adı ' });
     assert.strictEqual(a.title, 'Klip adı');
-    const b = q.add({ videoUrl: 'C:\\Filmler\\Film Adı.mkv' });
+    const b = q.add({ videoUrl: process.platform === 'win32' ? 'C:\\Filmler\\Film Adı.mkv' : '/Filmler/Film Adı.mkv' });
     assert.strictEqual(b.title, 'Film Adı');
     assert.strictEqual(q.size(), 2);
     assert.throws(() => q.add({ videoUrl: 'D:\\yok.mkv' }), /dosya değil/);
