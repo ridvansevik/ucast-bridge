@@ -311,7 +311,7 @@ sungate/
 │   ├── M3uParser.js       IPTV listesi ayrıştırıcı
 │   ├── FileBrowser.js     Yerel dosya gezgini
 │   └── ConfigManager.js   Ayar dosyası
-└── docs/                  Kod yapısı (Kod_Yapisi.md) ve TV protokolü (TV_Protokolu.md)
+└── docs/                  Teknoloji rehberi (Teknoloji_Rehberi.md), kod yapısı (Kod_Yapisi.md) ve TV protokolü (TV_Protokolu.md)
 ```
 
 ## Testler
