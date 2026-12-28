@@ -188,4 +188,16 @@ function isInternetShare(p) {
     return !host || !isTrustedHost(host);
 }
 
-module.exports = { isCrossSiteLoad, isInternetShare, isForeignRequest, isAllowedSender, isWebUrl, isPrivateHost, isLanAddress, isTrustedHost, signPath, verifyPath, hashPin, checkPin, sessionToken, LoginLimiter, isLoopback };
+const PROXY_HEADERS = ['x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'x-real-ip', 'forwarded', 'cf-connecting-ip', 'cf-ray', 'true-client-ip', 'x-client-ip', 'fly-client-ip', 'tailscale-user-login'];
+
+/**
+ * İstek bir tünelden / ters vekilden mi geçti (ngrok, Cloudflare Tunnel, nginx…)? Tünel programı bu bilgisayarda çalıştığı için
+ * bağlantı 127.0.0.1'den gelir; internetteki biri "bilgisayarın kendisi" sanılıp şifre sorulmadan içeri alınırdı.
+ * Başlık eklemeyen düz TCP tünelleri buradan anlaşılamaz.
+ */
+function isProxied(req) {
+    const h = (req && req.headers) || {};
+    return PROXY_HEADERS.some(n => h[n] !== undefined);
+}
+
+module.exports = { isProxied, isCrossSiteLoad, isInternetShare, isForeignRequest, isAllowedSender, isWebUrl, isPrivateHost, isLanAddress, isTrustedHost, signPath, verifyPath, hashPin, checkPin, sessionToken, LoginLimiter, isLoopback };

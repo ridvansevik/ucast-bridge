@@ -5775,14 +5775,15 @@
       const st = $('#sec-status');
       st.className = 'help ' + (s.pin ? 'help--ok' : 'help--warn');
       st.textContent = s.pin ? '● Panel şifresi açık. Telefon uygulamasında da TV sekmesi › Bilgisayar paneli bölümüne aynı şifreyi yazın.' : 'Panel şifresi kapalı: ev ağındaki her cihaz panele girebilir.';
+      $('#sec-cur-field').hidden = !s.pin || s.local;
       $('#sec-clear').hidden = !s.pin;
       $('#sec-logout').hidden = !s.pin || s.local;
       $('#sec-set').textContent = s.pin ? 'Şifreyi değiştir' : 'Şifre koy';
     },
     async set(pin) {
       try {
-        const r = await api('/api/security', { method: 'POST', body: { pin }, label: 'Panel şifresi' });
-        $('#sec-pin').value = '';
+        const r = await api('/api/security', { method: 'POST', body: { pin, current: $('#sec-cur').value }, label: 'Panel şifresi' });
+        $('#sec-pin').value = $('#sec-cur').value = '';
         this.render(r.security);
         Guest.load();
         toast('success', pin ? 'Panel şifresi kaydedildi' : 'Panel şifresi kaldırıldı');

@@ -1,7 +1,7 @@
 /** Başka sitelerden gelen istekler, internetteki ağ yolları ve günlükte hesap bilgisi. */
 const test = require('node:test');
 const assert = require('node:assert');
-const { isCrossSiteLoad, isInternetShare } = require('../src/Security');
+const { isCrossSiteLoad, isInternetShare, isProxied } = require('../src/Security');
 const { redact } = require('../src/Logger');
 const ProxyManager = require('../src/ProxyManager');
 
@@ -33,4 +33,9 @@ test('günlükte IPTV hesabı görünmez, adresin kalanı okunur', () => {
 test('/proxy/__proto__ ve /proxy/constructor kayıt sayılmaz', () => {
     const p = new ProxyManager({});
     for (const id of ['__proto__', 'constructor', 'toString']) assert.equal(p.get(id), undefined);
+});
+
+test('tünelden gelen istek tanınır; ev ağındaki tarayıcı ve TV tünel sayılmaz', () => {
+    for (const h of ['x-forwarded-for', 'cf-connecting-ip', 'forwarded', 'x-real-ip', 'x-forwarded-proto']) assert.equal(isProxied({ headers: { host: 'localhost:3000', [h]: '' } }), true, h);
+    assert.equal(isProxied({ headers: { host: 'localhost:3000', 'user-agent': 'x', referer: 'http://localhost:3000/' } }), false);
 });

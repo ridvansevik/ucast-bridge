@@ -249,7 +249,8 @@ Sunucu her video için ayrı FFmpeg açar; kapanınca bunların arkada kalmamas�
 | Panel şifresi | scrypt + rastgele tuz; şifrenin kendisi hiçbir yerde durmaz |
 | Misafir oturumu, dosya adresleri | HMAC-SHA256 imzası: adres değiştirilirse geçersiz olur |
 | Şifre ve imza karşılaştırma | Sabit süreli karşılaştırma (`timingSafeEqual`), süreden tahmin edilemez |
-| Dışarıdan erişim | Yalnız ev ağı; `Host` başlığı da denetlenir (DNS rebinding) |
+| Dışarıdan erişim | Yalnız ev ağı; `Host` başlığı da denetlenir (DNS rebinding). Tünelden (ngrok, Cloudflare…) gelen istek reddedilir; başlık eklemeyen düz TCP tüneli ayırt edilemez, kullanılmamalı |
+| Şifreyi değiştirme / kaldırma | Başka cihazdan yapılırken mevcut şifre de istenir |
 | SponsorBlock gizliliği | Video kimliği değil, SHA-256 özetinin ilk 4 harfi gönderilir |
 
 **Kim ne yapabilir?** Panel şifresi isteğe bağlıdır ve başta kapalıdır.

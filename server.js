@@ -157,7 +157,7 @@ setTimeout(() => { try { require('./src/VodHls').VodSession.cleanupDirs(Paths.da
 // Güvenlik: Sadece ev ağından erişim + başka sitelerden gelen istekleri engelle
 // ═══════════════════════════════════════════════
 
-const { isLanAddress, isTrustedHost, signPath, verifyPath, hashPin, checkPin, sessionToken, LoginLimiter, isLoopback, isWebUrl, isCrossSiteLoad, isInternetShare } = require('./src/Security');
+const { isLanAddress, isTrustedHost, signPath, verifyPath, hashPin, checkPin, sessionToken, LoginLimiter, isLoopback, isWebUrl, isCrossSiteLoad, isInternetShare, isProxied } = require('./src/Security');
 
 /** TV'ye verilecek yerel dosya adresi (imzalı: ağdaki başka cihaz başka dosya isteyemez) */
 /** Cihaz testinde TV'nin açtığı ek biçimler (H.265, 1080p 60 kare); test yapılmadıysa hepsi kapalı */
@@ -373,6 +373,16 @@ app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     next();
 });
+let proxyWarnedAt = 0;
+app.use((req, res, next) => {
+    // Sunucu internete açılmak için hazır değil: tünelden gelen istek, şifre olsa da olmasa da içeri alınmaz (TV adresleri dahil)
+    if (!isProxied(req)) return next();
+    if (Date.now() - proxyWarnedAt > 60000) {
+        proxyWarnedAt = Date.now();
+        Logger.warn('SECURITY', '⛔ Tünel / vekil sunucu üzerinden gelen istek reddedildi: SunGate yalnız ev ağından kullanılabilir.');
+    }
+    res.status(403).send('Forbidden');
+});
 app.use((req, res, next) => { tvPresence.track(req, res); next(); });
 // Panel / telefon uygulaması kullanılıyor: bilgisayar uyumasın (bilgisayarın kendi tarayıcısında açık
 // kalan panel sayılmaz; başında biri varsa zaten klavye/fareden anlaşılır)
@@ -430,7 +440,7 @@ app.use((req, res, next) => {
 });
 // Origin'siz istekler (<img>, <script>, link): başka bir site API'yi bu yolla da tetikleyemesin
 app.use((req, res, next) => {
-    if (!req.path.startsWith('/api/')) return next();
+    if (!/^\/api\//i.test(req.path)) return next(); // Express büyük/küçük harf ayırmaz: /API/ de aynı uçtur
     const client = req.headers['x-sungate-client'];
     if (!CROSS_ORIGIN_ALLOWED.has(req.path) && !AUTH_FREE.some(re => re.test(req.path)) && client !== 'userscript' && client !== 'extension' && isCrossSiteLoad(req)) {
         Logger.warn('SECURITY', `⛔ Başka bir siteden gelen istek engellendi: ${req.method} ${req.path}`);
@@ -444,6 +454,8 @@ app.use((req, res, next) => {
 });
 // Ön sorguda yalnız Content-Type'a izin: bir site eklentinin başlığını (X-SunGate-Client) taklit edemesin
 app.use('/api/cast', cors({ methods: ['POST'], allowedHeaders: ['Content-Type'] }));
+// Şifre girmeden ulaşılan uçlar: küçük gövde yeter (dev istekle sunucu meşgul edilemesin)
+app.use(['/api/login', '/api/yeargame/play', '/api/guest'], express.json({ limit: '16kb' }), express.urlencoded({ extended: false, limit: '16kb' }));
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 // ─── Kullanıcı Script'i Dinamik Sunumu (Localhost Yerine Gerçek IP) ───
@@ -539,10 +551,21 @@ app.post('/api/logout', (req, res) => {
     res.json({ success: true });
 });
 app.get('/api/security', (req, res) => res.json({ success: true, security: { pin: Auth.enabled, local: isLoopback(req.socket.remoteAddress) } }));
-/** { pin: "yeni" } → şifre koy / değiştir; { pin: "" } → kaldır. Değiştirmek için mevcut oturum yeterli. */
+/** { pin: "yeni", current } → şifre koy / değiştir; { pin: "", current } → kaldır. Başka cihazdan değiştirirken mevcut şifre de istenir. */
 app.post('/api/security', (req, res) => {
     const pin = req.body && typeof req.body.pin === 'string' ? req.body.pin.trim() : null;
     if (pin === null) return sendError(res, 400, 'Şifre belirtilmedi.', { code: 'MISSING_INPUT' });
+    // Açık kalmış ya da ele geçmiş bir telefon şifreyi kaldıramasın. Unutulursa bu bilgisayardan değiştirilir.
+    const ip = String(req.socket.remoteAddress || '');
+    if (Auth.enabled && !isLoopback(ip)) {
+        const wait = Auth.limiter.waitMs(ip);
+        if (wait) return sendError(res, 429, `Çok fazla yanlış deneme. ${Math.ceil(wait / 1000)} sn sonra tekrar deneyin.`, { code: 'TOO_MANY' });
+        if (!checkPin(req.body.current, Auth.pinHash)) {
+            Auth.limiter.fail(ip);
+            return sendError(res, 403, 'Mevcut şifre yanlış.', { code: 'BAD_PIN', hint: 'Unuttuysanız SunGate\'in çalıştığı bilgisayarda Ayarlar › Güvenlik\'ten yenisini koyun.' });
+        }
+        Auth.limiter.ok(ip);
+    }
     if (pin && (pin.length < 6 || pin.length > 64)) return sendError(res, 400, 'Şifre en az 6 karakter olmalı.', { code: 'BAD_INPUT', hint: 'Tahmin edilmesi zor, en az 6 karakterli bir şifre seçin (ör. harf + rakam).' });
     try {
         Auth.pinHash = pin ? hashPin(pin) : null;
@@ -551,7 +574,7 @@ app.post('/api/security', (req, res) => {
     Logger.success('SECURITY', pin ? '🔒 Panel şifresi ayarlandı.' : '🔓 Panel şifresi kaldırıldı.');
     // Şifreyi koyan cihaz çıkış yapmış olmasın
     if (pin) res.setHeader('Set-Cookie', `sg_auth=${encodeURIComponent(Auth.token())}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${400 * 24 * 3600}`);
-    res.json({ success: true, security: { pin: Auth.enabled } });
+    res.json({ success: true, security: { pin: Auth.enabled, local: isLoopback(ip) } });
 });
 
 // OpenSubtitles şifresi panele geri gönderilmez; sadece kayıtlı olup olmadığı söylenir
@@ -2108,6 +2131,7 @@ app.get('*', (req, res) => {
 
 // ─── Express hata yakalayıcı (bozuk JSON gövdesi vb.) ───
 app.use((err, req, res, next) => {
+    if (err && err.type === 'entity.too.large') return sendError(res, 413, 'İstek çok büyük.', { code: 'TOO_LARGE' });
     if (err && err.type === 'entity.parse.failed') {
         return sendError(res, 400, 'İstek gövdesi okunamadı (geçersiz JSON).', { code: 'BAD_JSON', detail: err.message });
     }
