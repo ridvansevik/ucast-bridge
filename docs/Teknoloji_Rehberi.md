@@ -222,8 +222,12 @@ ne oldu (`error`), ne yapmalı (`hint`), kod (`code`), teknik ayrıntı (`detail
 | Ekran kartı kodlayıcısı çalışmıyor | İşlemciye geçilir |
 | Sunucu çöktü | Arka plan kipinde [bekçi](../scripts/bekci.js) 2, 4, 8… en çok 30 sn bekleyip yeniden başlatır |
 
-**Günlük nerede?** Son 500 kayıt bellekte durur; paneldeki **Günlük** düğmesi bunları gösterir. Arka plan kipinde hepsi `veri/logs/sunucu.log`
-dosyasına da yazılır (5 MB'ı geçince açılışta `.old` olur). Pencereli kipte dosyaya yazılmaz, kayıtlar o pencerededir.
+**Günlük nerede?** Son 500 kayıt bellekte durur; paneldeki **Günlük** düğmesi bunları gösterir. Hepsi, ayrıntılarıyla (hata yığını, FFmpeg
+komutları ve hızı, istekler), `veri/logs/gunluk-TARİH.log` dosyalarına da yazılır ([LogFile.js](../src/LogFile.js); 14 gün, en çok 150 MB) ve
+panelde **Günlük › Geçmiş** ile aranır. Arka plan kipinde konsol çıktısı ayrıca `sunucu.log` dosyasındadır (Node'un kendisi çökerse nedeni burada).
+
+**Takılmanın nedeni:** `FFMPEG` satırlarında `speed=` 1x'in altındaysa bilgisayar yetişemiyordur; `HTTP error` / `Kaynak koptu` varsa sorun
+sitededir; `TV ağdan kayboldu` varsa Wi-Fi'dadır; `sn takıldı` varsa bilgisayar meşguldür.
 
 **Hata ayıklama sırası:** Günlük'te kırmızı satırı bul → köşeli parantezdeki modül adına bak (`[FFMPEG]`, `[SECURITY]`…) →
 **Ayarlar › Sistem durumu**'ndan araçları denetle → yetmezse sunucuyu `DEBUG=1` ile aç.

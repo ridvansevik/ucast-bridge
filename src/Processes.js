@@ -3,6 +3,7 @@
  */
 const os = require('os');
 const { spawn, spawnSync } = require('child_process');
+const Logger = require('./Logger');
 
 /**
  * Süreci ALT SÜREÇLERİYLE BİRLİKTE kapatır.
@@ -39,4 +40,19 @@ function lowPriority(proc) {
     return proc;
 }
 
-module.exports = { killTree, lowPriority };
+/**
+ * FFmpeg'in nasıl çalıştırıldığı ve nasıl bittiği kalıcı günlüğe yazılır (paneli doldurmaz).
+ * Tarayıcının çerezlerini taşıyan başlıklar yazılmaz; adreslerdeki hesap bilgilerini Logger gizler.
+ */
+function traceFfmpeg(label, proc, args) {
+    const at = Date.now();
+    const shown = args.map((a, i) => (/^-(headers|cookies|user_agent)$/.test(args[i - 1]) ? '***' : /[\s;|]/.test(a) ? `"${a}"` : a)).join(' ');
+    Logger.trace('debug', 'FFMPEG', `${label} başladı (PID ${proc.pid || '?'}): ffmpeg ${shown.slice(0, 3000)}`);
+    proc.on('close', (code, signal) => {
+        const c = code > 0x7fffffff ? code - 0x100000000 : code;
+        Logger.trace('debug', 'FFMPEG', `${label} bitti (PID ${proc.pid || '?'}, kod ${c}${signal ? `, ${signal}` : ''}, ${Math.round((Date.now() - at) / 1000)} sn çalıştı)`);
+    });
+    return proc;
+}
+
+module.exports = { killTree, lowPriority, traceFfmpeg };

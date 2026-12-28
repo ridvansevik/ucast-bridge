@@ -157,6 +157,7 @@ function explainError(err, context = '') {
  */
 function sendError(res, status, message, extra = {}) {
     if (res.headersSent) return;
+    if (res.locals) res.locals.sgError = `${extra.code || 'ERROR'}: ${message}`; // istek kaydına (src/Diagnostics.js)
     res.status(status).json({
         success: false,
         error: message,
@@ -177,6 +178,7 @@ function sendError(res, status, message, extra = {}) {
 function handleError(res, err, context, logModule = 'SERVER', status = 500) {
     const info = explainError(err, context);
     Logger.error(logModule, `${info.message}${info.detail && info.detail !== info.message ? ` (${info.detail.split('\n')[0]})` : ''}`);
+    if (err instanceof Error && err.stack) Logger.trace('error', logModule, `(${context}) ${err.stack}`);
     sendError(res, status, info.message, info);
 }
 

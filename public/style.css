@@ -887,6 +887,11 @@ select:focus { border-color: var(--accent); outline: none; }
 .drawer__head h2 { font-size: 1.05rem; }
 .drawer__tools { display: flex; align-items: center; gap: 12px; padding: 12px 18px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
 .drawer__tools .btn { margin-left: auto; }
+.log-archive { display: flex; gap: 8px; flex: 1 1 100%; }
+.log-archive select { flex: 0 1 170px; min-width: 0; height: 38px; }
+.log-archive input { flex: 1; min-width: 0; height: 38px; }
+.log-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.log__msg { white-space: pre-wrap; }
 .drawer__foot { padding: 10px 18px; font-size: 0.78rem; color: var(--muted); border-top: 1px solid var(--border); }
 
 .log { list-style: none; margin: 0; padding: 6px 0; overflow-y: auto; flex: 1; font-size: 0.84rem; }

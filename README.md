@@ -144,6 +144,7 @@ Başka bir cihazda denediyseniz sonucu bir issue olarak yazarsanız listeye ekle
 - **Kumanda:** Tüm tuşlar, renk ve numara tuşları; klavye kısayolları.
 - **Dönüştürme:** FFmpeg ile TV'nin açamadığı formatlar dönüştürülür. NVIDIA/Intel donanım hızlandırması çalışmıyorsa otomatik olarak işlemciye (CPU) geçilir.
 - **Anlaşılır hatalar:** Her hata "ne oldu → ne yapmalı → teknik detay" olarak gösterilir. Sağ üstteki **Günlük** düğmesi sunucu kayıtlarını canlı gösterir; **Ayarlar › Sistem durumu** FFmpeg, yt-dlp, kodlayıcı ve TV bağlantısını kontrol eder.
+- **Kalıcı kayıt ve sorun raporu:** Her şey `veri/logs/gunluk-TARİH.log` dosyalarına da yazılır ve 14 gün saklanır (en çok 150 MB): hatalar ve nedenleri, FFmpeg komutları ve hızı, başarısız istekler, paneldeki / telefondaki hatalar, TV'nin ağdan kaybolması, bellek ve disk durumu, düzgün kapanmayan sunucu. Günlük'te **Geçmiş** ile gün seçilip aranır. TV'de aksaklık olunca **Şu an sorun var** o anı işaretler; **Sorun raporu al** tek dosya verir (tam adresler, hesaplar ve kullanıcı adı gizlenir).
 
 ## Dil (Türkçe / English)
 
@@ -241,7 +242,7 @@ sungate/
 │   ├── resume.json, watched.json, stats.json, favorites.json, queue.json, schedules.json …  Kaldığın yerler, izleme geçmişi, favoriler…
 │   ├── kayitlar/          Canlı yayın kayıtları
 │   ├── uploads/           Telefondan gönderilenler
-│   ├── logs/              Arka plan günlükleri
+│   ├── logs/              Kalıcı günlük (14 gün) ve arka plan çıktısı
 │   ├── cookies.txt        (isteğe bağlı) Giriş isteyen yayınlar için tarayıcı çerezleri
 │   └── hls_output/, gecici/  Geçici dosyalar
 ├── vendor/                İndirilen araçlar: yt-dlp(.exe), YouTube "Yansıt" bileşeni (depoda yok)
@@ -268,6 +269,8 @@ sungate/
 │   ├── FavoritesStore.js  Cihazlar arası ortak favoriler
 │   ├── RangeParser.js     TV'nin sarma (HTTP Range) istekleri
 │   ├── Logger.js          Konsol + arayüz günlüğü
+│   ├── LogFile.js         Kalıcı günlük dosyaları (günlük dosya, sınır, arama)
+│   ├── Diagnostics.js     Tanı kayıtları (istekler, TV, uyku, bellek, disk) ve sorun raporu
 │   ├── TranscodeEngine.js FFmpeg dönüştürme (pipe / HLS)
 │   ├── BlackBars.js       Görüntüye gömülü siyah şeritleri bulma ve kırpma hesabı
 │   ├── HdrTonemap.js      HDR → SDR renk çevirme (BT.2390 eğrisi, .cube renk tablosu)

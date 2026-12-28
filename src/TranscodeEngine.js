@@ -23,7 +23,7 @@ const os = require('os');
 const ConfigManager = require('./ConfigManager');
 const MatchDetect = require('./MatchDetect');
 
-const { killTree } = require('./Processes');
+const { killTree, traceFfmpeg } = require('./Processes');
 
 class TranscodeEngine {
     static _activeProcesses = new Set();
@@ -232,6 +232,9 @@ class TranscodeEngine {
         /Opening '.*' for reading/i
     ];
 
+    /** FFmpeg'in her açılışta yazdığı tanıtım satırları: günlüğe yazılmaz (kaynağın Stream satırları kalır) */
+    static BANNER_STDERR = /^(ffmpeg version|built with|configuration:|lib(av|sw|postproc)\w*\s|Metadata:|Side data:|Press \[q\]|Stream mapping:|Stream #\S+ -> |cpb:|(title|service_name|service_provider|encoder|major_brand|minor_version|compatible_brands|handler_name|vendor_id|creation_time|DURATION|BPS|NUMBER_OF_\w+|_STATISTICS\w*|variant_bitrate)[\w-]*\s*:|\[lib\w+ @ \S+\] (using |profile |264 - |frame [IPB]:|mb [IPB]|kb\/s|i16|i8|i4|ref |Weighted|coded y|8x8 |consecutive ))/i;
+
     /**
      * FFmpeg stderr satırlarını sınıflandırır:
      *  - bilinen zararsız başlangıç uyarıları → tek bir bilgi satırı (bir kez)
@@ -240,13 +243,12 @@ class TranscodeEngine {
      * @param {string} label - günlükte görünecek iş adı ('Yayın' / 'HLS')
      */
     static _watchStderr(label) {
-        let errorLogged = false, harmlessNoted = false;
+        let errorLogged = false, harmlessNoted = false, windowAt = 0, written = 0, speedAt = 0;
         return (chunk) => {
             const text = chunk.toString();
             for (const raw of text.split(/\r?\n/)) {
                 const line = raw.trim();
                 if (!line) continue;
-                Logger.debug('FFMPEG', line);
                 if (TranscodeEngine.HARMLESS_STDERR.some(re => re.test(line))) {
                     if (!harmlessNoted) {
                         harmlessNoted = true;
@@ -254,6 +256,16 @@ class TranscodeEngine {
                     }
                     continue;
                 }
+                // İlerleme satırı: dakikada bir. speed=1x'in altındaysa bilgisayar yayına yetişemiyordur (TV'de donma)
+                if (/^(frame|size)=.*time=/.test(line)) {
+                    if (Date.now() - speedAt > 60000) { speedAt = Date.now(); Logger.debug('FFMPEG', `${label} hızı: ${line.replace(/\s+/g, ' ').slice(0, 200)}`); }
+                    continue;
+                }
+                if (TranscodeEngine.BANNER_STDERR.test(line)) continue;
+                // Bozuk yayında FFmpeg saniyede yüzlerce satır yazar: günlüğe dakikada en fazla 40'ı
+                if (Date.now() - windowAt > 60000) { windowAt = Date.now(); written = 0; }
+                if (++written <= 40) Logger.debug('FFMPEG', `${label}: ${line.slice(0, 500)}`);
+                else if (written === 41) Logger.debug('FFMPEG', `${label}: … (bu dakikanın kalan satırları yazılmıyor)`);
                 if (!errorLogged && /\berror\b|Invalid data|Error opening|Connection refused|Server returned|Unable to|No such file|not found|Permission denied/i.test(line)) {
                     errorLogged = true;
                     Logger.error('FFMPEG', `${label} hatası: ${line.substring(0, 240)}`);
@@ -1150,6 +1162,7 @@ class TranscodeEngine {
             startedAt = Date.now();
             lastDataAt = Date.now();
             TranscodeEngine._activeProcesses.add(proc);
+            traceFfmpeg('Yayın', proc, ffmpegArgs);
 
             // ffmpeg bulunamazsa / başlatılamazsa sunucu çökmesin, TV bağlantısı kapatılsın
             proc.on('error', (err) => {
@@ -1311,6 +1324,7 @@ class TranscodeEngine {
         const proc = spawn(TranscodeEngine.binFor(ffmpegArgs), ffmpegArgs, { windowsHide: true });
         this._hlsProcess = proc;
         TranscodeEngine._activeProcesses.add(proc);
+        traceFfmpeg('HLS', proc, ffmpegArgs);
 
         let spawnError = null;
         proc.on('error', (err) => {

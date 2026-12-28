@@ -387,6 +387,8 @@ async function stop({ quiet = false } = {}) {
         list = findOwnProcesses();
         for (const p of list) { try { process.kill(p.pid, 'SIGKILL'); } catch (e) { } }
     }
+    // Zorla kapatılan sunucu bu izi silemez; bilerek durdurma "düzgün kapanmadı" sayılmasın (src/Diagnostics.js)
+    if (n) { try { fs.unlinkSync(path.join(LOG_DIR, 'calisiyor.json')); } catch (e) { /* yok */ } }
     if (!quiet) say(n ? `SunGate durduruldu (${n} süreç).` : 'Çalışan SunGate sunucusu bulunamadı.');
     return n;
 }

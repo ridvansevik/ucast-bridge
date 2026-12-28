@@ -18,6 +18,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 const Logger = require('./Logger');
+const { traceFfmpeg } = require('./Processes');
 const { DENIED_RE } = require('./StreamCheck');
 
 const SEGMENT_SEC = 6;
@@ -376,6 +377,7 @@ class VodSession {
         const proc = spawn('ffmpeg', args, { windowsHide: true });
         const TE = this.engine.constructor;
         TE._activeProcesses.add(proc);
+        traceFfmpeg('Film', proc, args);
         const run = { no, proc, start: i, next: i, exited: false, code: null, list: path.join(this.dir, `r${no}.csv`), gpu: args.includes('-hwaccel_output_format'), auto: args.includes('-hwaccel') };
         this.run = run;
         proc.on('error', (err) => {

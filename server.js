@@ -115,6 +115,27 @@ function qualityParams(q) {
 
 // ─── Express Kurulumu ───
 const app = express();
+// Kalıcı günlük ve sorun raporu (src/LogFile.js, src/Diagnostics.js): her istekten önce kurulur
+const LogFile = require('./src/LogFile');
+const { Diagnostics } = require('./src/Diagnostics');
+const logFile = new LogFile({ dir: Paths.data('logs') });
+Logger.attach(logFile);
+process.on('exit', () => logFile.close());
+const diagnostics = new Diagnostics({
+    logger: Logger, file: logFile, version: require('./package.json').version,
+    config: () => ConfigManager.getAll(),
+    devices: () => tvService.devices(),
+    ffmpegCount: () => TranscodeEngine._activeProcesses.size,
+    state: () => {
+        const { playback, history, ...pb } = playbackService.view() || {};
+        return {
+            oynatma: playback || pb, tv: tvService.devices().map(d => ({ ip: d.ip, ad: d.name, sonSinyalSn: Math.round((Date.now() - d.lastSeen) / 1000) })),
+            ffmpeg: { acik: TranscodeEngine._activeProcesses.size, encoder: TranscodeEngine._encoderSupport }, ytdlp: ytdlpState.version,
+            kayit: !!recorder.current, bosEkran: ambient.active, bellekMB: Math.round(process.memoryUsage().rss / 1048576)
+        };
+    }
+});
+app.use(diagnostics.requests());
 const PORT = process.env.PORT || ConfigManager.get('serverPort');
 // Film sitesi HLS'i FFmpeg'e bu aracıyla verilir: 429'da bekleyip yeniden dener, parça atlanmaz (src/HlsRelay.js)
 const hlsRelay = new (require('./src/HlsRelay').HlsRelay)({ port: PORT, logger: Logger, mediaHeaders: require('./src/MediaHeaders') });
@@ -1962,6 +1983,41 @@ app.get('/api/logs', (req, res) => {
     const level = ['warn', 'error'].includes(req.query.level) ? req.query.level : null;
     res.json({ success: true, entries: Logger.getEntries(since, level) });
 });
+// Diskteki günlük: hangi günler var, bir günün kayıtları (arama + yalnız sorunlar), tek dosyalık sorun raporu
+app.get('/api/logs/days', (req, res) => res.json({ success: true, days: logFile.days() }));
+app.get('/api/logs/archive', async (req, res) => {
+    const day = String(req.query.day || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return sendError(res, 400, 'Gün belirtilmedi.', { code: 'BAD_INPUT' });
+    try {
+        const entries = await logFile.read({ day, problems: req.query.problems === '1', q: String(req.query.q || '').slice(0, 100), limit: 500 });
+        res.json({ success: true, entries });
+    } catch (e) { handleError(res, e, contextOf(req)); }
+});
+app.get('/api/logs/report', async (req, res) => {
+    try {
+        const text = await diagnostics.report();
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store');
+        res.send(text);
+    } catch (e) { handleError(res, e, contextOf(req)); }
+});
+app.post('/api/logs/mark', (req, res) => {
+    diagnostics.mark(req.body && typeof req.body.note === 'string' ? req.body.note : '');
+    res.json({ success: true });
+});
+// Paneldeki / telefondaki hatalar da dosyaya yazılır (dakikada en fazla 60: döngüye giren sayfa günlüğü doldurmasın)
+let clientLog = { at: 0, n: 0 };
+app.post('/api/logs/client', (req, res) => {
+    if (Date.now() - clientLog.at > 60000) clientLog = { at: Date.now(), n: 0 };
+    const list = req.body && Array.isArray(req.body.entries) ? req.body.entries.slice(0, 20) : [];
+    const who = String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+    for (const e of list) {
+        if (!e || typeof e.message !== 'string' || ++clientLog.n > 60) continue;
+        const at = new Date(e.time);
+        Logger.trace(e.level === 'warn' ? 'warn' : 'error', 'ARAYÜZ', `${who}${Number.isFinite(at.getTime()) ? ` (${at.toLocaleTimeString('tr-TR')})` : ''}: ${e.message.slice(0, 500)}${typeof e.detail === 'string' && e.detail ? `\n${e.detail.slice(0, 1500)}` : ''}`);
+    }
+    res.json({ success: true });
+});
 
 // ═══════════════════════════════════════════════
 // API: Sistem Durumu (FFmpeg, yt-dlp, encoder, TV)
@@ -2159,6 +2215,7 @@ const server = app.listen(PORT, () => {
   ╚═══════════════════════════════════════════════╝
   📱  Telefondan açmak için: http://${tvService.localIpFor(ConfigManager.get('defaultTvIp') || null)}:${PORT}
   `);
+    diagnostics.start();
     // Aniden kapanmış bir önceki sunucudan kalan boşta ekran yayını; sonra deprem izleme
     ambient.killOrphans().catch(() => { });
     quakes.start();
@@ -2198,6 +2255,8 @@ process.on('uncaughtException', (err) => {
 });
 
 process.on('unhandledRejection', (reason) => {
-    Logger.error('SERVER', `⚠️ İşlenmemiş Promise hatası: ${reason}`);
+    Logger.error('SERVER', `⚠️ İşlenmemiş Promise hatası: ${reason}`, reason instanceof Error ? reason : null);
 });
+// Node'un kendi uyarıları (sızan dinleyici, kullanımdan kalkan özellik…)
+process.on('warning', (w) => Logger.trace('warn', 'NODE', w.stack || `${w.name}: ${w.message}`));
 

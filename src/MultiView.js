@@ -15,6 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn: nodeSpawn } = require('child_process');
 const { killTree } = require('./TranscodeEngine');
+const { traceFfmpeg } = require('./Processes');
 const { findFonts } = require('./AmbientScreen');
 const MediaHeaders = require('./MediaHeaders');
 const { SegmentStream } = require('./SegmentStream');
@@ -407,6 +408,7 @@ class MultiView {
         // Yeniden açılırsa sıra numarası ileriden sürer (TV eski parçayı yeni sanmasın)
         const args = encodeArgs({ W: this.W, H: this.H, encoder, maxrate: this.q.maxrate, bufsize: this.q.bufsize, first: Math.ceil(this.made / FPS / SEG) });
         const p = this.enc = this.spawn('ffmpeg', args, { cwd: this.dir, windowsHide: true, stdio: ['pipe', 'ignore', 'pipe', 'pipe'] });
+        traceFfmpeg('Çoklu ekran', p, args);
         let err = '', over = false;
         p.stdin.on('error', () => { });
         p.stdio[3].on('error', () => { });

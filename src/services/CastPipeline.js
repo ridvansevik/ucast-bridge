@@ -76,6 +76,7 @@ class CastPipeline {
         // Çözünürlüğe göre bitrate ayarları
         const { targetHeight, maxrate, bufsize } = qualityParams(quality);
         Logger.info('SERVER', `🎬 Video bağlantısı alındı: ${videoUrl}`);
+        Logger.trace?.('debug', 'SERVER', `Gönderim ayarları: ${JSON.stringify({ mode, quality, encoder, useFfmpeg, preset, startTime, streamType, crop, altyazi: !!(subtitleUrl || subtitleData), baslik: title })}`);
         const localIp = tv.localIpFor(tvIp);
         videoUrl = this.tvReachableUrl(videoUrl, localIp);
 

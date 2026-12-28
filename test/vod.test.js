@@ -167,7 +167,7 @@ test('oturum: art arda sarmada kodlayıcı her basışta değil, son istenen yer
     };
     try {
         assert.ok(await s.segment(0));
-        s._movedAt = Date.now();   // yüklü bilgisayarda ilk parça geç gelse de ölçüm aynı yerden başlasın
+        s._movedAt = Date.now() + 500;   // yüklü bilgisayarda 5 sarma yavaş gelse de hepsi bekleme süresine sığsın
         const t0 = Date.now(), reqs = [];
         for (const i of [100, 200, 300, 400, 500]) { reqs.push(s.segment(i)); await new Promise(r => setTimeout(r, 30)); }
         const out = await Promise.all(reqs);

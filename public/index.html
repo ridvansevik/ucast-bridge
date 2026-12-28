@@ -1375,12 +1375,23 @@
         <button type="button" role="radio" data-src="all" aria-checked="true">Tümü</button>
         <button type="button" role="radio" data-src="client" aria-checked="false">Arayüz</button>
         <button type="button" role="radio" data-src="server" aria-checked="false">Sunucu</button>
+        <button type="button" role="radio" data-src="archive" aria-checked="false">Geçmiş</button>
       </div>
       <label class="check"><input type="checkbox" id="log-errors-only"> Sadece sorunlar</label>
       <button class="btn btn--ghost btn--sm" id="btn-copy-log" type="button"><svg class="ic"><use href="#i-copy"/></svg>Kopyala</button>
+      <div class="log-archive" id="log-archive" hidden>
+        <select id="log-day" aria-label="Gün"></select>
+        <input class="field__input field__input--boxed" type="search" id="log-search" placeholder="Kayıtlarda ara" aria-label="Kayıtlarda ara" maxlength="100">
+      </div>
     </div>
     <ol class="log" id="log-list"></ol>
-    <p class="drawer__foot">Bir sorunu bildirmek isterseniz "Kopyala" ile günlüğü panoya alıp paylaşabilirsiniz.</p>
+    <div class="drawer__foot">
+      <div class="log-actions">
+        <button class="btn btn--ghost btn--sm" id="btn-log-mark" type="button"><svg class="ic"><use href="#i-alert"/></svg>Şu an sorun var</button>
+        <button class="btn btn--ghost btn--sm" id="btn-log-report" type="button"><svg class="ic"><use href="#i-copy"/></svg>Sorun raporu al</button>
+      </div>
+      <p>TV'de bir aksaklık görünce "Şu an sorun var"a basın: o an kayda işaretlenir. Kayıtlar 14 gün saklanır.</p>
+    </div>
   </aside>
 
   <!-- ═════════ Ayarlar ═════════ -->

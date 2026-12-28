@@ -7,7 +7,7 @@
  */
 
 const fs = require('fs');
-const { lowPriority } = require('./Processes');
+const { lowPriority, traceFfmpeg } = require('./Processes');
 const path = require('path');
 const { spawn } = require('child_process');
 const Logger = require('./Logger');
@@ -142,6 +142,7 @@ class Recorder {
             '-f', 'mpegts', file
         ];
         const proc = spawn('ffmpeg', args, { windowsHide: true });
+        traceFfmpeg('Kayıt', proc, args);
         const c = { proc, file, title, url, startedAt: Date.now(), maxMinutes, stderr: '' };
         this.current = c;
         // Sunucu kapanırken kayıt FFmpeg'i de kapatılsın (yoksa arka planda yetim kalıp yazmaya devam eder)

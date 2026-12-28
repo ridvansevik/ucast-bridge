@@ -106,6 +106,8 @@
       const entry = { id: `c${++this._clientId}`, time: new Date().toISOString(), level, source: 'client', message, hint: extra.hint || '', detail: extra.detail || '' };
       this.client.push(entry);
       if (this.client.length > 300) this.client.shift();
+      // Sunucunun kendi cevabı istek kaydında zaten var; gerisi (ulaşılamadı, zaman aşımı…) dosyaya da yazılsın
+      if (level === 'error' && !extra.status) ClientReport.add(message, entry.detail, entry.time);
       // Sunucunun cevap verdiği hatalar sunucu günlüğünde de var; rozeti iki kez sayma
       if (level === 'error' && !extra.serverLogged && !LogDrawer.isOpen()) this.bump();
       LogDrawer.refresh();
@@ -134,14 +136,54 @@
     _initialLoaded: false
   };
 
+  // Panelin (telefonun) kendi hataları sunucudaki kalıcı günlüğe yollanır; sunucu kapalıysa açılınca gider
+  const ClientReport = {
+    queue: [], sending: false, seen: new Map(),
+    init() {
+      window.addEventListener('error', (e) => { if (e.message) this.add(`Panel hatası: ${e.message}`, (e.error && e.error.stack) || `${e.filename}:${e.lineno}`); });
+      window.addEventListener('unhandledrejection', (e) => {
+        const r = e.reason;
+        if (r instanceof ApiError || (r && r.name === 'AbortError')) return; // zaten günlükte
+        this.add(`Panel hatası: ${(r && r.message) || r}`, (r && r.stack) || '');
+      });
+      setInterval(() => this.send(), 10000);
+    },
+    add(message, detail = '', time = new Date().toISOString()) {
+      const now = Date.now();
+      if (now - (this.seen.get(message) || 0) < 60000) return; // aynı hata dakikada bir
+      if (this.seen.size > 100) this.seen.clear();
+      this.seen.set(message, now);
+      this.queue.push({ level: 'error', message: String(message).slice(0, 500), detail: String(detail).slice(0, 1500), time });
+      if (this.queue.length > 50) this.queue.shift();
+    },
+    async send() {
+      if (!this.queue.length || this.sending || Health.down) return;
+      const batch = this.queue.slice(0, 20);
+      this.sending = true;
+      try {
+        const r = await fetch('/api/logs/client', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ entries: batch }) });
+        if (r.ok) this.queue = this.queue.filter(e => !batch.includes(e));
+      } catch { /* sunucu kapalı: sonra yeniden denenir */ } finally { this.sending = false; }
+    }
+  };
+
   const LogDrawer = {
-    el: null, list: null, source: 'all', problemsOnly: false, pollTimer: null,
+    el: null, list: null, source: 'all', problemsOnly: false, pollTimer: null, archive: [], archiveNo: 0,
     init() {
       this.el = $('#log-drawer'); this.list = $('#log-list');
       $('#btn-log').addEventListener('click', () => this.isOpen() ? this.close() : this.open());
       $('#btn-close-log').addEventListener('click', () => this.close());
-      segmented($('#log-source'), (btn) => { this.source = btn.dataset.src; this.render(); });
-      $('#log-errors-only').addEventListener('change', (e) => { this.problemsOnly = e.target.checked; this.render(); });
+      segmented($('#log-source'), (btn) => {
+        this.source = btn.dataset.src;
+        $('#log-archive').hidden = this.source !== 'archive';
+        if (this.source === 'archive') this.loadDays(); else this.render();
+      });
+      $('#log-errors-only').addEventListener('change', (e) => { this.problemsOnly = e.target.checked; if (this.source === 'archive') this.loadArchive(); else this.render(); });
+      $('#log-day').addEventListener('change', () => this.loadArchive());
+      let typing;
+      $('#log-search').addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => this.loadArchive(), 350); });
+      $('#btn-log-mark').addEventListener('click', () => this.mark());
+      $('#btn-log-report').addEventListener('click', () => this.report());
       $('#btn-copy-log').addEventListener('click', async () => {
         const text = this.visibleEntries().map(e =>
           `[${fmtClock(new Date(e.time))}] ${e.source === 'server' ? 'SUNUCU' : 'ARAYÜZ'} ${e.level.toUpperCase()} ${e.module ? `[${e.module}] ` : ''}${e.message}` +
@@ -150,6 +192,53 @@
         const ok = await copyText(text || '(boş)');
         toast(ok ? 'success' : 'error', ok ? 'Günlük panoya kopyalandı' : 'Panoya kopyalanamadı');
       });
+    },
+    async loadDays() {
+      const sel = $('#log-day'), old = sel.value;
+      try {
+        const { days } = await api('/api/logs/days', { label: 'Geçmiş kayıtlar' });
+        sel.innerHTML = days.map(d => `<option value="${escapeHtml(d.day)}">${escapeHtml(new Date(d.day + 'T12:00').toLocaleDateString(LOCALE, { day: 'numeric', month: 'long', weekday: 'short' }))}</option>`).join('');
+        if (days.some(d => d.day === old)) sel.value = old;
+      } catch { /* hata günlükte */ }
+      this.loadArchive();
+    },
+    async loadArchive() {
+      const no = ++this.archiveNo, day = $('#log-day').value;
+      let entries = [];
+      if (day) {
+        try { entries = (await api(`/api/logs/archive?day=${day}&problems=${this.problemsOnly ? 1 : 0}&q=${encodeURIComponent($('#log-search').value.trim())}`, { label: 'Geçmiş kayıtlar', timeout: 30000 })).entries; } catch { /* hata günlükte */ }
+      }
+      if (no !== this.archiveNo) return; // bu arada başka gün / arama istendi
+      this.archive = entries.map((e, i) => ({ ...e, id: `a${i}`, source: 'server' }));
+      if (this.source === 'archive') this.render();
+    },
+    async mark() {
+      try {
+        await api('/api/logs/mark', { method: 'POST', body: {}, label: 'Sorun işareti' });
+        toast('success', 'Sorun kayda işaretlendi', { text: 'O anki durum da yazıldı.' });
+        pollServerLogs();
+      } catch (e) { toast('error', e.message, { hint: e.hint }); }
+    },
+    async report() {
+      const btn = $('#btn-log-report');
+      btn.disabled = true;
+      try {
+        const res = await fetch('/api/logs/report', { cache: 'no-store' });
+        if (!res.ok) throw new Error(HTTP_TEXT[res.status] || `HTTP ${res.status}`);
+        const text = await res.text();
+        // Telefon uygulaması dosya indiremez: rapor panoya kopyalanır
+        if (/; wv\)/.test(navigator.userAgent)) {
+          const ok = await copyText(text);
+          toast(ok ? 'success' : 'error', ok ? 'Sorun raporu panoya kopyalandı' : 'Panoya kopyalanamadı');
+        } else {
+          const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+          const d = new Date(), p = (n) => String(n).padStart(2, '0');
+          Object.assign(document.createElement('a'), { href: url, download: `sungate-rapor-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.txt` }).click();
+          setTimeout(() => URL.revokeObjectURL(url), 60000);
+          toast('success', 'Sorun raporu indirildi', { text: 'Tam adresler ve hesaplar gizlendi; video adları görünebilir.' });
+        }
+      } catch (e) { toast('error', 'Sorun raporu alınamadı', { text: e.message }); }
+      btn.disabled = false;
     },
     isOpen() { return this.el && !this.el.hidden; },
     open(flashId) {
@@ -165,17 +254,18 @@
       }
     },
     close() { this.el.hidden = true; clearInterval(this.pollTimer); },
-    refresh() { if (this.isOpen()) this.render(true); },
+    refresh() { if (this.isOpen() && this.source !== 'archive') this.render(true); },
     visibleEntries() {
+      if (this.source === 'archive') return this.archive;
       return LogStore.all().filter(e =>
         (this.source === 'all' || e.source === this.source) &&
         (!this.problemsOnly || e.level === 'error' || e.level === 'warn'));
     },
     render(keepScroll = false) {
       const atBottom = this.list.scrollHeight - this.list.scrollTop - this.list.clientHeight < 40;
-      const entries = this.visibleEntries().slice(-400);
+      const entries = this.visibleEntries().slice(this.source === 'archive' ? -500 : -400);
       if (!entries.length) {
-        this.list.innerHTML = `<li class="log__empty">${this.problemsOnly ? 'Kayıtlı sorun yok. 👍' : 'Henüz kayıt yok.'}</li>`;
+        this.list.innerHTML = `<li class="log__empty">${this.source === 'archive' && $('#log-search').value.trim() ? 'Aramayla eşleşen kayıt yok.' : this.problemsOnly ? 'Kayıtlı sorun yok. 👍' : 'Henüz kayıt yok.'}</li>`;
         return;
       }
       this.list.innerHTML = entries.map(e => `
@@ -5519,7 +5609,7 @@
     }
   };
 
-  LogDrawer.init();
+  LogDrawer.init(); ClientReport.init();
   EpgUI.init();
   Home.init();
   Stats.init();

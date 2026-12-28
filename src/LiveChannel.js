@@ -11,6 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn: nodeSpawn } = require('child_process');
 const { killTree } = require('./TranscodeEngine');
+const { traceFfmpeg } = require('./Processes');
 const { findFonts } = require('./AmbientScreen');
 const { SegmentStream } = require('./SegmentStream');
 const { AppError } = require('./core/AppError');
@@ -105,6 +106,7 @@ class LiveChannel {
         const dir = this.dir, from = this.end;
         const args = build(prefix, from);
         const proc = this.spawn('ffmpeg', args, { cwd: dir, windowsHide: true });
+        traceFfmpeg('Kanal', proc, args);
         this.proc = proc;
         let taken = 0, err = '';
         const collect = () => {
