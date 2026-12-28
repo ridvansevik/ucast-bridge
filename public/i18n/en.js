@@ -1617,6 +1617,7 @@
     "⛔ Tünel / vekil sunucu üzerinden gelen istek reddedildi: SunGate yalnız ev ağından kullanılabilir.": "⛔ Refused a request that came through a tunnel / proxy: SunGate can only be used from the home network.",
     "Mevcut şifre yanlış.": "The current password is wrong.",
     "Unuttuysanız SunGate'in çalıştığı bilgisayarda Ayarlar › Güvenlik'ten yenisini koyun.": "If you forgot it, set a new one in Settings › Security on the computer running SunGate.",
+    "⛔ İnternetteki bir ağ klasöründen video / altyazı açılmak istendi, engellendi.": "⛔ Blocked an attempt to open a video / subtitle from a network folder on the internet.",
     "İstek çok büyük.": "The request is too large.",
     "Mevcut şifre": "Current password",
     "İnternetteki bir ağ klasörü açılamaz.": "A network folder on the internet cannot be opened.",

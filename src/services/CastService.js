@@ -16,6 +16,7 @@
  * ile açıklanıp AppError'a çevrilir; böylece HTTP ucu da doğrudan çağıranlar da aynı bilgiyi alır.
  */
 const { AppError } = require('../core/AppError');
+const { isInternetShare } = require('../Security');
 const { MODES: CROP_MODES } = require('../BlackBars');
 
 const STREAM_TYPES = ['hls', 'dash', 'file', 'page'];
@@ -98,6 +99,11 @@ class CastService {
         if (videoUrl !== undefined && typeof videoUrl !== 'string') throw new AppError('BAD_INPUT', 'Video linki metin olmalı.');
         if (typeof videoUrl === 'string') videoUrl = videoUrl.trim();
         if (typeof subtitleUrl !== 'string') subtitleUrl = undefined;
+        // IPTV listesi / altyazı adresi internetteki bir ağ klasörünü gösterebilir: Windows bağlanırken oturum özetini yollar
+        if (isInternetShare(videoUrl) || isInternetShare(subtitleUrl)) {
+            this.logger.warn('SECURITY', '⛔ İnternetteki bir ağ klasöründen video / altyazı açılmak istendi, engellendi.');
+            throw new AppError('REMOTE_PATH', 'İnternetteki bir ağ klasörü açılamaz.', { status: 403, hint: 'Yalnız bu bilgisayardaki ve ev ağındaki klasörler açılabilir.' });
+        }
         // Başka bir siteden (yer imi / eklenti / herhangi bir sayfa) gelen istek sadece internet linki
         // gönderebilir. Aksi halde ziyaret edilen bir site bilgisayardaki dosyaları TV'de açtırabilir
         // ya da kayıtlı TV adresini değiştirebilirdi.

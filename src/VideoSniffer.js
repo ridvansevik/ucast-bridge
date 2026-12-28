@@ -26,6 +26,7 @@ class VideoSniffer {
      */
     constructor(options = {}) {
         this.timeout = options.timeout || 20000;
+        this.hostRules = options.hostRules || []; // test: sahte site adı → bu bilgisayar
         this.userAgent = options.userAgent || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
     }
 
@@ -129,6 +130,22 @@ class VideoSniffer {
     }
 
     /**
+     * Görünmez tarayıcının ayarları. Girilen siteye güvenilmez: Chrome'un korumalı alanı (sandbox) ve siteler arası
+     * duvarı açık kalır; bu bilgisayarın ve ev ağının adresleri (localhost, 192.168.x.x…) açılmaz.
+     * Sınır: kural adresin yazılışına bakar. Ev ağına yönlendirilmiş bir alan adı yine bağlanabilir; onun cevabını
+     * okumayı siteler arası duvar, panele girmeyi de Host denetimi (Security.isTrustedHost) engeller.
+     * Yalnız Linux'ta root ile çalışırken (Docker) sandbox açılamadığı için kapatılır.
+     */
+    static browserArgs(extraRules = []) {
+        const priv = ['localhost', '*.localhost', '*.local', '127.*', '10.*', '192.168.*', '169.254.*', '0.0.0.0', '[::1]', '*:*:*', // sonuncusu: adres olarak yazılmış her IPv6
+            ...Array.from({ length: 16 }, (_, i) => `172.${16 + i}.*`)];
+        const args = ['--autoplay-policy=no-user-gesture-required', '--mute-audio',
+            `--host-resolver-rules=${[...extraRules, ...priv.map(h => `MAP ${h} ~NOTFOUND`)].join(', ')}`];
+        if (typeof process.getuid === 'function' && process.getuid() === 0) args.push('--no-sandbox');
+        return args;
+    }
+
+    /**
      * Web sitesine görünmez tarayıcıyla girer ve video akışını yakalar.
      * Sayfanın, gömülü oynatıcıların (iframe) ve Web Worker'ların ağ trafiğini dinler; bulunan
      * adayları puanlar (yayın listesi > dosya, reklam/önizleme elenir) ve en olasısını döndürür.
@@ -143,11 +160,7 @@ class VideoSniffer {
         const timeoutMs = timeout || this.timeout;
         const exe = VideoSniffer.findBrowser();
         Logger.info('SNIFFER', `🤖 Görünmez tarayıcı başlatılıyor (${exe ? path.basename(exe) : 'dahili Chromium'}): ${url}`);
-        const args = [
-            '--no-sandbox', '--disable-setuid-sandbox',
-            '--disable-web-security', '--disable-features=IsolateOrigins,site-per-process',
-            '--autoplay-policy=no-user-gesture-required', '--mute-audio'
-        ];
+        const args = VideoSniffer.browserArgs(this.hostRules);
         let browser;
         try {
             browser = await puppeteer.launch({ headless: true, executablePath: exe || undefined, args });
@@ -162,6 +175,8 @@ class VideoSniffer {
         let firstAt = 0;
         const add = (u, kind, info = {}) => {
             if (!kind || kind === 'seg' || kind === 'sub') return;
+            // Site, ev ağındaki bir cihazın adresini "video" diye gösterip sunucuyu oraya yollayamasın
+            try { if (VideoSniffer.isPrivateHost(new URL(u).hostname)) return; } catch (e) { return; }
             const old = found.find(f => f.url === u);
             if (old) { if (info.size) old.size = info.size; return; }
             found.push({ url: u, kind, size: info.size || 0, referer: info.referer || '', at: Date.now() });

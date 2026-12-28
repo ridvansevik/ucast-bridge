@@ -177,7 +177,7 @@ function isCrossSiteLoad(req) {
  * Windows böyle bir yolu açmaya çalışırken oturum bilgisini (NTLM özeti) karşı tarafa yollar. Evdeki NAS (\\\\NAS, \\\\192.168.1.5) serbesttir.
  */
 function isInternetShare(p) {
-    let s = String(p || '').trim().replace(/\//g, '\\');
+    let s = String(p || '').trim().replace(/^(?:file|smb):(?=[\\/]{2}(?:[^\\/]|[\\/]{2}))/i, '').replace(/\//g, '\\');
     if (!s.startsWith('\\\\')) return false;
     if (/^\\\\[?.]\\/.test(s)) {
         const m = /^\\\\[?.]\\(?:GLOBALROOT\\.*\\)?UNC\\(.*)$/i.exec(s);

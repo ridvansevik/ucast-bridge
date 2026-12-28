@@ -39,3 +39,36 @@ test('tünelden gelen istek tanınır; ev ağındaki tarayıcı ve TV tünel say
     for (const h of ['x-forwarded-for', 'cf-connecting-ip', 'forwarded', 'x-real-ip', 'x-forwarded-proto']) assert.equal(isProxied({ headers: { host: 'localhost:3000', [h]: '' } }), true, h);
     assert.equal(isProxied({ headers: { host: 'localhost:3000', 'user-agent': 'x', referer: 'http://localhost:3000/' } }), false);
 });
+
+test('görünmez tarayıcı: korumalar açık; site, yerel adresleri (localhost, ev ağı) açamaz', { timeout: 60000 }, async (t) => {
+    const VideoSniffer = require('../src/VideoSniffer');
+    const args = VideoSniffer.browserArgs(['MAP site.test 127.0.0.1']);
+    assert.ok(!args.some(a => /disable-web-security|IsolateOrigins/.test(a)));
+    if (typeof process.getuid !== 'function' || process.getuid() !== 0) assert.ok(!args.includes('--no-sandbox'));
+    const exe = VideoSniffer.findBrowser();
+    if (!exe || process.env.CI) return t.skip('gerçek tarayıcı yok');
+    const http = require('http');
+    const hit = [];
+    const srv = http.createServer((q, r) => { if (!q.headers.host.startsWith('site.test')) hit.push(q.headers.host); r.setHeader('Content-Type', 'text/html'); r.end('x'); });
+    await new Promise(ok => srv.listen(0, ok));
+    t.after(() => { srv.closeAllConnections(); srv.close(); });
+    const port = srv.address().port;
+    const browser = await require('puppeteer').launch({ headless: true, executablePath: exe, args });
+    try {
+        const page = await browser.newPage();
+        assert.equal((await page.goto(`http://site.test:${port}/`)).status(), 200);
+        const lan = Object.values(require('os').networkInterfaces()).flat().filter(a => !a.internal).map(a => (a.family === 'IPv6' ? `[${a.address}]` : a.address)).filter(a => a.startsWith('[') || VideoSniffer.isPrivateHost(a));
+        await page.evaluate((hosts, p) => Promise.all(hosts.map(h => fetch(`http://${h}:${p}/`, { mode: 'no-cors' }).catch(() => 0))),
+            ['localhost', 'a.localhost', '127.0.0.1', '127.1.2.3', '0.0.0.0', '[::1]', '[::ffff:127.0.0.1]', ...lan], port);
+        assert.deepEqual(hit, []);
+    } finally { await browser.close(); }
+});
+
+test('IPTV listesindeki / altyazıdaki internet ağ klasörü TV\'ye gönderilmez', () => {
+    const { CastService } = require('../src/services/CastService');
+    const norm = (b) => CastService.prototype.normalize.call({ config: { get: () => undefined }, logger: { warn() {}, info() {} }, isWebUrl: (u) => /^https?:/i.test(u), resume: null }, b);
+    for (const b of [{ videoUrl: '\\\\kotu.com\\a.ts' }, { videoUrl: '//kotu.com/a.ts' }, { videoUrl: 'file://kotu.com/a.ts' }, { videoUrl: 'http://a.com/x.mp4', subtitleUrl: '\\\\kotu.com\\a.srt' }]) {
+        assert.throws(() => norm(b), (e) => e.code === 'REMOTE_PATH');
+    }
+    for (const v of ['\\\\NAS\\film\\a.mkv', 'D:\\film\\a.mkv', 'https://a.com//b.m3u8', 'rtmp://a.com/x', 'file:///D:/a.mkv']) assert.equal(norm({ videoUrl: v }).videoUrl, v);
+});
