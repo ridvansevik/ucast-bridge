@@ -29,7 +29,7 @@ const cleanPath = (p) => String(p).slice(0, 200).replace(/[A-Za-z0-9_-]{16,}/g, 
 
 /** Rapor başkasına gönderilebilir: tam adresler, kullanıcı klasörü, e-posta ve dış IP'ler gizlenir */
 function anonymize(text, home = os.homedir()) {
-    const name = path.basename(home);
+    const name = String(home).split(/[\\/]/).filter(Boolean).pop() || ''; // iki sistemin yol biçimi de tanınır
     let s = String(text)
         .replace(/\b([a-z][a-z0-9+.-]*:\/\/)(?:[^/\s"'@]*@)?([^/\s"'?#)]+)([^\s"')]*)/gi, (m, proto, host, rest) => {
             const ext = /\.(m3u8|mpd|mp4|mkv|ts|webm|srt|vtt|mp3|m4a)(?=$|[?#])/i.exec(rest);

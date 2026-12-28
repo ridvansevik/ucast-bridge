@@ -80,6 +80,7 @@ test('Logger: hata yığını dosyaya gider, panele gitmez; hesap ve çerez gizl
 test('rapor başkasına gönderilebilir: adres, kullanıcı, dış IP, gizli ayar yok', () => {
     const s = anonymize('https://film.com/izle/gizli.m3u8?t=1 C:\\Users\\Ayse\\Videos\\a.mkv ayse@x.com 8.8.8.8 192.168.1.5 http://192.168.1.5:3000', 'C:\\Users\\Ayse');
     assert.equal(s, 'https://film.com/….m3u8 C:\\Users\\<kullanıcı>\\Videos\\a.mkv <e-posta> <dış IP> 192.168.1.5 http://192.168.1.5:3000');
+    assert.equal(anonymize('/home/ayse/a.mkv', '/home/ayse'), '/home/<kullanıcı>/a.mkv');
     assert.deepEqual(safeConfig({ defaultMode: 'hls', tmdbKey: 'x', osPass: 'x', osUser: 'x', defaultTvIp: 'x', libraryFolders: ['x'], pcSleepMin: 5 }), { defaultMode: 'hls', pcSleepMin: 5 });
     assert.equal(cleanPath('/down/abcdef0123456789abcd'), '/down/abcd…');
 });
