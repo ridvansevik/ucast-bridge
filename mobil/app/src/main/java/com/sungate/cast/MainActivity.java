@@ -72,6 +72,16 @@ public class MainActivity extends Activity {
         web.setBackgroundColor(0xFF0F1115);
         web.addJavascriptInterface(new Bridge(), "Native");
         web.setWebViewClient(new WebViewClient() {
+            /** Yalnız uygulamanın sayfası ve bilgisayar paneli burada açılır; başka site "Native" köprüsüne (kumanda, ağ) ulaşamasın */
+            @Override public boolean shouldOverrideUrlLoading(WebView v, android.webkit.WebResourceRequest r) {
+                Uri u = r.getUrl();
+                String url = u.toString(), pc = prefs.getString("pcUrl", "");
+                if (url.startsWith(HOME) || (!pc.isEmpty() && (url.equals(pc) || url.startsWith(pc + "/")))) return false;
+                if (r.isForMainFrame() && ("https".equals(u.getScheme()) || "http".equals(u.getScheme()))) {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception ignored) { }
+                }
+                return true;
+            }
             @Override public void onPageFinished(WebView v, String url) {
                 pageReady = true;
                 if (pendingShare != null) { js("__sg.shared(" + pendingShare + ")"); pendingShare = null; }
@@ -674,7 +684,7 @@ public class MainActivity extends Activity {
             try { ((Vibrator) getSystemService(Context.VIBRATOR_SERVICE)).vibrate(ms); } catch (Exception ignored) { }
         }
 
-        @JavascriptInterface public String version() { return "2.5"; }
+        @JavascriptInterface public String version() { return "2.6"; }
     }
 
     /** Bilgisayar uykudaysa uyandırır ve sunucunun cevap vermesini bekler (arka plan iş parçacığında) */

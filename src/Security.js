@@ -160,4 +160,32 @@ function isWebUrl(u) {
     return typeof u === 'string' && /^https?:\/\/\S/i.test(u.trim());
 }
 
-module.exports = { isForeignRequest, isAllowedSender, isWebUrl, isPrivateHost, isLanAddress, isTrustedHost, signPath, verifyPath, hashPin, checkPin, sessionToken, LoginLimiter, isLoopback };
+/**
+ * Başka bir sitenin sayfasından gelen istek mi? Origin başlığı yalnız fetch/form isteklerinde gelir; <img src="http://bilgisayar:3000/api/…">
+ * gibi isteklerde yoktur. Onlar tarayıcının Sec-Fetch-Site (localhost'ta) ya da Referer başlığından anlaşılır.
+ */
+function isCrossSiteLoad(req) {
+    const h = (req && req.headers) || {};
+    const site = h['sec-fetch-site'];
+    if (site === 'cross-site' || site === 'same-site') return true;
+    if (site || !/^https?:/i.test(h.referer || '')) return false;
+    try { return new URL(h.referer).host !== h.host; } catch (e) { return true; }
+}
+
+/**
+ * İnternetteki bir sunucuyu gösteren ağ yolu mu (\\\\site.com\\x, //site.com/x, \\\\?\\UNC\\site.com\\x)?
+ * Windows böyle bir yolu açmaya çalışırken oturum bilgisini (NTLM özeti) karşı tarafa yollar. Evdeki NAS (\\\\NAS, \\\\192.168.1.5) serbesttir.
+ */
+function isInternetShare(p) {
+    let s = String(p || '').trim().replace(/\//g, '\\');
+    if (!s.startsWith('\\\\')) return false;
+    if (/^\\\\[?.]\\/.test(s)) {
+        const m = /^\\\\[?.]\\(?:GLOBALROOT\\.*\\)?UNC\\(.*)$/i.exec(s);
+        if (!m) return !/^\\\\[?.]\\[a-z]:\\/i.test(s);
+        s = '\\\\' + m[1];
+    }
+    const host = s.replace(/^\\+/, '').split('\\')[0].split('@')[0];
+    return !host || !isTrustedHost(host);
+}
+
+module.exports = { isCrossSiteLoad, isInternetShare, isForeignRequest, isAllowedSender, isWebUrl, isPrivateHost, isLanAddress, isTrustedHost, signPath, verifyPath, hashPin, checkPin, sessionToken, LoginLimiter, isLoopback };

@@ -18,7 +18,7 @@ class ProxyManager {
      */
     constructor(transcodeEngine) {
         /** @private */
-        this._store = {};
+        this._store = Object.create(null);
         /** @private */
         this._transcodeEngine = transcodeEngine;
     }

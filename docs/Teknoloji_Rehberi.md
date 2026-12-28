@@ -243,6 +243,9 @@ Sunucu her video için ayrı FFmpeg açar; kapanınca bunların arkada kalmamas�
 
 | Konu | Yöntem |
 |---|---|
+| Başka sitenin gizlice istek yollaması | `Origin`, `Sec-Fetch-Site` ve `Referer` başlıklarına bakılır; panel başka sitenin çerçevesinde açılmaz |
+| İnternetteki ağ klasörü (`\\site.com\x`) | Açılmaz: Windows bağlanmayı denerken oturum özetini karşıya yollar. Evdeki NAS serbesttir |
+| Günlükteki IPTV hesabı | Kullanıcı adı ve şifre `***` olarak yazılır |
 | Panel şifresi | scrypt + rastgele tuz; şifrenin kendisi hiçbir yerde durmaz |
 | Misafir oturumu, dosya adresleri | HMAC-SHA256 imzası: adres değiştirilirse geçersiz olur |
 | Şifre ve imza karşılaştırma | Sabit süreli karşılaştırma (`timingSafeEqual`), süreden tahmin edilemez |

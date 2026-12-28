@@ -8,6 +8,18 @@
 
 const MAX_ENTRIES = 500;
 
+/**
+ * Günlükte hesap bilgisi görünmesin: IPTV adresleri kullanıcı adını ve şifreyi taşır (…/live/ad/şifre/12.ts, ?username=…&password=…)
+ * ve günlük ekran görüntüsüyle paylaşılabiliyor.
+ */
+function redact(text) {
+    return String(text)
+        .replace(/([?&](?:username|user|password|pass|pwd|token|api_?key|key|auth)=)[^&\s"')]+/gi, '$1***')
+        .replace(/(https?:\/\/)[^/\s:@]+:[^/\s@]+@/gi, '$1***@')
+        .replace(/(https?:\/\/[^/\s]+\/(?:live|movie|series|timeshift)\/)[^/\s]+\/[^/\s]+\//gi, '$1***/***/')
+        .replace(/(https?:\/\/[^/\s]+\/)[^/\s]+\/[^/\s]+(\/\d+(?:\.(?:ts|m3u8))?)(?=$|[\s"'),])/gi, '$1***/***$2');
+}
+
 class Logger {
     /** @type {{ id: number, time: string, level: string, module: string, message: string }[]} */
     static _buffer = [];
@@ -41,29 +53,33 @@ class Logger {
     }
 
     static info(module, message) {
+        message = redact(message);
         Logger._remember('info', module, message);
         console.log(`\x1b[90m[${Logger._timestamp()}]\x1b[0m \x1b[36m[INFO]\x1b[0m \x1b[32m[${module}]\x1b[0m ${message}`);
     }
 
     static warn(module, message) {
+        message = redact(message);
         Logger._remember('warn', module, message);
         console.log(`\x1b[90m[${Logger._timestamp()}]\x1b[0m \x1b[33m[WARN]\x1b[0m \x1b[32m[${module}]\x1b[0m ${message}`);
     }
 
     static error(module, message, err = null) {
-        let full = String(message);
+        message = redact(message);
+        let full = message;
         if (err) {
-            const detail = err instanceof Error ? err.message : String(err);
+            const detail = redact(err instanceof Error ? err.message : String(err));
             if (detail && !full.includes(detail)) full += ` — ${detail}`;
         }
         Logger._remember('error', module, full);
         console.log(`\x1b[90m[${Logger._timestamp()}]\x1b[0m \x1b[31m[ERROR]\x1b[0m \x1b[32m[${module}]\x1b[0m ${message}`);
         if (err) {
-            console.error(err);
+            console.error(redact(err instanceof Error ? err.stack || err.message : String(err)));
         }
     }
 
     static success(module, message) {
+        message = redact(message);
         Logger._remember('success', module, message);
         console.log(`\x1b[90m[${Logger._timestamp()}]\x1b[0m \x1b[32m[SUCCESS]\x1b[0m \x1b[32m[${module}]\x1b[0m ${message}`);
     }
@@ -75,4 +91,5 @@ class Logger {
     }
 }
 
+Logger.redact = redact;
 module.exports = Logger;

@@ -75,6 +75,7 @@ test('kulaklık: uçlar (konum, ses akışı, eski oynatma, canlı yayın) ve ge
     const app = express();
     new PlaybackRoutes(ctx).mount(app);
     const srv = http.createServer(app);
+    srv.keepAliveTimeout = 60000;   // yüklü bilgisayarda istekler arası 5 sn'yi geçince bağlantı kopmasın
     await new Promise(ok => srv.listen(0, '127.0.0.1', ok));
     t.after(() => { srv.closeAllConnections(); srv.close(); });
     const b = `http://127.0.0.1:${srv.address().port}`;

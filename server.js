@@ -157,7 +157,7 @@ setTimeout(() => { try { require('./src/VodHls').VodSession.cleanupDirs(Paths.da
 // Güvenlik: Sadece ev ağından erişim + başka sitelerden gelen istekleri engelle
 // ═══════════════════════════════════════════════
 
-const { isLanAddress, isTrustedHost, signPath, verifyPath, hashPin, checkPin, sessionToken, LoginLimiter, isLoopback, isWebUrl } = require('./src/Security');
+const { isLanAddress, isTrustedHost, signPath, verifyPath, hashPin, checkPin, sessionToken, LoginLimiter, isLoopback, isWebUrl, isCrossSiteLoad, isInternetShare } = require('./src/Security');
 
 /** TV'ye verilecek yerel dosya adresi (imzalı: ağdaki başka cihaz başka dosya isteyemez) */
 /** Cihaz testinde TV'nin açtığı ek biçimler (H.265, 1080p 60 kare); test yapılmadıysa hepsi kapalı */
@@ -178,7 +178,11 @@ const Auth = {
     limiter: new LoginLimiter(),
     load() {
         let s = {};
-        try { s = JsonFile.read(AUTH_FILE) || {}; } catch (e) { Logger.error('SECURITY', `guvenlik.json okunamadı, panel şifresi KAPALI: ${e.message}. Ayarlar › Güvenlik'ten yeniden koyun.`); }
+        try { s = JsonFile.read(AUTH_FILE) || {}; } catch (e) {
+            // Şifre var mıydı bilinmiyor: güvenli taraf, ağdaki cihazlara kapalı kalmak (bu bilgisayardan her zaman girilir)
+            s = { pinHash: 'okunamadi' };
+            Logger.error('SECURITY', `guvenlik.json okunamadı; panel ağdaki cihazlara kapatıldı: ${e.message}. Bu bilgisayarda Ayarlar › Güvenlik'ten şifreyi yeniden koyun.`);
+        }
         this.pinHash = s.pinHash || null;
         this.castKey = typeof s.castKey === 'string' ? s.castKey : '';
     },
@@ -197,14 +201,15 @@ const Auth = {
     token() { return sessionToken(this.pinHash); },
     cookie(req) {
         const m = /(?:^|;\s*)sg_auth=([^;]+)/.exec(req.headers.cookie || '');
-        return m ? decodeURIComponent(m[1]) : '';
+        try { return m ? decodeURIComponent(m[1]) : ''; } catch (e) { return ''; }
     },
     /** Bu istek şifre engelinden geçer mi? */
     ok(req) {
         if (!this.enabled || isLoopback(req.socket.remoteAddress)) return true;
         const tok = this.token();
         const c = this.cookie(req);
-        if (c && c.length === tok.length && crypto.timingSafeEqual(Buffer.from(c), Buffer.from(tok))) return true;
+        const a = Buffer.from(c), b = Buffer.from(tok);
+        if (a.length === b.length && crypto.timingSafeEqual(a, b)) return true;
         const h = req.headers['x-sungate-pin'];
         if (typeof h !== 'string' || !h || h.length > 64) return false;
         // Başlıkla deneme de giriş sayfasıyla aynı sınıra tabi (tahminle şifre kırılamasın)
@@ -360,6 +365,14 @@ const tvPresence = appContext.register('tvPresence', new TvPresence({
         torrentEngine.stop();
     }
 }));
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+    // Panel başka bir sitenin içinde (görünmez çerçevede) açılıp tıklama çaldırılamasın; dosya türü tahmin edilmesin
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Content-Security-Policy', "frame-ancestors 'self'");
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    next();
+});
 app.use((req, res, next) => { tvPresence.track(req, res); next(); });
 // Panel / telefon uygulaması kullanılıyor: bilgisayar uyumasın (bilgisayarın kendi tarayıcısında açık
 // kalan panel sayılmaz; başında biri varsa zaten klavye/fareden anlaşılır)
@@ -414,6 +427,20 @@ app.use((req, res, next) => {
         code: 'CROSS_ORIGIN',
         hint: 'Güvenlik nedeniyle dosya ve ayar işlemleri sadece SunGate arayüzünden yapılabilir.'
     });
+});
+// Origin'siz istekler (<img>, <script>, link): başka bir site API'yi bu yolla da tetikleyemesin
+app.use((req, res, next) => {
+    if (!req.path.startsWith('/api/')) return next();
+    const client = req.headers['x-sungate-client'];
+    if (!CROSS_ORIGIN_ALLOWED.has(req.path) && !AUTH_FREE.some(re => re.test(req.path)) && client !== 'userscript' && client !== 'extension' && isCrossSiteLoad(req)) {
+        Logger.warn('SECURITY', `⛔ Başka bir siteden gelen istek engellendi: ${req.method} ${req.path}`);
+        return sendError(res, 403, 'Bu istek başka bir web sitesinden geldiği için engellendi.', { code: 'CROSS_ORIGIN', hint: 'Güvenlik nedeniyle dosya ve ayar işlemleri sadece SunGate arayüzünden yapılabilir.' });
+    }
+    if (Object.values(req.query).some(v => [].concat(v).some(x => typeof x === 'string' && isInternetShare(x)))) {
+        Logger.warn('SECURITY', `⛔ İnternetteki bir ağ klasörü açılmak istendi, engellendi: ${req.path}`);
+        return sendError(res, 403, 'İnternetteki bir ağ klasörü açılamaz.', { code: 'REMOTE_PATH', hint: 'Yalnız bu bilgisayardaki ve ev ağındaki klasörler açılabilir.' });
+    }
+    next();
 });
 // Ön sorguda yalnız Content-Type'a izin: bir site eklentinin başlığını (X-SunGate-Client) taklit edemesin
 app.use('/api/cast', cors({ methods: ['POST'], allowedHeaders: ['Content-Type'] }));
@@ -1447,7 +1474,8 @@ app.post('/api/upload', (req, res) => {
 
     fs.mkdirSync(UPLOAD_DIR, { recursive: true });
     const safeBase = original.replace(/\.[^.]+$/, '').replace(/[^\p{L}\p{N} _.-]+/gu, '_').trim() || 'dosya';
-    const fileName = `${Date.now()}_${safeBase}${ext}`;
+    // Rastgele sayı: /media/ şifresiz açılır (TV okur); fotoğrafın adresi yükleme saatinden tahmin edilemesin
+    const fileName = `${Date.now()}${String(crypto.randomInt(2 ** 47)).padStart(15, '0')}_${safeBase}${ext}`;
     const finalPath = path.join(UPLOAD_DIR, fileName);
     const tmpPath = finalPath + '.part';
     const out = fs.createWriteStream(tmpPath);
