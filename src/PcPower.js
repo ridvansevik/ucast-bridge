@@ -15,6 +15,7 @@
  * (Windows'ta "uyandırma zamanlayıcısı" olan bir görev).
  */
 const os = require('os');
+const LocalNet = require('./LocalNet');
 const { execFile } = require('child_process');
 
 const WAKE_TASK = 'SunGate Uyandirma';
@@ -146,7 +147,7 @@ class PcPower {
      * Uyandırma paketi gönderilecek ağ kartlarının adresleri (MAC). Ev ağındaki (özel IPv4) kartlar;
      * sanal kartlar (VirtualBox, VPN, WSL) hariç. `prefer` IP'sine sahip kart başa alınır.
      */
-    static macs(ifaces = os.networkInterfaces(), prefer = '') {
+    static macs(ifaces = LocalNet.interfaces(), prefer = '') {
         const out = [];
         const virtual = /virtual|vbox|vmware|hyper-v|vethernet|wsl|tap|tun|vpn|docker|loopback|bluetooth|zerotier|tailscale|outline/i;
         for (const [name, addrs] of Object.entries(ifaces || {})) {

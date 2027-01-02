@@ -269,6 +269,9 @@ sungate/
 │   ├── FavoritesStore.js  Cihazlar arası ortak favoriler
 │   ├── RangeParser.js     TV'nin sarma (HTTP Range) istekleri
 │   ├── Logger.js          Konsol + arayüz günlüğü
+│   ├── HeavyJobs.js       Büyük kanal listesi ve TV rehberini ayrı iş parçacığında çözer
+│   ├── JsonGzip.js        Telefona giden büyük API cevaplarını sıkıştırır
+│   ├── LocalNet.js        Bilgisayarın ağ kartları (kısa süreli bellekle)
 │   ├── LogFile.js         Kalıcı günlük dosyaları (günlük dosya, sınır, arama)
 │   ├── Diagnostics.js     Tanı kayıtları (istekler, TV, uyku, bellek, disk) ve sorun raporu
 │   ├── TranscodeEngine.js FFmpeg dönüştürme (pipe / HLS)

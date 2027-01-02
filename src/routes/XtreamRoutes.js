@@ -18,6 +18,14 @@ const TYPES = ['live', 'vod', 'series'];
 const ID_RE = /^\d{1,12}$/;
 const foldText = (s) => String(s || '').toLocaleLowerCase('tr').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ı/g, 'i');
 
+/** Liste istemcide ortak durduğu için aranacak adlar ve sıralama da bir kez hazırlanır */
+const folded = new WeakMap(), newest = new WeakMap();
+function once(map, key, make) {
+    let v = map.get(key);
+    if (v === undefined) map.set(key, v = make());
+    return v;
+}
+
 class XtreamRoutes extends RouteModule {
     get xtream() { return this.ctx.get('xtream'); }
 
@@ -86,8 +94,8 @@ class XtreamRoutes extends RouteModule {
         const limit = Math.min(500, Math.max(1, Math.floor(Number(req.query.limit) || 120)));
         // Arama tüm kategorilerde yapılır; liste bir kez çekilip 10 dk önbellekte durur
         let list = await this.xtream.client()[type](q ? '' : cat);
-        if (q) list = list.filter(x => foldText(x.name).includes(q));
-        if (type !== 'live' && req.query.sort === 'new') list = list.slice().sort((a, b) => (b.added || 0) - (a.added || 0));
+        if (type !== 'live' && req.query.sort === 'new') { const all = list; list = once(newest, all, () => all.slice().sort((a, b) => (b.added || 0) - (a.added || 0))); }
+        if (q) list = list.filter(x => once(folded, x, () => foldText(x.name)).includes(q));
         res.json({ success: true, total: list.length, offset, items: list.slice(offset, offset + limit) });
     }
 

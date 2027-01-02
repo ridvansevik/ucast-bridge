@@ -1,7 +1,6 @@
 const os = require('os');
 const path = require('path');
 const fs = require('fs');
-const torrentStream = require('torrent-stream');
 const Logger = require('./Logger');
 
 // İndirilen parçaların tutulduğu geçici klasör
@@ -87,7 +86,8 @@ class TorrentEngine {
 
             let engine;
             try {
-                engine = torrentStream(magnetURI, {
+                // Açılışta değil, ilk torrentte yüklenir (açılışı ≈0,2 sn uzatıyordu)
+                engine = require('torrent-stream')(magnetURI, {
                     connections: 100, // Eş sayısı
                     uploads: 10,
                     path: TORRENT_TMP_DIR, // Geçici dizin

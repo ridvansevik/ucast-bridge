@@ -7,6 +7,7 @@
  */
 
 const os = require('os');
+const LocalNet = require('./LocalNet');
 const dgram = require('dgram');
 const Logger = require('./Logger');
 const Crypto = require('./Crypto');
@@ -402,7 +403,7 @@ class NetworkUtils {
      * Bilgisayarın yerel ağdaki IPv4 adresini döndürür.
      */
     static getLocalIp(targetIp = null) {
-        const interfaces = os.networkInterfaces();
+        const interfaces = LocalNet.interfaces();
         let fallbackIp = '192.168.1.1';
         let targetSubnet = null;
 

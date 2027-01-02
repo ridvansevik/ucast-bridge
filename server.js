@@ -474,6 +474,8 @@ app.use((req, res, next) => {
     next();
 });
 // Ön sorguda yalnız Content-Type'a izin: bir site eklentinin başlığını (X-SunGate-Client) taklit edemesin
+// Telefona giden büyük listeler sıkıştırılır (src/JsonGzip.js)
+app.use('/api', require('./src/JsonGzip').jsonGzip());
 app.use('/api/cast', cors({ methods: ['POST'], allowedHeaders: ['Content-Type'] }));
 // Şifre girmeden ulaşılan uçlar: küçük gövde yeter (dev istekle sunucu meşgul edilemesin)
 app.use(['/api/login', '/api/yeargame/play', '/api/guest'], express.json({ limit: '16kb' }), express.urlencoded({ extended: false, limit: '16kb' }));
@@ -1118,8 +1120,7 @@ app.get('/api/dvb/fetch_channels', (req, res) => {
 
     try {
         // Node.js sunucumuzun çalıştığı IP'yi bulmalıyız.
-        const os = require('os');
-        const interfaces = os.networkInterfaces();
+        const interfaces = require('./src/LocalNet').interfaces();
         let myIp = '192.168.1.50'; // Fallback
         let possibleIps = [];
         

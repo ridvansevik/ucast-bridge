@@ -10,6 +10,7 @@
  */
 const fs = require('fs');
 const zlib = require('zlib');
+const HeavyJobs = require('./HeavyJobs');
 
 const REFRESH_MS = 12 * 3600 * 1000;
 const MAX_BYTES = 80 * 1048576;       // sıkıştırılmamış rehber en fazla 80 MB
@@ -148,6 +149,20 @@ function parseXmltv(xml, { from = -Infinity, to = Infinity } = {}) {
     return { channels, progs };
 }
 
+/**
+ * Rehber dosyasının baytları → saklanan rehber ve önbellek dosyasının hazır hali.
+ * HeavyJobs büyük rehberde bunu ayrı iş parçacığında çağırır.
+ * @returns {{ channels, progs, json: Uint8Array } | { invalid: true }}
+ */
+function buildGuide(buf, { from, to, url, fetchedAt }) {
+    const xml = new TextDecoder().decode(buf);
+    if (!/<tv\b/i.test(xml.slice(0, 4000))) return { invalid: true };
+    const r = parseXmltv(xml, { from, to });
+    const channels = r.channels.filter(c => r.progs[c.id]);
+    const json = new TextEncoder().encode(JSON.stringify({ v: CACHE_V, url, fetchedAt, channels, progs: r.progs }));
+    return { channels, progs: r.progs, json };
+}
+
 class Epg {
     /**
      * @param {{ url: () => string, fetchImpl?: Function, cacheFile?: string|null, now?: () => number }} opts
@@ -224,18 +239,18 @@ class Epg {
         if (buf[0] === 0x1f && buf[1] === 0x8b) {
             buf = await new Promise((ok, no) => zlib.gunzip(buf, { maxOutputLength: MAX_BYTES }, (e, out) => e ? no(new EpgError('EPG_INVALID', 'Rehber dosyası açılamadı (bozuk .gz).')) : ok(out)));
         }
-        const xml = buf.toString('utf8');
-        if (!/<tv\b/i.test(xml.slice(0, 4000))) throw new EpgError('EPG_INVALID', 'İndirilen dosya bir XMLTV rehberi değil.');
         const now = this.now();
-        const { channels, progs } = parseXmltv(xml, { from: now - KEEP_BEFORE_MS, to: now + KEEP_AFTER_MS });
+        // Ayrı iş parçacığında: büyük rehber çözülürken TV'ye giden yayın beklemesin
+        const { channels, progs, json, invalid } = await HeavyJobs.run('epg', buf, { from: now - KEEP_BEFORE_MS, to: now + KEEP_AFTER_MS, url, fetchedAt: now });
+        if (invalid) throw new EpgError('EPG_INVALID', 'İndirilen dosya bir XMLTV rehberi değil.');
         if (!Object.keys(progs).length) throw new EpgError('EPG_EMPTY', 'Rehberde bugüne ait program yok.');
-        const d = { v: CACHE_V, url, fetchedAt: now, channels: channels.filter(c => progs[c.id]), progs };
+        const d = { v: CACHE_V, url, fetchedAt: now, channels, progs };
         this._use(d);
         this.lastError = null;
         if (this.cacheFile) {
             try {
                 const tmp = this.cacheFile + '.tmp';
-                await fs.promises.writeFile(tmp, JSON.stringify(d), 'utf8');
+                await fs.promises.writeFile(tmp, json);
                 await fs.promises.rename(tmp, this.cacheFile);
             } catch (e) { /* önbellek yazılamadı: sorun değil, bellekte var */ }
         }
@@ -297,4 +312,4 @@ class Epg {
     }
 }
 
-module.exports = { Epg, EpgError, parseXmltv, parseTime, normName, episodeOf };
+module.exports = { Epg, EpgError, parseXmltv, buildGuide, parseTime, normName, episodeOf };

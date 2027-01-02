@@ -7,9 +7,16 @@
  * ağ trafiğini dinler ve .m3u8 / .mp4 gibi video akışlarını yakalar.
  */
 
-const puppeteer = require('puppeteer-extra');
-const StealthPlugin = require('puppeteer-extra-plugin-stealth');
-puppeteer.use(StealthPlugin());
+let _puppeteer = null;
+/** Görünmez tarayıcı kütüphanesi: açılışta değil, ilk gerektiğinde yüklenir (açılışı ≈0,3 sn uzatıyordu) */
+function loadPuppeteer() {
+    if (!_puppeteer) {
+        const p = require('puppeteer-extra');
+        p.use(require('puppeteer-extra-plugin-stealth')());
+        _puppeteer = p;
+    }
+    return _puppeteer;
+}
 
 const fs = require('fs');
 const path = require('path');
@@ -161,6 +168,7 @@ class VideoSniffer {
         const exe = VideoSniffer.findBrowser();
         Logger.info('SNIFFER', `🤖 Görünmez tarayıcı başlatılıyor (${exe ? path.basename(exe) : 'dahili Chromium'}): ${url}`);
         const args = VideoSniffer.browserArgs(this.hostRules);
+        const puppeteer = loadPuppeteer();
         let browser;
         try {
             browser = await puppeteer.launch({ headless: true, executablePath: exe || undefined, args });

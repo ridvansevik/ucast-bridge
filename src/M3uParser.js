@@ -1,7 +1,25 @@
-const parser = require('iptv-playlist-parser');
 const Logger = require('./Logger');
+const HeavyJobs = require('./HeavyJobs');
 
 class M3uParser {
+    /**
+     * M3U metnini kanallara çevirir (HeavyJobs büyük listede bunu ayrı iş parçacığında çağırır).
+     * @returns {{ channels: object[] } | { invalid: true, html: boolean }}
+     */
+    static parse(data) {
+        if (!/#EXTM3U|#EXTINF/i.test(data.slice(0, 5000))) return { invalid: true, html: /<html/i.test(data.slice(0, 2000)) };
+        const parsed = require('iptv-playlist-parser').parse(data); // açılışı yavaşlatmasın: ilk listede yüklenir
+        return {
+            channels: parsed.items.map(item => ({
+                name: item.name || 'İsimsiz Kanal',
+                logo: item.tvg?.logo || null,
+                tvgId: item.tvg?.id || undefined,
+                group: item.group?.title || 'Diğer',
+                url: item.url
+            }))
+        };
+    }
+
     /**
      * Verilen URL'den M3U dosyasını indirir ve kanalları JSON olarak döndürür.
      * @param {string} url M3U dosyasının URL'si
@@ -34,26 +52,15 @@ class M3uParser {
                 throw new Error(`HTTP ${response.status} ${response.statusText}`);
             }
 
-            // string += chunk kopyalama maliyeti yerine, native C++ stream ile tek seferde verimli okuma
-            const data = await response.text();
+            // Büyük liste ayrı iş parçacığında çözülür: TV'ye giden yayın beklemesin
+            const { channels, invalid, html } = await HeavyJobs.run('m3u', new Uint8Array(await response.arrayBuffer()));
 
             // HTML sayfası veya boş dosya gelmişse anlaşılır hata ver
-            if (!/#EXTM3U|#EXTINF/i.test(data.slice(0, 5000))) {
-                const err = new Error('İndirilen dosya bir M3U listesi değil' + (/<html/i.test(data.slice(0, 2000)) ? ' (web sayfası geldi)' : ''));
+            if (invalid) {
+                const err = new Error('İndirilen dosya bir M3U listesi değil' + (html ? ' (web sayfası geldi)' : ''));
                 err.code = 'M3U_INVALID';
                 throw err;
             }
-
-            Logger.success('M3U', 'Liste indirildi, ayrıştırılıyor...');
-            const parsed = parser.parse(data);
-            
-            const channels = parsed.items.map(item => ({
-                name: item.name || 'İsimsiz Kanal',
-                logo: item.tvg?.logo || null,
-                tvgId: item.tvg?.id || undefined,
-                group: item.group?.title || 'Diğer',
-                url: item.url
-            }));
 
             Logger.success('M3U', `Toplam ${channels.length} kanal başarıyla ayrıştırıldı.`);
             M3uParser._cache.set(url, { at: Date.now(), channels });

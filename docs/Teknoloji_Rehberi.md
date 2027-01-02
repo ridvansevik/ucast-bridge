@@ -279,7 +279,8 @@ Kutunun kendi protokolü böyle olduğu için kullanılır, güvenlik sağlamaz.
 
 - **Katmanlar:** `routes` (API ucu) → `services` (iş kuralı) → `src/*.js` (alan modülleri). Bağımlılık tek yönlüdür.
 - **Bağımlılık enjeksiyonu:** Hizmetler ihtiyaçlarını dışarıdan alır ([AppContext.js](../src/core/AppContext.js)). Bu sayede testte gerçek TV yerine sahtesi takılır.
-- **Worker iş parçacığı:** Yapay zekâ hesapları ayrı iş parçacığında çalışır, panel donmaz.
+- **Worker iş parçacığı:** Yapay zekâ hesapları, büyük IPTV listeleri ve TV rehberi ([HeavyJobs.js](../src/HeavyJobs.js)) ayrı iş parçacığında çalışır; panel ve TV'ye giden yayın donmaz.
+- **Sıkıştırılmış cevaplar:** Telefona giden büyük listeler gzip ile küçülür ([JsonGzip.js](../src/JsonGzip.js); 15 bin kanalda 1,9 MB → 0,17 MB).
 - **Testler:** 75 dosya, 500'den fazla test. Node'un kendi test aracıyla çalışır: `npm test`. GitHub her gönderimde bunları Windows'ta ve Linux'ta yeniden çalıştırır. Linux'ta FFmpeg de kurulur, gerçek FFmpeg isteyen testler orada atlanmaz.
 
 ## 13. En çok nerede bozulur?

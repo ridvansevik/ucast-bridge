@@ -59,6 +59,7 @@ class XtreamClient {
         this.fetch = fetchImpl;
         this.liveFormat = acc.liveFormat === 'm3u8' || acc.liveFormat === 'ts' ? acc.liveFormat : liveFormat; // hesapta yazılıysa o
         this.cache = new Map(); // anahtar → { at, data }
+        this._shaped = new WeakMap(); // sunucunun listesi → { names, list }
     }
 
     _creds() { return `${encodeURIComponent(this.username)}/${encodeURIComponent(this.password)}`; }
@@ -123,6 +124,20 @@ class XtreamClient {
         return m;
     }
 
+    /**
+     * Listeyi panelin biçimine bir kez çevirir. On binlerce filmlik listede her sayfa ve her arama harfi
+     * bütün listeyi baştan çeviriyordu. Dönen dizi ortaktır: değiştirilmemeli (sıralamadan önce kopyalanır).
+     */
+    _shape(d, cats, make) {
+        if (!Array.isArray(d)) return [];
+        const names = JSON.stringify([...cats]); // kategori adları sonradan geldiyse yeniden çevrilir
+        const hit = this._shaped.get(d);
+        if (hit && hit.names === names) return hit.list;
+        const list = make(d);
+        this._shaped.set(d, { names, list });
+        return list;
+    }
+
     liveUrl(id) { return `${this.host}/live/${this._creds()}/${encodeURIComponent(id)}.${this.liveFormat}`; }
     movieUrl(id, extension) { return `${this.host}/movie/${this._creds()}/${encodeURIComponent(id)}.${ext(extension, 'mp4')}`; }
     episodeUrl(id, extension) { return `${this.host}/series/${this._creds()}/${encodeURIComponent(id)}.${ext(extension, 'mp4')}`; }
@@ -150,7 +165,7 @@ class XtreamClient {
         const cats = await this._catNames('live');
         const params = { action: 'get_live_streams', ...(categoryId ? { category_id: categoryId } : {}) };
         const d = await this._api(params, { cacheKey: `live:${categoryId}` });
-        return (Array.isArray(d) ? d : []).filter(c => c && c.stream_id !== undefined).map(c => {
+        return this._shape(d, cats, (raw) => raw.filter(c => c && c.stream_id !== undefined).map(c => {
             const id = str(c.stream_id, 40);
             const archive = num(c.tv_archive) === 1 ? Math.max(1, num(c.tv_archive_duration)) : 0;
             return {
@@ -161,14 +176,14 @@ class XtreamClient {
                 catchupDays: archive,
                 url: this.liveUrl(id)
             };
-        });
+        }));
     }
 
     async vod(categoryId = '') {
         const cats = await this._catNames('vod');
         const params = { action: 'get_vod_streams', ...(categoryId ? { category_id: categoryId } : {}) };
         const d = await this._api(params, { cacheKey: `vod:${categoryId}`, timeout: 60000 });
-        return (Array.isArray(d) ? d : []).filter(v => v && v.stream_id !== undefined).map(v => {
+        return this._shape(d, cats, (raw) => raw.filter(v => v && v.stream_id !== undefined).map(v => {
             const id = str(v.stream_id, 40);
             const name = str(v.name, 200) || 'Film';
             return {
@@ -180,14 +195,14 @@ class XtreamClient {
                 added: num(v.added) * 1000,
                 url: this.movieUrl(id, v.container_extension)
             };
-        });
+        }));
     }
 
     async series(categoryId = '') {
         const cats = await this._catNames('series');
         const params = { action: 'get_series', ...(categoryId ? { category_id: categoryId } : {}) };
         const d = await this._api(params, { cacheKey: `series:${categoryId}`, timeout: 60000 });
-        return (Array.isArray(d) ? d : []).filter(s => s && s.series_id !== undefined).map(s => ({
+        return this._shape(d, cats, (raw) => raw.filter(s => s && s.series_id !== undefined).map(s => ({
             kind: 'series', id: str(s.series_id, 40), name: str(s.name, 200) || 'Dizi',
             poster: httpOrEmpty(s.cover) || null,
             plot: str(s.plot, 600),
@@ -196,7 +211,7 @@ class XtreamClient {
             genre: str(s.genre, 120),
             group: cats.get(str(s.category_id, 40)) || 'Diğer',
             added: num(s.last_modified) * 1000
-        }));
+        })));
     }
 
     /** Dizinin sezonları ve bölümleri */
