@@ -2280,7 +2280,8 @@
     "Tam adresler ve hesaplar gizlendi; video adları görünebilir.": "Full addresses and accounts are hidden; video titles may be visible.",
     "Sorun raporu alınamadı": "Couldn't get the problem report",
     "Aramayla eşleşen kayıt yok.": "No logs match the search.",
-    "Dosya zamanında çözülemedi.": "The file could not be parsed in time."
+    "Dosya zamanında çözülemedi.": "The file could not be parsed in time.",
+    "FFmpeg doğrudan çalıştırılıyor: {0}": "Running FFmpeg directly: {0}"
 };
   if (typeof module === 'object' && module.exports) module.exports = EN;
   else root.SUNGATE_I18N_EN = EN;

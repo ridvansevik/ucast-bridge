@@ -201,3 +201,23 @@ test('deliver: kesintisiz geçişte (canlı yayın takibi) bekleme ekranı ve TV
     await b.pipe.deliver(req({ videoUrl: 'https://x.com/i/broadcasts/1', seamless: true }));
     assert.equal(b.log.plays.length, 1);
 });
+
+test('bekleme ekranı: çabuk hazır olan filmde gönderilmez, uzun sürende gönderilip 4 sn beklenir, hatada geç kalıp çıkmaz', async () => {
+    const wait = (ms) => new Promise(r => setTimeout(r, ms));
+    const film = { mode: 'hls', useFfmpeg: true };
+    const fast = mk({ loadingAfterMs: 60 });
+    await fast.pipe.deliver(req(film));
+    await wait(120);
+    assert.deepStrictEqual(fast.log.plays.map(p => p.url), ['http://10.0.0.2:3999/proxy/stream.ts']);
+    assert.deepStrictEqual(fast.log.slept, []);
+
+    const slow = mk({ loadingAfterMs: 5 }, async (job) => { await wait(80); job.videoUrl = 'http://10.0.0.2:3999/vod/S/index.m3u8'; });
+    await slow.pipe.deliver(req(film));
+    assert.deepStrictEqual(slow.log.plays.map(p => p.title), ['SunGate Cast - Yükleniyor...', 'SunGate Video']);
+    assert.deepStrictEqual(slow.log.slept, [4000]);
+
+    const bad = mk({ loadingAfterMs: 40 }, async () => { throw new Error('olmadı'); });
+    await assert.rejects(bad.pipe.deliver(req(film)), /olmadı/);
+    await wait(90);
+    assert.strictEqual(bad.log.plays.length, 0);
+});

@@ -269,6 +269,7 @@ sungate/
 │   ├── FavoritesStore.js  Cihazlar arası ortak favoriler
 │   ├── RangeParser.js     TV'nin sarma (HTTP Range) istekleri
 │   ├── Logger.js          Konsol + arayüz günlüğü
+│   ├── FfmpegPath.js      Windows'ta asıl FFmpeg'i bulur (Chocolatey / Scoop aracısını atlar)
 │   ├── HeavyJobs.js       Büyük kanal listesi ve TV rehberini ayrı iş parçacığında çözer
 │   ├── JsonGzip.js        Telefona giden büyük API cevaplarını sıkıştırır
 │   ├── LocalNet.js        Bilgisayarın ağ kartları (kısa süreli bellekle)

@@ -56,6 +56,9 @@ const { explainError, sendError, handleError } = require('./src/ApiError');
 const { Readable } = require('stream');
 const { parseRangeHeader } = require('./src/RangeParser');
 
+// Aracı program (Chocolatey / Scoop) atlanır: film ve sarma daha çabuk başlar. Arka planda; bulunana dek eskisi kullanılır.
+require('./src/FfmpegPath').useReal(Logger);
+
 // ─── Sınıf Örnekleri ───
 const mediaExtractor = new MediaExtractor();
 const transcodeEngine = new TranscodeEngine();

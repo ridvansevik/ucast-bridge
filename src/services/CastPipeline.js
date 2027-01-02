@@ -5,7 +5,7 @@
  *   1. Hedef TV, girdi kontrolü (link yok / dosya yok)
  *   2. Altyazı: indir / oku / videonun içinden çıkar, FFmpeg'e uygun hale getir   prepareSubtitles
  *   3. Kaynak türü: yt-dlp sitesi mi, taranacak web sayfası mı, doğrudan video mu  classify
- *   4. Uzun sürecekse TV'ye bekleme ekranı                                          showLoading
+ *   4. Uzun sürerse TV'ye bekleme ekranı                                            loadingScreen
  *   5. Kaynağı TV'nin açabileceği adrese çevir (src/services/sources/)             source.resolve(job)
  *   6. TV'ye gönder (uzun adres /down/ ile kısaltılır)                              sendToTv
  *   7. Oynatma durumunu başlat (kaldığın yer, dakikaya git, kayıt, altyazı hizalama) startPlayback
@@ -18,6 +18,8 @@ const path = require('path');
 const crypto = require('crypto');
 const { castError } = require('./sources/SourceResolver');
 
+// Film bu sürede hazır olursa bekleme ekranı hiç gönderilmez
+const LOADING_AFTER_MS = 1500;
 const BROADCAST = '255.255.255.255';
 const isUrl = (u) => /^[a-z][a-z0-9+.-]*:\/\//i.test(u);
 const hasValue = (v) => !(v === undefined || v === null || v === '');
@@ -44,6 +46,7 @@ class CastPipeline {
             now: () => Date.now(),
             afterPlay: () => {},
             loadingVideo: null,
+            loadingAfterMs: LOADING_AFTER_MS,
             ...env
         };
     }
@@ -82,7 +85,7 @@ class CastPipeline {
 
         let { isMediaSite, shouldSniff } = await this.classify(videoUrl, streamType);
         // Kesintisiz geçişte (canlı yayın takibi) TV'ye bekleme ekranı gönderilmez: TV açık yayında kalır
-        const loadingSentAt = seamless ? 0 : await this.showLoading({ videoUrl, mode, useFfmpeg, startTime, shouldSniff, tvIp, localIp });
+        const loading = seamless ? null : await this.loadingScreen({ videoUrl, mode, useFfmpeg, startTime, shouldSniff, tvIp, localIp });
         // Web sayfası: bota göndermeden önce yt-dlp'ye sor (tanırsa birkaç saniyede çözer)
         const preStreams = shouldSniff ? await this.preResolve(videoUrl, { referer, targetHeight }) : null;
         if (preStreams) { isMediaSite = true; shouldSniff = false; }
@@ -95,7 +98,8 @@ class CastPipeline {
             // Kayıt için: canlı yayının asıl adresi (TV'ye giden yerel adres değil). Sadece canlıysa dolar.
             seekable: false, vodStarted: null, recordSource: null, recordReferer: referer, syncSource: null, localPlan: null, localInfo: null
         };
-        await this.pickSource(isMediaSite, shouldSniff).resolve(job);
+        let loadingSentAt = 0;
+        try { await this.pickSource(isMediaSite, shouldSniff).resolve(job); } finally { if (loading) loadingSentAt = await loading.end(); }
         ({ videoUrl, title, startTime } = job);
 
         Logger.info('SERVER', `📺 Hedef TV IP: ${tvIp || 'Otomatik Yayın (Broadcast)'}`);
@@ -264,6 +268,19 @@ class CastPipeline {
             && !videoUrl.includes('/api/torrent/stream/')
             && await this.env.videoSniffer.needsSniffing(videoUrl));
         return { isMediaSite, shouldSniff };
+    }
+
+    /**
+     * Bekleme ekranını gerekince gönderir. Gönderilirse asıl komut 4 sn bekletilir (sendToTv); bilgisayardaki film
+     * çoğu zaman 1 sn dolayında hazır olduğundan ekran hemen değil, hazırlık loadingAfterMs'yi aşınca çıkar.
+     * Web sayfası taraması her zaman uzun sürer: orada hemen gönderilir.
+     * @returns {Promise<{ end: () => Promise<number> }>} end(): hazırlık bitti → ekranın gönderildiği an (gönderilmediyse 0)
+     */
+    async loadingScreen(o) {
+        if (o.shouldSniff) { const at = await this.showLoading(o); return { end: async () => at }; }
+        let sent = Promise.resolve(0);
+        const timer = setTimeout(() => { sent = this.showLoading(o); }, this.env.loadingAfterMs);
+        return { end: () => { clearTimeout(timer); return sent; } };
     }
 
     /**
