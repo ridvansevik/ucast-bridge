@@ -110,9 +110,12 @@ function encodeArgs({ W, H, encoder = 'libx264', first = 0, maxrate = '3000k', b
     const v = encoder === 'nvenc'
         ? ['-c:v', 'h264_nvenc', '-preset', 'p4', '-rc', 'vbr', '-cq', '23', '-b:v', '0', '-bf', '0', '-forced-idr', '1', '-no-scenecut', '1']
         : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-sc_threshold', '0', '-keyint_min', String(FPS * SEG)];
+    // Biçim belli, yoklama gereksiz. Yoklarsa kilitlenir: FFmpeg sesi beklerken görüntüyü okumaz, görüntü kuyruğu dolunca
+    // biz de sesi yazmayız (bkz. run)
+    const asIs = ['-probesize', '32', '-analyzeduration', '0'];
     return ['-hide_banner', '-v', 'error',
-        '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-s', `${W}x${H}`, '-r', String(FPS), '-i', 'pipe:0',
-        '-f', 's16le', '-ar', String(RATE), '-ac', '2', '-i', 'pipe:3',
+        ...asIs, '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-s', `${W}x${H}`, '-r', String(FPS), '-i', 'pipe:0',
+        ...asIs, '-f', 's16le', '-ar', String(RATE), '-ac', '2', '-i', 'pipe:3',
         '-map', '0:v', '-map', '1:a', ...v, '-maxrate', maxrate, '-bufsize', bufsize, '-g', String(FPS * SEG), '-profile:v', 'main', '-pix_fmt', 'yuv420p',
         '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
         '-c:a', 'aac', '-b:a', '160k', '-output_ts_offset', String(first * SEG + 1), '-muxdelay', '0', '-muxpreload', '0',

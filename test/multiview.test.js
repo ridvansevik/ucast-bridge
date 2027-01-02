@@ -284,3 +284,42 @@ test('sürekli akış: parçalar sırayla ve bir kez, geride kalan TV canlıya a
     head.resume();
     server.close();
 });
+
+test('gerçek FFmpeg: görüntü kuyruğu dolunca ses de dururken kilitlenmez; ses ses borusundan okunur', async (t) => {
+    const { spawn, spawnSync } = require('child_process');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sg-kodla-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+    // Sunucudaki gibi: paket yöneticisinin aracısı değil asıl program (aracı, ses borusunu doğru geçirmiyor)
+    const real = await require('../src/FfmpegPath').realDir();
+    const bin = real ? path.join(real, 'ffmpeg') : 'ffmpeg';
+    if (spawnSync(bin, ['-version'], { windowsHide: true }).status !== 0) return t.skip('ffmpeg yok');
+
+    const W = 640, H = 360, total = 100; // 4 saniye
+    const p = spawn(bin, encodeArgs({ W, H }), { cwd: dir, windowsHide: true, stdio: ['pipe', 'ignore', 'pipe', 'pipe'] });
+    let err = '', made = 0, k = 0;
+    p.stderr.on('data', c => { err += c; });
+    p.stdin.on('error', () => { });
+    p.stdio[3].on('error', () => { });
+    const closed = new Promise(r => p.on('close', r));
+    const frame = Buffer.alloc(frameBytes(W, H), 100);
+    const until = Date.now() + 15000;
+    while (made < total && p.exitCode === null && Date.now() < until) {
+        if (p.stdin.writableLength <= frame.length * 8) { // MultiView.run ile aynı kural
+            const pcm = Buffer.alloc(TICK_BYTES);
+            for (let i = 0; i < pcm.length; i += 4, k++) { const v = Math.round(8000 * Math.sin(k * 2 * Math.PI * 440 / 48000)); pcm.writeInt16LE(v, i); pcm.writeInt16LE(v, i + 2); }
+            p.stdin.write(frame);
+            p.stdio[3].write(pcm);
+            made++;
+        }
+        await new Promise(r => setTimeout(r, 2));
+    }
+    if (made < total) p.kill();
+    p.stdin.end();
+    p.stdio[3].end();
+    await closed;
+    assert.strictEqual(made, total, `FFmpeg okumayı bıraktı (kilitlendi): ${err}`);
+    // 8000 genlikli ton: ortalama -15 dB. Görüntü ses diye okunursa -2 dB dolayında çıkar
+    const out = spawnSync(bin, ['-hide_banner', '-i', path.join(dir, 'p_1.ts'), '-vn', '-af', 'volumedetect', '-f', 'null', '-'], { encoding: 'utf8', windowsHide: true }).stderr;
+    const mean = Number((/mean_volume: (-?[\d.]+)/.exec(out) || [])[1]);
+    assert.ok(mean > -17 && mean < -14, `ses bozuk: ${mean} dB`);
+});
