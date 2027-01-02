@@ -50,13 +50,13 @@ function collectLiveCandidates() {
         const handle = at ? at[1] : sm ? sm[1] : '';
         for (const a of art.querySelectorAll('a[href*="/i/broadcasts/"]')) add(a.getAttribute('href'), author, text, handle);
         const live = [...art.querySelectorAll('span, div')]
-            .some((e) => e.childElementCount === 0 && /^(LIVE|CANLI)$/i.test(String(e.textContent || '').trim()));
-        if (live && timeLink) add(timeLink.getAttribute('href'), author, text, handle);
+            .some((e) => e.childElementCount === 0 && /^(LIVE|CANLI|Canlı)$/i.test(String(e.textContent || '').trim()));
+        // Yayın bağlantısı da varsa gönderinin kendisi eklenmez: ikisi aynı yayındır
+        if (live && timeLink && !art.querySelector('a[href*="/i/broadcasts/"]')) add(timeLink.getAttribute('href'), author, text, handle);
     }
     return out;
 }
 
-/** X giriş / doğrulama sayfasına mı yönlendirildik? */
 /**
  * Arama sayfasında indirilmeyecek istekler: resim, video, yazı tipi ve X'in görüntü/yayın sunucuları.
  * Canlı yayın bağlantıları sayfanın metninden okunduğu için bunlara gerek yok.
@@ -68,6 +68,7 @@ function skipRequest(type, url) {
     return host === 'video.twimg.com' || host === 'pbs.twimg.com' || /(^|\.)(pscp|periscope)\.tv$/.test(host);
 }
 
+/** X giriş / doğrulama sayfasına mı yönlendirildik? */
 function loginWall(url) {
     return /\/(login|i\/flow\/login|i\/jf\/onboarding|account\/access|i\/flow\/signup)\b/i.test(String(url || ''));
 }

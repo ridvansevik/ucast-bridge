@@ -543,3 +543,102 @@ test('takip: kullanıcının "sıradakine geç" dediği yayın takip boyunca yen
     await settle();
     assert.ok(!casts.slice(2).some((c) => c.videoUrl === A.url), 'geçilen yayına dönülmez');
 });
+
+test('takip: aynı yayını paylaşan başka gönderi yeni yayın sayılmaz (sıradakine geç, yedek)', async () => {
+    const copy = { url: 'https://x.com/biri/status/77', author: 'Biri', text: 'izleyin' };
+    const ids = { [A.url]: 'AAA', [copy.url]: 'AAA', [B.url]: 'BBB' };
+    const { svc, casts, settle, setResults } = setup({ results: [A, copy, B], live: (u) => ids[u] });
+    await svc.start('canlı yayın');
+    await settle();
+    await svc.skip();
+    await settle();
+    assert.deepStrictEqual(casts.map((c) => c.videoUrl), [A.url, B.url]);
+    svc.stop(true);
+
+    // Elle açılmış gönderi izlenirken aynı yayının asıl adresi yedek olmaz
+    const m = setup({ results: [A, B], live: (u) => ids[u] });
+    m.playback.start({ videoUrl: 'http://pc/proxy/stream.ts', sourceUrl: copy.url, seekable: false });
+    await m.svc.start('canlı yayın');
+    await m.svc._refreshBackup(m.svc.follow);
+    assert.strictEqual(m.svc.status().backup.url, B.url);
+    m.svc.stop(true);
+});
+
+test('takip: açılır açılmaz biten yayında takılıp kalınmaz; X\'e sorulamazsa yayın bitti sayılmaz', async () => {
+    let clock = 1000, aLive = true;
+    const { svc, engine, casts, timers, settle } = setup({ results: [A, B], graceMs: 30000, now: () => clock, live: (u) => (u === A.url ? aLive : true) });
+    await svc.start('canlı yayın');
+    await settle();
+    clock += 5000;
+    engine.emit('liveEnded', {}, 'ended');
+    const recheck = timers.filter((t) => t.ms === 30000);
+    assert.strictEqual(recheck.length, 1);
+    aLive = false;
+    clock += 30000;
+    await recheck[0].fn();
+    await settle();
+    assert.deepStrictEqual(casts.map((c) => c.videoUrl), [A.url, B.url]);
+
+    // Evin interneti gitti: yayın da kopuyor, X'e de sorulamıyor
+    let net = true;
+    const n = setup({ results: [A, B], live: () => (net ? true : null) });
+    await n.svc.start('canlı yayın');
+    await n.settle();
+    net = false;
+    n.engine.emit('liveRetry', {}, 4);
+    await n.settle();
+    assert.strictEqual(n.svc.status().state, 'watching');
+    assert.strictEqual(n.casts.length, 1);
+});
+
+test('X: yayın bağlantısı olan gönderi bir kez eklenir; "Canlı" yazımı da tanınır', () => {
+    const leaf = (t) => ({ childElementCount: 0, textContent: t });
+    const art = (href, badge, cast) => {
+        const a = { getAttribute: () => href };
+        const c = cast && { getAttribute: () => cast };
+        return {
+            querySelector: (s) => (/time$/.test(s) ? { closest: () => a } : /broadcasts/.test(s) ? c || null : null),
+            querySelectorAll: (s) => (/broadcasts/.test(s) ? (c ? [c] : []) : [leaf(badge)])
+        };
+    };
+    global.document = { querySelectorAll: () => [art('/a/status/1', 'CANLI', '/i/broadcasts/1Ab'), art('/b/status/2', 'Canlı')] };
+    global.location = { origin: 'https://x.com' };
+    try {
+        assert.deepStrictEqual(collectLiveCandidates().map((x) => x.url), ['https://x.com/i/broadcasts/1Ab', 'https://x.com/b/status/2']);
+    } finally { delete global.document; delete global.location; }
+});
+
+test('motor: hatayla kopan canlı yayın bu arada bittiyse yeniden bağlanılmaz (kayıt baştan oynardı)', { timeout: 30000 }, async (t) => {
+    const http = require('http');
+    const { Writable } = require('stream');
+    const { spawnSync } = require('child_process');
+    if (spawnSync('ffmpeg', ['-version'], { windowsHide: true }).status !== 0) return t.skip('ffmpeg yok');
+    const TranscodeEngine = require('../src/TranscodeEngine');
+    const real = TranscodeEngine.liveSourceEnded;
+    const events = [], log = (d, x) => events.push(x);
+    TranscodeEngine.events.on('liveEnded', log);
+    const run = async (ended, refresh) => {
+        events.length = 0;
+        let asked = 0;
+        TranscodeEngine.liveSourceEnded = async () => ended;
+        const srv = http.createServer((q, r) => { asked++; r.statusCode = refresh ? 403 : 404; r.end(); });
+        await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+        const res = new Writable({ write(c, e, cb) { cb(); } });
+        Object.assign(res, { status() { return res; }, setHeader() { }, flushHeaders() { } });
+        const closed = new Promise((r) => res.on('finish', r));
+        new TranscodeEngine({}).handleRequest({ video: `http://127.0.0.1:${srv.address().port}/c.m3u8`, isLive: true, encoder: 'libx264', height: 360, title: 'x', fruc: false, refresh }, { headers: {} }, res);
+        await closed;
+        srv.close();
+        return asked;
+    };
+    try {
+        await run(true);
+        assert.deepStrictEqual(events, ['ended']);
+        // Adres reddedildi, sitede de artık canlı değil
+        await run(false, async () => ({ ended: true }));
+        assert.deepStrictEqual(events, ['ended']);
+    } finally {
+        TranscodeEngine.liveSourceEnded = real;
+        TranscodeEngine.events.removeListener('liveEnded', log);
+    }
+});

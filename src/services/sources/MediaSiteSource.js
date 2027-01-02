@@ -36,11 +36,15 @@ class MediaSiteSource extends SourceResolver {
         return { streams, dead };
     }
 
-    /** Oynatırken adres geçersiz olunca (uzun duraklatma) yenisi: { video, audio }; alınamazsa null */
-    async refreshed(pageUrl, { referer, maxHeight, copy, audio }) {
+    /**
+     * Oynatırken adres geçersiz olunca (uzun duraklatma) yenisi: { video, audio }; alınamazsa null.
+     * live: canlı yayındı. Site artık canlı demiyorsa { ended: true } (yeni adres kayıttır, en baştan oynardı)
+     */
+    async refreshed(pageUrl, { referer, maxHeight, copy, audio, live = false }) {
         const { mediaExtractor, MediaInfo, logger: Logger } = this.env;
         try {
             const s = await mediaExtractor.resolve(pageUrl, { referer, maxHeight, fresh: true, timeoutMs: REFRESH_TIMEOUT_MS });
+            if (live && !s.isLive) return { ended: true };
             // Yayın aynı düzende sürmeli: görüntü kopyalanıyorsa yenisi de kopyalanabilmeli, ses yine ayrı / birleşik olmalı
             if (!!s.audio !== audio) return null;
             if (copy && !MediaInfo.remoteCopyOk(s, this.env.deviceCaps ? this.env.deviceCaps() : {})) return null;
@@ -128,7 +132,7 @@ class MediaSiteSource extends SourceResolver {
             if (Number(streams.fps) > 0) mediaData.sourceFps = Number(streams.fps);
             if (!streams.audioOnly && !mediaData.fixedFrame && this.smoothLive(mediaLive, targetHeight)) mediaData.smoothLive = true;
             if (!mediaData.audio) await this.probeLive(mediaData);
-            mediaData.refresh = () => this.refreshed(pageUrl, { referer, maxHeight: targetHeight, copy: !!mediaData.videoCopy, audio: !!mediaData.audio });
+            mediaData.refresh = () => this.refreshed(pageUrl, { referer, maxHeight: targetHeight, copy: !!mediaData.videoCopy, audio: !!mediaData.audio, live: !!streams.isLive });
             // Film/kayıtlı video: baştan tam liste (TV kumandasıyla sarılabilir)
             if (!mediaLive && Number(job.duration) > 30) {
                 if (await this.tryVod(job, { ...mediaData, isLive: false }, Number(job.duration))) {

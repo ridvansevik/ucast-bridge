@@ -1189,10 +1189,12 @@ class TranscodeEngine {
 
             proc.stderr.on('data', TranscodeEngine._watchStderr(restarts ? `Yayın (yeniden bağlantı ${restarts})` : 'Yayın'));
             let denied = false; // site adresi reddetti (süresi dolmuş): yeniden bağlanmadan önce yenisi alınır
+            let gone = false;   // canlı: adres yok olmuş olabilir (yayıncı yeniden bağlanınca X yeni adres verebiliyor)
             let gpuFailed = false; // ekran kartı bu yayında çözemedi: sonraki bağlantıda işlemciyle çözülür
             proc.stderr.on('data', (c) => {
                 const s = String(c);
                 if (DENIED_RE.test(s)) denied = true;
+                if (isLive && /(?:HTTP error|Server returned) 404\b/i.test(s)) gone = true;
                 if (TranscodeEngine.GPU_FAIL_RE.test(s)) gpuFailed = true;
             });
 
@@ -1221,15 +1223,29 @@ class TranscodeEngine {
                 if (holding) { Logger.warn('FFMPEG', `Bekleme ekranı kapandı (${TranscodeEngine._describeExit(code)}).`); finish(); return; }
 
                 if (restarts < MAX_RESTARTS) {
+                    // Önce takip haber alır (yenisini aramaya başlar), sonra bağlantı ya bekleme ekranına geçer ya da biter
+                    const endLive = () => {
+                        TranscodeEngine._emitLive('liveEnded', currentData, 'ended');
+                        if (enterHold()) return;
+                        Logger.info('FFMPEG', '🏁 Canlı yayın sona erdi; TV\'ye gönderim bitirildi.');
+                        finish();
+                    };
                     const retry = () => {
                         restarts++;
                         const delay = Math.min(1000 * restarts, 5000);
                         Logger.warn('FFMPEG', `Kaynak koptu (${TranscodeEngine._describeExit(code)}). TV bağlantısı açık tutuluyor, ${delay / 1000} sn sonra yeniden bağlanılıyor (deneme ${restarts}/${MAX_RESTARTS}).`);
+                        // Hatayla kopan yayın da bu arada bitmiş olabilir: liste kayda dönüşmüşse yeniden bağlanmak yayını
+                        // en baştan oynatırdı. Kopunca değil tam bağlanmadan önce sorulur: liste beklerken de dönüşebiliyor.
+                        const asked = currentData;
                         restartTimer = setTimeout(async () => {
-                            if (denied && typeof currentData.refresh === 'function' && restarts % 5 === 1) {
+                            const ended = await Promise.race([TranscodeEngine.liveSourceEnded(asked), new Promise((r) => setTimeout(r, 4000, false))]);
+                            if (closed || current || currentData.video !== asked.video) return; // bu arada TV kapattı ya da takip yeni yayına geçti
+                            if (ended) return endLive();
+                            if ((denied ? restarts % 5 === 1 : gone && restarts % 5 === 3) && typeof currentData.refresh === 'function') {
                                 const old = currentData.video;
                                 const next = await currentData.refresh().catch(() => null);
-                                if (closed || current) return; // bu arada TV kapattı ya da takip yeni yayına geçti
+                                if (closed || current || currentData.video !== asked.video) return;
+                                if (next && next.ended) return endLive();
                                 if (next && next.video && currentData.video === old) {
                                     currentData = { ...currentData, ...next };
                                     ffmpegArgs = this._buildArgs(currentData);
@@ -1246,11 +1262,7 @@ class TranscodeEngine {
                         TranscodeEngine.liveSourceEnded(currentData).then((ended) => {
                             if (closed) return;
                             if (!ended) return retry();
-                            // Önce takip haber alır (yenisini aramaya başlar), sonra bağlantı ya bekleme ekranına geçer ya da biter
-                            TranscodeEngine._emitLive('liveEnded', currentData, 'ended');
-                            if (enterHold()) return;
-                            Logger.info('FFMPEG', '🏁 Canlı yayın sona erdi; TV\'ye gönderim bitirildi.');
-                            finish();
+                            endLive();
                         });
                         return;
                     }

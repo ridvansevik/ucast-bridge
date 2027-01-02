@@ -31,7 +31,7 @@ class LiveFollowService {
      *   playback: import('./PlaybackService').PlaybackService,
      *   cast: { cast(body: object): Promise<object> },
      *   search: (query: string) => Promise<Array<{ url: string, author?: string, text?: string }>>,
-     *   isLive: (url: string) => Promise<boolean>,
+     *   isLive: (url: string) => Promise<string|boolean|null>,  canlıysa yayının kimliği (ya da true), sorulamadıysa null
      *   engineEvents?: import('events').EventEmitter,
      *   logger?: object, now?: () => number, timers?: { setTimeout: Function, clearTimeout: Function },
      *   failSwitchAfter?: number, retryMs?: number, giveUpMs?: number, maxCandidates?: number
@@ -171,7 +171,7 @@ class LiveFollowService {
         // Açık canlı yayın: oynatma kaydı duruyor ama yayın zaten bittiyse (TV boş ekranda) beklenecek bir şey yok
         const alreadyEnded = !!(pb && this._endedPb === pb);
         const watchingLive = !!(pb && !alreadyEnded && pb.isPlaying !== false && pb.seekable === false && pb.sourceUrl);
-        this.follow = { query: q, tvIp, tried: new Map(), pb: null, current: null, switches: 0, state: 'searching', message: '', since: this.now() };
+        this.follow = { query: q, tvIp, tried: new Map(), ids: new Map(), pb: null, current: null, switches: 0, state: 'searching', message: '', since: this.now() };
         if (alreadyEnded && pb.sourceUrl) this._markTried(this.follow, LiveFollowService.key(pb.sourceUrl), this.endedRetryMs);
         if (watchingLive) {
             // Zaten bir canlı yayın açık (ör. X'ten elle açıldı): onu izle, bitince aramaya geç
@@ -255,7 +255,10 @@ class LiveFollowService {
         if (!f || f.state !== 'watching') return;
         if (!f.pb || this.playback.current !== f.pb) return;
         // Yeni yayın açıldıktan hemen sonra gelen olay, TV'nin henüz bırakmadığı ESKİ bağlantıdan olabilir
-        if (f.openedAt && this.now() - f.openedAt < this.graceMs) return;
+        if (f.openedAt && this.now() - f.openedAt < this.graceMs) {
+            if (reason !== 'unstable') this._recheckAfterGrace(f);
+            return;
+        }
         if (reason === 'unstable') {
             // Bağlantı sık koptu ama yeniden bağlanmalar görüntü getiriyor olabilir: yayın X'te hâlâ canlıysa
             // aynı yayında kalınır (yayıncı kapatmadıkça başka yayına atlanmaz). En fazla dakikada bir sorulur.
@@ -263,10 +266,11 @@ class LiveFollowService {
             const url = f.current && f.current.url;
             if (!url) return this._switch(f, reason);
             this._checking = true;
-            this.isLive(url).then((live) => live, () => false).then((live) => {
+            this._ask(f, url).then((live) => {
                 this._checking = false;
                 if (this.follow !== f || f.state !== 'watching' || this.playback.current !== f.pb) return;
                 f.liveCheckedAt = this.now();
+                if (live === null) return; // X'e sorulamadı (evin interneti gitmiş olabilir): yayın bitti sayılmaz
                 if (live) {
                     this.logger.info('LIVEFOLLOW', '📶 Bağlantı kopup geliyor ama yayın X\'te hâlâ canlı; aynı yayında kalınıyor.');
                     return;
@@ -288,7 +292,42 @@ class LiveFollowService {
 
     _tried(f, k) {
         const until = f.tried.get(k);
-        return until !== undefined && this.now() < until;
+        if (until !== undefined && this.now() < until) return true;
+        // Aynı yayın başka bir gönderide: o adresle denendiyse bu da denenmiş sayılır
+        const id = this._idOf(f, k);
+        return !!id && [...f.tried].some(([o, t]) => o !== k && this.now() < t && this._idOf(f, o) === id);
+    }
+
+    /** Yayının kimliği: adresinden (x.com/i/broadcasts/<kimlik>) ya da canlılık sorusunun cevabından; bilinmiyorsa '' */
+    _idOf(f, k) {
+        const m = /\/i\/broadcasts\/(\w+)$/.exec(k);
+        return m ? m[1] : f.ids.get(k) || '';
+    }
+
+    /** Yayın şu an canlı mı (kimliği de not edilir). Hata: false */
+    async _ask(f, url) {
+        let live = false;
+        try { live = await this.isLive(url); } catch (e) { live = false; }
+        if (typeof live === 'string' && live) f.ids.set(LiveFollowService.key(url), live.toLowerCase());
+        return live;
+    }
+
+    /**
+     * Yayın açıldıktan hemen sonra "bitti" geldi: eski bağlantıdan mı, yoksa yeni yayın gerçekten mi bitti?
+     * Biraz sonra X'e sorulur; bittiyse sıradakine geçilir (yoksa TV boş ekranda kalırdı).
+     */
+    _recheckAfterGrace(f) {
+        const at = f.openedAt;
+        if (f.graceFor === at) return;
+        f.graceFor = at;
+        const same = () => this.follow === f && f.state === 'watching' && f.openedAt === at && f.current && this.playback.current === f.pb;
+        const t = this.timers.setTimeout(async () => {
+            if (!same()) return;
+            const live = await this._ask(f, f.current.url);
+            if (same() && live === false) this._switch(f, 'ended');
+            else if (same() && live) this._endedPb = null;
+        }, this.graceMs);
+        if (t && t.unref) t.unref();
     }
 
     _switch(f, reason) {
@@ -316,8 +355,7 @@ class LiveFollowService {
         f.backup = null;
         if (b && !this._tried(f, b.k) && this.now() - b.at < this.backupMaxAgeMs) {
             this._set('searching', `Yedek yayın deneniyor: ${b.c.author || b.c.url}`);
-            let live = false;
-            try { live = await this.isLive(b.c.url); } catch (e) { live = false; }
+            const live = await this._ask(f, b.c.url);
             if (this.follow !== f) return null;
             if (live) {
                 this.logger.info('LIVEFOLLOW', '🛟 Yedek yayın hâlâ canlı; aramaya gerek kalmadan açılıyor.');
@@ -349,11 +387,11 @@ class LiveFollowService {
             const k = LiveFollowService.key(c.url);
             if (this._tried(f, k)) continue;
             if (checked++ >= this.maxCandidates) break;
-            let live = false;
-            try { live = await this.isLive(c.url); } catch (e) { live = false; }
+            const live = await this._ask(f, c.url);
             if (this.follow !== f) return null;
-            this._markLive(f, k, live);
+            this._markLive(f, k, !!live);
             if (!live) continue;
+            if (this._tried(f, k)) { checked--; continue; } // az önce bırakılan yayının başka gönderisi
             return this._open(f, c, k);
         }
         // "Sıradakine geç" dendi ama başka açık yayın yok: izlenen yayın sürüyorsa onda kalınır
@@ -425,16 +463,19 @@ class LiveFollowService {
         list = this.order(list);
         this._setCandidates(f, list);
         const cur = f.current ? LiveFollowService.key(f.current.url) : '';
+        // Elle açılan yayının kimliği bilinmiyor: aynı yayın "yedek" sanılmasın
+        if (cur && !this._idOf(f, cur) && list.length) await this._ask(f, f.current.url);
+        const curId = this._idOf(f, cur);
         let checked = 0;
         for (const c of list) {
             if (this.follow !== f || f.state !== 'watching') return null;
             const k = LiveFollowService.key(c.url);
             if (k === cur || this._tried(f, k)) continue;
             if (checked++ >= this.backupChecks) break;
-            let live = false;
-            try { live = await this.isLive(c.url); } catch (e) { live = false; }
+            const live = await this._ask(f, c.url);
             if (this.follow !== f || f.state !== 'watching') return null;
-            this._markLive(f, k, live);
+            this._markLive(f, k, !!live);
+            if (live && (this._tried(f, k) || this._idOf(f, k) === curId && curId)) { checked--; continue; } // izlenen yayının başka gönderisi
             if (live) {
                 const prev = f.backup;
                 f.backup = { c, k, at: this.now() };
@@ -476,10 +517,9 @@ class LiveFollowService {
             if (this._bgTimer) { this.timers.clearTimeout(this._bgTimer); this._bgTimer = null; }
             const prev = { state: f.state, message: f.message };
             this._set('opening', `Kontrol ediliyor: ${x.c.author || x.c.url}`);
-            let live = false;
-            try { live = await this.isLive(x.c.url); } catch (e) { live = false; }
+            const live = await this._ask(f, x.c.url);
             if (this.follow !== f) return null;
-            this._markLive(f, k, live);
+            this._markLive(f, k, !!live);
             if (!live) {
                 const msg = `Seçilen yayın artık canlı değil: ${x.c.author || x.c.url}`;
                 this.logger.info('LIVEFOLLOW', msg);

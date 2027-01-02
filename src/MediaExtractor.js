@@ -232,14 +232,18 @@ class MediaExtractor {
     /**
      * Adres şu an canlı bir yayın mı? (yt-dlp'nin kendi bilgisi; indirme yapılmaz.) "Canlı yayın takibi"
      * X arama sonuçlarından bitmiş yayınları ayıklamak için kullanır.
-     * @returns {Promise<boolean>}
+     * @returns {Promise<string|boolean|null>} canlıysa yayının kimliği (aynı yayını paylaşan gönderiler aynı kimliği verir),
+     *   değilse false; sorulamadıysa (internet yok, zaman aşımı) null
      */
     async isLiveNow(url, { timeoutMs = 30000 } = {}) {
         try {
-            const { stdout } = await execFileAsync(this.ytDlpPath, ['-s', '--no-playlist', '--no-warnings', '--print', 'SGL:%(is_live)s', ...this.cookieArgs(), url],
+            const { stdout } = await execFileAsync(this.ytDlpPath, ['-s', '--no-playlist', '--no-warnings', '--print', 'SGL:%(is_live)s|%(id)s', ...this.cookieArgs(), url],
                 { encoding: 'utf-8', timeout: timeoutMs, windowsHide: true });
-            return /^SGL:True\s*$/m.test(stdout);
+            const m = /^SGL:True\|(\S+)\s*$/m.exec(stdout);
+            return m ? m[1] : false;
         } catch (e) {
+            const text = String((e && (e.stderr || e.message)) || '');
+            if ((e && e.killed) || (/Unable to download|timed out|getaddrinfo|Connection|Max retries/i.test(text) && !/HTTP Error 4\d\d/i.test(text))) return null;
             return false;
         }
     }
