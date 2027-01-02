@@ -51,13 +51,14 @@ test('canlı yayın: gerçek zamanlı, yazılar göreli dosyalardan, saat de dos
 
 test('kutunun oynattığı biçim: 25 kare/sn, 48 kHz sessiz ses izi', () => {
     assert.strictEqual(FPS, 25);
-    for (const a of [liveArgs(), liveArgs({ motion: false })]) {
+    for (const a of [liveArgs(), liveArgs({ motion: false }), liveArgs({ gpu: true })]) {
         assert.strictEqual(a[a.indexOf('-r') + 1], '25');
         assert.strictEqual(a[a.indexOf('-g') + 1], '50', 'her 2 sn anahtar kare (HLS parçası başı)');
         assert.strictEqual(a[a.indexOf('-ar') + 1], '48000');
         assert.ok(!a.includes('stillimage'), 'görüntü artık hareketli');
         // Fotoğraf yayını ev ağını boşuna yormasın: en fazla 2 Mbit/sn (veryfast, aynı görüntü kalitesi)
-        assert.strictEqual(a[a.indexOf('-preset') + 1], 'veryfast');
+        assert.deepStrictEqual([a[a.indexOf('-c:v') + 1], a[a.indexOf('-preset') + 1]], a.includes('h264_nvenc') ? ['h264_nvenc', 'p7'] : ['libx264', 'veryfast']);
+        assert.strictEqual(a[a.indexOf('-profile:v') + 1], 'main');
         assert.ok(parseInt(a[a.indexOf('-maxrate') + 1], 10) <= 2000);
     }
     assert.match(audioFilter(), /anullsrc=r=48000/);
@@ -65,11 +66,15 @@ test('kutunun oynattığı biçim: 25 kare/sn, 48 kHz sessiz ses izi', () => {
 
 test('Ken Burns ve yumuşak geçiş: kareler 2 sn arayla, perspective (zoompan değil); hareket kapatılabilir', () => {
     const f = liveFilter({ seconds: 40 });
-    assert.match(f, /^\[0:v\]fps=1\/2,framerate=fps=25:/);
+    // Hareket 3 karede bir hesaplanır, aradaki kareler harmanlanır (işlemci yükü)
+    assert.match(f, /^\[0:v\]fps=1\/2,framerate=fps=25\/3:/);
+    assert.match(liveFilter({ motion: false }), /^\[0:v\]fps=1\/2,framerate=fps=25:[^,]+,realtime/);
     // zoompan konumu tam piksele yuvarlar: yavaş harekette görüntü titrerdi
     assert.ok(!f.includes('zoompan'));
-    assert.match(f, /,perspective=x0='[^']+':y0='[^']+':x1='[^']+':y1='[^']+':x2='[^']+':y2='H':x3='[^']+':y3='H':eval=frame,realtime/);
-    assert.ok(f.includes(',' + kenBurnsFilter(40) + ',realtime'));
+    assert.match(f, /,perspective=x0='[^']+':y0='[^']+':x1='[^']+':y1='[^']+':x2='[^']+':y2='H':x3='[^']+':y3='H':eval=frame,framerate=fps=25:[^,]+,realtime/);
+    assert.ok(f.includes(',' + kenBurnsFilter(40, 3) + ',framerate=fps=25:'));
+    const at = (every, on) => evalExpr(kenBurns(40, every).x, { on, W: 1920, H: 1080 });
+    assert.ok(Math.abs(at(3, 100) - at(1, 300)) < 1e-9, 'aynı anda aynı yer');
     assert.ok(!liveFilter({ motion: false }).includes('perspective'));
     assert.ok(liveArgs({ seconds: 60 }).join(' ').includes('/60)'), 'süre ifadeye geçer');
     // Virgül filtre zincirini bölerdi: ifadelerde olmamalı
@@ -110,7 +115,7 @@ test('Ken Burns: yakınlık %0–8 arasında, sıçramasız; tepeler geçişleri
     assert.ok(zAt((S - 1) * FPS) > 1.079 && zAt((2 * S - 1) * FPS) < 1.001, 'bir fotoğraf yakınlaşır, sonraki uzaklaşır');
 });
 
-test('Ken Burns titremez: FFmpeg çıktısında bir nokta kareden kareye düzgün kayar (piksel altı)', (t) => {
+for (const [ad, hareket] of [['her karede', kenBurnsFilter(40)], ['yayındaki gibi 3 karede bir', /(framerate=fps=25\/3.*),realtime/.exec(liveFilter({ seconds: 40 }))[1]]]) test(`Ken Burns titremez (${ad}): FFmpeg çıktısında bir nokta kareden kareye düzgün kayar (piksel altı)`, (t) => {
     const { spawnSync } = require('child_process');
     if (spawnSync('ffmpeg', ['-version']).status !== 0) return t.skip('FFmpeg yok');
     // Gri zemin, yumuşak beyaz nokta. zoompan'da bu nokta konum yuvarlamasıyla ~1 piksel ileri geri sıçrıyordu.
@@ -124,7 +129,7 @@ test('Ken Burns titremez: FFmpeg çıktısında bir nokta kareden kareye düzgü
         const pgm = path.join(dir, 'nokta.pgm');
         fs.writeFileSync(pgm, Buffer.concat([Buffer.from(`P5\n${W} ${H}\n255\n`), img]));
         const r = spawnSync('ffmpeg', ['-hide_banner', '-v', 'error', '-loop', '1', '-r', String(FPS), '-i', pgm,
-            '-vf', `${kenBurnsFilter(40)},format=gray`, '-frames:v', String(N), '-f', 'rawvideo', '-'], { maxBuffer: W * H * N + 1e6 });
+            '-vf', `${hareket},format=gray`, '-frames:v', String(N), '-f', 'rawvideo', '-'], { maxBuffer: W * H * N + 1e6 });
         assert.strictEqual(r.status, 0, String(r.stderr));
         const pos = [];
         for (let f = 0, cx = cx0, cy = cy0; f < N; f++) {
@@ -193,7 +198,7 @@ function fakeFfmpeg(calls) {
     };
 }
 
-function setup(t, { photos = [], city = 'İzmir', fetchJson, cityPhotos, cityOn, conf = {}, feeds, spawn, quakes } = {}) {
+function setup(t, { photos = [], city = 'İzmir', fetchJson, cityPhotos, cityOn, conf = {}, feeds, spawn, quakes, more = {} } = {}) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sg-bosta-'));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     const calls = [], played = [], killed = [];
@@ -217,7 +222,8 @@ function setup(t, { photos = [], city = 'İzmir', fetchJson, cityPhotos, cityOn,
         // Gerçekteki gibi: süreç biraz sonra kapanır
         kill: (proc) => { killed.push(proc.pid); setTimeout(() => proc.emit('close', null), 20); },
         now: () => now,
-        logger: { info() { }, warn() { }, success() { } }
+        logger: { info() { }, warn() { }, success() { } },
+        ...more
     });
     t.after(() => { amb.stop('test', { silent: true }); process.removeListener('exit', amb._onExit); });
     return { dir, amb, playback, calls, played, killed, advance: (ms) => { now += ms; } };
@@ -245,6 +251,48 @@ test('boşta ekran açılır: TV yayını alır, oynatma "Boşta ekran" olur, ya
     assert.strictEqual(path.dirname(amb.liveDir), dir);
     assert.strictEqual(amb.file('../config.json'), null);
     assert.strictEqual(amb.file('list.txt'), null);
+});
+
+test('internet cevap vermese de ekran açılır; yazılar gelince eklenir, bu sırada ikinci yenileme başlamaz', async (t) => {
+    let answer, asked = 0;
+    const { amb, played } = setup(t, { more: { textWaitMs: 30 }, fetchJson: () => { asked++; return new Promise(r => { answer = r; }); } });
+    await amb.start('192.168.1.52');
+    assert.strictEqual(played.length, 1);
+    const live = (n) => readText(path.join(amb.liveDir, n));
+    for (const n of ['icon', 'temp', 'sky', 'place', 'prayer', 'info', 'clock', 'date', 'quake', 'quake2']) assert.ok(fs.existsSync(path.join(amb.liveDir, `${n}.txt`)), n);
+    assert.strictEqual(live('temp.txt'), ' ');
+    amb.hit(); await amb.tick();
+    assert.strictEqual(asked, 1);
+    answer({ results: [] });
+    for (let i = 0; i < 50 && amb.refreshing; i++) await new Promise(r => setTimeout(r, 10));
+    assert.match(live('info.txt'), /Yeni bölüm/);
+    assert.strictEqual(amb.refreshing, false);
+});
+
+test('NVIDIA açılamazsa aynı açılışta işlemciyle denenir ve öyle kalır; kart yoksa hiç denenmez', async (t) => {
+    const enc = (c) => c.args[c.args.indexOf('-c:v') + 1];
+    const { amb, calls, played } = setup(t, {
+        more: { gpu: () => true },
+        spawn: (fake, list) => (cmd, args, opts) => {
+            if (!args.includes('h264_nvenc')) return fake(cmd, args, opts);
+            const p = Object.assign(new EventEmitter(), { stderr: new EventEmitter(), pid: 5, exitCode: null });
+            list.push({ args, opts, proc: p });
+            setImmediate(() => { p.stderr.emit('data', 'No capable devices found'); p.emit('close', 1); });
+            return p;
+        }
+    });
+    await amb.start('192.168.1.52');
+    assert.deepStrictEqual(calls.filter(isLive).map(enc), ['h264_nvenc', 'libx264']);
+    assert.strictEqual(played.length, 1);
+    await amb.start('192.168.1.52');
+    assert.deepStrictEqual(calls.filter(isLive).map(enc), ['h264_nvenc', 'libx264', 'libx264']);
+
+    const ok = setup(t, { more: { gpu: () => true } });
+    await ok.amb.start('192.168.1.52');
+    assert.deepStrictEqual(ok.calls.filter(isLive).map(enc), ['h264_nvenc']);
+    const none = setup(t);
+    await none.amb.start('192.168.1.52');
+    assert.deepStrictEqual(none.calls.filter(isLive).map(enc), ['libx264']);
 });
 
 test('TV başka bir şeye geçince (istek gelmeyince) yayın kapanır', async (t) => {

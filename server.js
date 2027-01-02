@@ -1871,6 +1871,7 @@ const ambient = appContext.register('ambient', new AmbientScreen({
     feeds: ambientFeeds,
     quakes,
     guests,
+    gpu: () => ConfigManager.get('defaultEncoder') === 'nvenc' && TranscodeEngine._encoderSupport.nvenc === true,
     tv: tvService, playback: playbackService, port: PORT, config: ConfigManager, logger: Logger,
     info: ambientInfo
 }));

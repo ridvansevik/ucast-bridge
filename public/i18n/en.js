@@ -2281,7 +2281,8 @@
     "Sorun raporu alınamadı": "Couldn't get the problem report",
     "Aramayla eşleşen kayıt yok.": "No logs match the search.",
     "Dosya zamanında çözülemedi.": "The file could not be parsed in time.",
-    "FFmpeg doğrudan çalıştırılıyor: {0}": "Running FFmpeg directly: {0}"
+    "FFmpeg doğrudan çalıştırılıyor: {0}": "Running FFmpeg directly: {0}",
+    "Boşta ekranı NVIDIA kodlayamadı; işlemciyle sürecek.": "NVIDIA could not encode the idle screen; continuing on the CPU."
 };
   if (typeof module === 'object' && module.exports) module.exports = EN;
   else root.SUNGATE_I18N_EN = EN;

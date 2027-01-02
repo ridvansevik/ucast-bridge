@@ -29,6 +29,11 @@ const W = 1920, H = 1080;
 const FPS = 25;
 // Ses: diğer bütün yayınlar gibi 48 kHz
 const AUDIO_RATE = 48000;
+// Ken Burns her 3 karede bir hesaplanır, aradaki kareler komşularının harmanıdır. Hareket karede ~0,06 piksel olduğundan
+// fark görünmez (ölçüm, SSIM: 0,998; kodlama kaybı bunun çok üstünde), işlemci yükü ise düşer.
+const MOTION_EVERY = 3;
+// İnternetten gelen yazılar (hava, piyasa) açılışı en çok bu kadar bekletir; gecikirse ekran açıkken eklenir
+const TEXT_WAIT_MS = 1500;
 // Fotoğraflar arası yumuşak geçiş (sn) ve yavaş yakınlaştırmanın genliği (%8)
 const FADE = 2;
 // Hava durumu alınamayınca yeniden sorma arası
@@ -242,9 +247,10 @@ function concatList(frames, seconds) {
  * yavaş). Alt kenar sabit kalır: fotoğrafın künyesi (en altta) kırpılmaz.
  * Gösterilen bölge: sol üst köşe (x, y), boyut w × h; W, H kare boyutu, on çıktı karesinin sırası.
  * @param {number} seconds  bir fotoğrafın ekranda kaldığı süre
+ * @param {number} [every]  on sayacı kaç çıktı karesinde bir artıyor (bkz. MOTION_EVERY)
  */
-function kenBurns(seconds) {
-    const t = `(on/${FPS})`;
+function kenBurns(seconds, every = 1) {
+    const t = every === 1 ? `(on/${FPS})` : `(on*${every}/${FPS})`;
     const z = `(1+${ZOOM}*(1-cos(PI*(${t}+${FADE / 2})/${seconds}))/2)`;
     const fx = `(0.5+0.45*sin(2*PI*${t}/${Math.round(seconds * 2.3)}))`;
     const w = `(W/${z})`, h = `(H/${z})`;
@@ -255,10 +261,11 @@ function kenBurns(seconds) {
  * Ken Burns bölgesini kareye yayan filtre. zoompan DEĞİL: zoompan bölgenin konumunu ve boyutunu tam piksele
  * yuvarlar; hareket kare başına piksel altı olduğundan görüntü ileri geri sıçrıyordu (ölçüm: kare başına
  * ~0,06 piksel kayması gereken nokta 1,7 piksele kadar titriyordu). perspective konumları piksel altı
- * hassaslıkla örnekler (aynı ölçümde en fazla 0,016 piksel). Bedeli ~1 işlemci çekirdeği daha.
+ * hassaslıkla örnekler (aynı ölçümde en fazla 0,016 piksel). Saniyede 25 kez ~1 işlemci çekirdeği ister.
+ * @param {number} [every]  kaç karede bir hesaplanacağı (giren kare hızı FPS / every olmalı)
  */
-function kenBurnsFilter(seconds) {
-    const { w, x, y } = kenBurns(seconds);
+function kenBurnsFilter(seconds, every = 1) {
+    const { w, x, y } = kenBurns(seconds, every);
     const r = `${x}+${w}`;
     return `perspective=x0='${x}':y0='${y}':x1='${r}':y1='${y}':x2='${x}':y2='H':x3='${r}':y3='H':eval=frame`;
 }
@@ -269,6 +276,7 @@ function kenBurnsFilter(seconds) {
  */
 function liveFilter({ seconds = 40, motion = true, qr = null } = {}) {
     const t = (o) => 'drawtext=' + Object.entries(o).map(([k, v]) => `${k}=${v}`).join(':');
+    const blend = (fps) => `framerate=fps=${fps}:interp_start=0:interp_end=255:scene=100`;
     const shadow = { shadowcolor: 'black@0.45', shadowx: 0, shadowy: 3 };
     // Karekod tek karelik resimdir; overlay son kareyi yayın boyunca gösterir. Altına ne işe yaradığı yazılır
     const qrText = qr && t({ fontfile: 'f_bold.ttf', textfile: 'qr.txt', expansion: 'none', fontsize: 26, fontcolor: 'white', borderw: 3, bordercolor: 'black@0.6', x: `w-${QR.right + Math.round(qr.size / 2)}-tw/2`, y: QR.top + qr.size + 10 });
@@ -276,11 +284,11 @@ function liveFilter({ seconds = 40, motion = true, qr = null } = {}) {
         // expansion=none: yazılarda % gibi işaretler olduğu gibi çıksın ("Yağış %80")
         // Kareler FADE (2) sn'de bir; aralar 25 kare/sn ile doldurulur: fotoğraf değişirken 2 sn yumuşak geçiş,
         // değişmezken aynı kare. Sonra Ken Burns: her kare 1080p'de piksel altı hassaslıkla yeniden örneklenir
-        // (perspective; bkz. kenBurnsFilter).
+        // (perspective; bkz. kenBurnsFilter), ama 3 karede bir: aradakileri ikinci framerate harmanlar.
         // realtime: kareler gerçek zamanda üretilsin (yoksa FFmpeg yayını saniyede onlarca saniye hızla
         // üretir, TV'nin listesi kaçar). -re resim listesinde işe yaramıyor.
-        `[0:v]fps=1/${FADE},framerate=fps=${FPS}:interp_start=0:interp_end=255:scene=100`
-            + (motion ? ',' + kenBurnsFilter(seconds) : '')
+        `[0:v]fps=1/${FADE},`
+            + (motion ? [blend(`${FPS}/${MOTION_EVERY}`), kenBurnsFilter(seconds, MOTION_EVERY), blend(FPS)].join(',') : blend(FPS))
             + ',realtime,format=yuv420p',
         t({ fontfile: 'f_light.ttf', textfile: 'clock.txt', reload: FPS, expansion: 'none', fontsize: 250, fontcolor: 'white', x: 104, y: 'h-440', ...shadow }),
         t({ fontfile: 'f_regular.ttf', textfile: 'date.txt', reload: FPS, expansion: 'none', fontsize: 56, fontcolor: 'white@0.9', x: 116, y: 'h-160', ...shadow }),
@@ -310,19 +318,23 @@ function audioFilter() {
 
 /**
  * Canlı yayın argümanları (çalışma klasöründe: list.txt, metin dosyaları, yazı tipleri)
- * @param {{ seconds?: number, motion?: boolean, tag?: string }} [o]  bir fotoğrafın süresi, Ken Burns hareketi,
- *   sürecin etiketi (komut satırında görünür: yetim kalan yayın bununla bulunur, bkz. killOrphans)
+ * @param {{ seconds?: number, motion?: boolean, gpu?: boolean, tag?: string }} [o]  bir fotoğrafın süresi, Ken Burns hareketi,
+ *   gpu: görüntüyü NVIDIA kodlasın, sürecin etiketi (komut satırında görünür: yetim kalan yayın bununla bulunur, bkz. killOrphans)
  */
-function liveArgs({ seconds = 40, motion = true, tag = '', qr = null } = {}) {
+function liveArgs({ seconds = 40, motion = true, gpu = false, tag = '', qr = null } = {}) {
     return ['-hide_banner', '-v', 'error', '-nostdin',
         // Filtreler 2 iş parçacığında: makinedeki bütün çekirdeklere bölmek boşa bekleme demekti. Ölçüm (gerçek
-        // zamanlı, 1080p25): bütün yayın ~1,7 çekirdek (varsayılanla ~2,0; titreyen zoompan ile ~0,7).
+        // zamanlı, 1080p25): iş parçacığı sınırı yükü ~%15 düşürüyor.
         '-filter_complex_threads', '2',
         '-stream_loop', '-1', '-f', 'concat', '-safe', '0', '-i', 'list.txt',
         '-filter_complex', liveFilter({ seconds, motion, qr }), '-filter_complex', audioFilter(), '-map', '[v]', '-map', '[a]',
         // Görüntü yavaş hareketli fotoğraf: veryfast ile 1,5 Mbit/sn, ultrafast'ın 4 Mbit/sn'sinden daha iyi görünür
         // (ölçüm, SSIM: 0,984 / 0,974) ve ev ağını (Wi-Fi) üçte bir yorar; bedeli ~0,5 işlemci çekirdeği daha.
-        '-c:v', 'libx264', '-preset', 'veryfast', '-profile:v', 'main', '-level', '4.0',
+        // NVIDIA bu işi işlemciyi yormadan ve aynı bantta daha net yapar (ölçüm, SSIM: 0,918 / 0,877; kart ~4 W fazla çeker).
+        ...(gpu
+            ? ['-c:v', 'h264_nvenc', '-preset', 'p7', '-tune', 'hq', '-rc', 'vbr', '-multipass', 'fullres', '-rc-lookahead', '20', '-spatial-aq', '1', '-temporal-aq', '1', '-b_ref_mode', 'disabled']
+            : ['-c:v', 'libx264', '-preset', 'veryfast']),
+        '-profile:v', 'main', '-level', '4.0',
         '-pix_fmt', 'yuv420p', '-r', String(FPS), '-g', String(FPS * 2), '-keyint_min', String(FPS * 2), '-sc_threshold', '0',
         '-b:v', motion ? '1500k' : '1000k', '-maxrate', motion ? '2000k' : '1500k', '-bufsize', '4000k',
         '-c:a', 'aac', '-b:a', '64k', '-ar', String(AUDIO_RATE), '-ac', '2',
@@ -364,6 +376,8 @@ class AmbientScreen {
      *   cityPhotos?: { get(city: string): Promise<Array<{ file: string, credit: string }>> }  şehrin fotoğrafları (internetten)
      *   feeds?: import('./AmbientFeeds').AmbientFeeds  namaz vakitleri, piyasa, maçlar
      *   quakes?: { alert(): object|null, line(): string }  depremler (src/QuakeWatch.js)
+     *   gpu?: () => boolean,                       görüntüyü NVIDIA kodlayabilir mi
+     *   textWaitMs?: number,                       açılış internet yazılarını en çok bu kadar bekler
      *   fetchJson?: (url: string) => Promise<any>,
      *   spawn?: typeof nodeSpawn, now?: () => number, logger?: object,
      *   latencySec?: number, idleMs?: number
@@ -372,7 +386,7 @@ class AmbientScreen {
     constructor(deps) {
         Object.assign(this, {
             spawn: nodeSpawn, now: Date.now, logger: console, latencySec: 8, idleMs: 30000,
-            info: async () => [], fetchJson: defaultFetchJson, kill: killTree, restartMs: 1500
+            info: async () => [], fetchJson: defaultFetchJson, kill: killTree, restartMs: 1500, gpu: () => false, textWaitMs: TEXT_WAIT_MS
         }, deps);
         this.proc = null;
         this.exited = Promise.resolve(); // son FFmpeg'in kapanması (yeniden başlatmada beklenir)
@@ -665,8 +679,10 @@ class AmbientScreen {
 
         // Yazılar (internet) ve kareler (FFmpeg) birbirini beklemesin
         this.infoItems = []; this.infoIndex = 0;
-        const texts = this.refreshTexts();
-        texts.catch(() => { }); // aşağıda beklenir
+        // FFmpeg açılırken bütün yazı dosyaları var olmalı: internetten gelecekler boş başlar
+        for (const n of ['icon', 'temp', 'sky', 'place', 'prayer', 'info']) this.writeText(`${n}.txt`, '');
+        this.refreshing = true; // gecikirse tick() üstüne ikinci bir yenileme açmasın
+        const texts = this.refreshTexts().catch(() => { }).finally(() => { this.refreshing = false; });
         const frames = await this.frames(fonts);
         if (!frames.length) throw new Error('Ekran kareleri hazırlanamadı (FFmpeg çalışıyor mu?).');
         // Fotoğraflar karışık sırayla
@@ -675,11 +691,15 @@ class AmbientScreen {
         this.seconds = seconds;
         fs.writeFileSync(path.join(live, 'list.txt'), concatList(frames, seconds));
 
-        await texts;
+        // Hava durumu sunucusu cevap vermeyince ekran 10 sn'den geç açılıyordu
+        await Promise.race([texts, new Promise(r => setTimeout(r, this.textWaitMs))]);
         this.writeClock();
         this.qr = this.writeQr(live, this.tv.localIpFor(tvIp));
 
-        const { proc, ready, err } = await this.spawnLive(live);
+        let run = await this.spawnLive(live);
+        // NVIDIA açılamadı (sürücü, dolu oturum): işlemciyle denenir
+        if (!run.ready && run.gpu && this.gpuFailed) run = await this.spawnLive(live);
+        const { proc, ready, err } = run;
         if (!ready || this.proc !== proc) {
             this.stop('failed', { silent: true });
             throw new Error(`Boşta ekran yayını hazırlanamadı${err() ? `: ${err()}` : ''}`);
@@ -718,7 +738,8 @@ class AmbientScreen {
 
     /** Canlı yayın FFmpeg'ini başlatır ve ilk parçaları bekler */
     async spawnLive(live) {
-        const proc = this.spawn('ffmpeg', liveArgs({ seconds: this.seconds || 40, tag: this.tag, qr: this.qr }), { cwd: live, windowsHide: true });
+        const gpu = !this.gpuFailed && !!this.gpu();
+        const proc = this.spawn('ffmpeg', liveArgs({ seconds: this.seconds || 40, gpu, tag: this.tag, qr: this.qr }), { cwd: live, windowsHide: true });
         this.proc = proc;
         this.exited = new Promise(resolve => { proc.on('close', resolve); proc.on('error', resolve); });
         let err = '';
@@ -727,6 +748,10 @@ class AmbientScreen {
         proc.on('close', (code) => {
             if (this.proc !== proc) return;
             this.proc = null;
+            if (code && gpu) {
+                this.gpuFailed = true; // sunucu yeniden açılana kadar işlemci kodlar
+                this.logger.warn('AMBIENT', 'Boşta ekranı NVIDIA kodlayamadı; işlemciyle sürecek.');
+            }
             if (code && err) this.logger.warn('AMBIENT', `Boşta ekran durdu: ${err.trim().split('\n').pop()}`);
             const st = this.state;
             this._ended('ffmpeg');
@@ -735,7 +760,7 @@ class AmbientScreen {
 
         // TV'ye göndermeden önce ilk parçalar hazır olsun
         const ready = await this.waitForSegments(live, 2, 20000);
-        return { proc, ready: ready && this.proc === proc, err: () => (err.trim().split('\n').pop() || '') };
+        return { proc, gpu, ready: ready && this.proc === proc, err: () => (err.trim().split('\n').pop() || '') };
     }
 
     /**
